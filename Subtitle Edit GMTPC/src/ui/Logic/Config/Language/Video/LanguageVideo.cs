@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 namespace Nikse.SubtitleEdit.Logic.Config.Language.Tools;
 
@@ -73,6 +73,8 @@ public class LanguageVideo
     public string RemuxVideoMp4CaptionsNeedH264X { get; set; }
     public string RemuxVideoCaptionOffset { get; set; }
     public string RemuxVideoCaptionOffsetHint { get; set; }
+    public string HardcodeSubtitleVideoToSubtitleTitle { get; set; }
+    public string HardcodeSubtitleVideoToSubtitleDotDotDot { get; set; }
     public string EmbedSubtitlesDotDotDot { get; set; }
     public string SyncAudioTrackDotDotDot { get; set; }
     public string SyncAudioTrackTitle { get; set; }
@@ -444,5 +446,7 @@ public class LanguageVideo
         IndexTts25SettingsTitle = "IndexTTS 2.5 (audio.cpp) settings";
         IndexTts25Emotion = "Emotion";
         IndexTts25EmotionStrength = "Emotion strength";
+        HardcodeSubtitleVideoToSubtitleTitle = "Hardcode Subtitle Video to Subtitle (VideoSubFinder)";
+        HardcodeSubtitleVideoToSubtitleDotDotDot = "Hardcode subtitle video to subtitle...";
     }
 }

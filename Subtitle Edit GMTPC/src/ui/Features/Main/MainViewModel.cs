@@ -1,4 +1,4 @@
-using Nikse.SubtitleEdit.UiLogic.Export;
+﻿using Nikse.SubtitleEdit.UiLogic.Export;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -182,6 +182,7 @@ using Nikse.SubtitleEdit.Features.Video.SyncToAudio;
 using Nikse.SubtitleEdit.Features.Video.SpeechToText;
 using Nikse.SubtitleEdit.Features.Video.SpeechToText.OpenAiCompatible;
 using Nikse.SubtitleEdit.Features.Video.VideoOcr;
+using Nikse.SubtitleEdit.Features.Video.HardsubExtractor;
 using Nikse.SubtitleEdit.Features.Video.TextToSpeech;
 using Nikse.SubtitleEdit.Features.Video.TextToSpeech.ActorVoices;
 using Nikse.SubtitleEdit.Features.Video.TextToSpeech.AutoCast;
@@ -11106,6 +11107,83 @@ public partial class MainViewModel :
             // The subtitle content (and so its language) just changed without a
             // file open, so re-evaluate the live spell check dictionary.
             SetupLiveSpellCheck();
+        }
+    }
+
+    [RelayCommand]
+    private async Task ShowHardcodeSubtitleVideoToSubtitle()
+    {
+        if (Window == null)
+        {
+            return;
+        }
+
+        var doContinue = await HasChangesContinue();
+        if (!doContinue)
+        {
+            return;
+        }
+
+        var videoFileName = !string.IsNullOrEmpty(_videoFileName) && File.Exists(_videoFileName) ? _videoFileName : string.Empty;
+
+        var result = await ShowDialogAsync<HardsubExtractorWindow, HardsubExtractorViewModel>(vm =>
+        {
+            vm.Initialize(videoFileName);
+        });
+
+        if (result.OkPressed && result.ExtractedImages.Count > 0)
+        {
+            if (result.OpenOcrDialogAfterExtraction)
+            {
+                var ocrResult = await ShowDialogAsync<OcrWindow, OcrViewModel>(vm =>
+                {
+                    vm.Initialize(result.ExtractedImages);
+                });
+
+                if (ocrResult.OkPressed && ocrResult.OcredSubtitle.Count > 0)
+                {
+                    if (!string.IsNullOrEmpty(result.VideoFileName) && _videoFileName != result.VideoFileName)
+                    {
+                        await VideoOpenFile(result.VideoFileName);
+                    }
+
+                    ResetSubtitle();
+                    // Subtitle lines replaced below
+                    _subtitleFileName = !string.IsNullOrEmpty(result.VideoFileName)
+                        ? Path.ChangeExtension(result.VideoFileName, SelectedSubtitleFormat.Extension)
+                        : string.Empty;
+                    _converted = true;
+
+                    ReplaceSubtitles(ocrResult.OcredSubtitle);
+                    SelectAndScrollToRow(0);
+                    ShowStatus(string.Format(Se.Language.Video.VideoOcr.LinesFoundX, ocrResult.OcredSubtitle.Count));
+                    SetupLiveSpellCheck();
+                }
+            }
+            else
+            {
+                var sub = new Subtitle();
+                foreach (var img in result.ExtractedImages)
+                {
+                    sub.Paragraphs.Add(new Paragraph(string.Empty, img.Start.TotalMilliseconds, img.End.TotalMilliseconds));
+                }
+
+                if (!string.IsNullOrEmpty(result.VideoFileName) && _videoFileName != result.VideoFileName)
+                {
+                    await VideoOpenFile(result.VideoFileName);
+                }
+
+                ResetSubtitle();
+                _subtitle = sub;
+                _subtitleFileName = !string.IsNullOrEmpty(result.VideoFileName)
+                    ? Path.ChangeExtension(result.VideoFileName, SelectedSubtitleFormat.Extension)
+                    : string.Empty;
+                _converted = true;
+
+                SetSubtitles(_subtitle);
+                SelectAndScrollToRow(0);
+                ShowStatus(string.Format(Se.Language.Video.VideoOcr.LinesFoundX, _subtitle.Paragraphs.Count));
+            }
         }
     }
 
