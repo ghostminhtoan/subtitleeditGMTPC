@@ -1,320 +1,526 @@
-﻿using System;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Data;
+using Avalonia.Data.Converters;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.Config;
+using Nikse.SubtitleEdit.Logic.Config.Language.Main;
 using Nikse.SubtitleEdit.Logic.ValueConverters;
+using System;
 
 namespace Nikse.SubtitleEdit.Features.Video.HardsubExtractor;
 
 public class HardsubExtractorWindow : Window
 {
-    private readonly HardsubExtractorViewModel _vm;
-
     public HardsubExtractorWindow(HardsubExtractorViewModel vm)
     {
-        _vm = vm;
-        UiUtil.InitializeWindow(this, GetType().Name);
-        Title = Se.Language.Video.HardcodeSubtitleVideoToSubtitleTitle;
+        Title = "Hardcode Subtitle Video to Subtitle (VideoSubFinder)";
+        Width = 1180;
+        Height = 840;
+        MinWidth = 980;
+        MinHeight = 700;
         CanResize = true;
-        Width = 780;
-        Height = 700;
-        MinWidth = 650;
-        MinHeight = 550;
-        Background = EditorChrome.WindowBrush;
-        vm.Window = this;
         DataContext = vm;
+        vm.Window = this;
+        EditorChrome.ApplyWindow(this, EditorWindowStyles.VideoTool);
 
-        var fileView = MakeFileView(vm);
-        var vsfView = MakeVsfView(vm);
-        var cropRoiView = MakeCropRoiView(vm);
-        var performanceView = MakePerformanceView(vm);
-        var progressView = MakeProgressView(vm);
-        var logView = MakeLogView(vm);
+        var videoBoxView = MakeVideoBoxView(vm);
+        var imageBoxView = MakeImageBoxView(vm);
 
-        var buttonStart = UiUtil.MakeButton("Start Extraction", vm.StartExtractionCommand)
-            .WithBindEnabled(nameof(vm.IsRunning), InverseBooleanConverter.Instance)
-            .AsPrimary();
-
-        var buttonOk = UiUtil.MakeButtonOk(vm.OkCommand)
-            .WithBindEnabled(nameof(vm.IsRunning), InverseBooleanConverter.Instance);
-
-        var buttonCancel = UiUtil.MakeButtonCancel(vm.CancelCommand);
-
-        var buttonBar = UiUtil.MakeButtonBar(buttonStart, buttonOk, buttonCancel);
-
-        var mainLayout = new StackPanel
+        var topSplit = new Grid
         {
-            Spacing = 10,
-            Margin = UiUtil.MakeWindowMargin(),
-            Children =
-            {
-                fileView,
-                vsfView,
-                cropRoiView,
-                performanceView,
-                progressView,
-                logView,
-                buttonBar
-            }
-        };
-
-        Content = new ScrollViewer
-        {
-            Content = mainLayout
-        };
-    }
-
-    private Border MakeFileView(HardsubExtractorViewModel vm)
-    {
-        var label = UiUtil.MakeLabel("Input Video:");
-        var textBox = new TextBox
-        {
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            [!TextBox.TextProperty] = new Binding(nameof(vm.VideoFileName))
-            {
-                Mode = BindingMode.TwoWay
-            }
-        };
-        var buttonBrowse = UiUtil.MakeButtonBrowse(vm.BrowseVideoCommand);
-
-        var grid = new Grid
-        {
+            ColumnSpacing = 10,
             ColumnDefinitions =
             {
-                new ColumnDefinition { Width = new GridLength(110) },
-                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
-                new ColumnDefinition { Width = GridLength.Auto }
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, // Video Box
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, // Image Box
             },
-            ColumnSpacing = 8
+            Margin = new Thickness(10, 10, 10, 5),
         };
-        grid.Add(label, 0, 0);
-        grid.Add(textBox, 1, 0);
-        grid.Add(buttonBrowse, 2, 0);
+        topSplit.Add(videoBoxView, 0, 0);
+        topSplit.Add(imageBoxView, 0, 1);
 
-        return new Border
-        {
-            BorderBrush = EditorChrome.LineBrush,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(10),
-            Child = grid
-        };
-    }
+        var bottomSettingsView = MakeBottomSettingsView(vm);
+        var progressView = MakeProgressView(vm);
+        var buttonBar = MakeButtonBar(vm);
 
-    private Border MakeVsfView(HardsubExtractorViewModel vm)
-    {
-        var label = UiUtil.MakeLabel("VideoSubFinder:");
-        var textBox = new TextBox
-        {
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            [!TextBox.TextProperty] = new Binding(nameof(vm.VsfPath))
-            {
-                Mode = BindingMode.TwoWay
-            }
-        };
-        var buttonBrowse = UiUtil.MakeButtonBrowse(vm.BrowseVsfCommand);
-
-        var statusLabel = new TextBlock
-        {
-            FontSize = 11,
-            Foreground = Brushes.Gray,
-            Margin = new Thickness(0, 4, 0, 0),
-            [!TextBlock.TextProperty] = new Binding(nameof(vm.VsfStatusText))
-        };
-
-        var grid = new Grid
+        var mainLayout = new Grid
         {
             RowDefinitions =
             {
-                new RowDefinition { Height = GridLength.Auto },
-                new RowDefinition { Height = GridLength.Auto }
+                new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }, // Video Box & Image Box
+                new RowDefinition { Height = new GridLength(1, GridUnitType.Auto) }, // Settings & Paths
+                new RowDefinition { Height = new GridLength(1, GridUnitType.Auto) }, // Progress & Log
+                new RowDefinition { Height = new GridLength(1, GridUnitType.Auto) }, // Buttons
             },
-            ColumnDefinitions =
-            {
-                new ColumnDefinition { Width = new GridLength(110) },
-                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
-                new ColumnDefinition { Width = GridLength.Auto }
-            },
-            RowSpacing = 4,
-            ColumnSpacing = 8
         };
-        grid.Add(label, 0, 0);
-        grid.Add(textBox, 1, 0);
-        grid.Add(buttonBrowse, 2, 0);
-        grid.Add(statusLabel, 1, 1);
 
-        return new Border
-        {
-            BorderBrush = EditorChrome.LineBrush,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(10),
-            Child = grid
-        };
+        mainLayout.Add(topSplit, 0, 0);
+        mainLayout.Add(bottomSettingsView, 1, 0);
+        mainLayout.Add(progressView, 2, 0);
+        mainLayout.Add(buttonBar, 3, 0);
+
+        Content = mainLayout;
+
+        Loaded += delegate { UiUtil.RestoreWindowPosition(this); };
+        Closing += delegate { UiUtil.SaveWindowPosition(this); };
     }
 
-    private Border MakeCropRoiView(HardsubExtractorViewModel vm)
+    private static Border MakeVideoBoxView(HardsubExtractorViewModel vm)
     {
         var header = new TextBlock
         {
-            Text = "Subtitle Detection Area (Region of Interest / ROI):",
-            FontWeight = FontWeight.SemiBold,
-            Margin = new Thickness(0, 0, 0, 8)
+            Text = "\u25B6 Video Box (Crop Subtitle Area)",
+            FontWeight = FontWeight.Bold,
+            FontSize = EditorChrome.ScaledFont(14),
+            Margin = new Thickness(0, 0, 0, 6),
+            Foreground = EditorChrome.AccentBrush,
         };
 
-        var grid = new Grid
+        // Video preview frame + 4-bar ROI overlay
+        var previewImage = new Image
+        {
+            Stretch = Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            [!Image.SourceProperty] = new Binding(nameof(vm.PreviewBitmap)),
+        };
+
+        var cropOverlay = new VsfCropOverlayControl
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            [!VsfCropOverlayControl.VideoWidthProperty] = new Binding(nameof(vm.VideoWidth)),
+            [!VsfCropOverlayControl.VideoHeightProperty] = new Binding(nameof(vm.VideoHeight)),
+            [!VsfCropOverlayControl.TopPercentProperty] = new Binding(nameof(vm.TopLinePercent)) { Mode = BindingMode.TwoWay },
+            [!VsfCropOverlayControl.BottomPercentProperty] = new Binding(nameof(vm.BottomLinePercent)) { Mode = BindingMode.TwoWay },
+            [!VsfCropOverlayControl.LeftPercentProperty] = new Binding(nameof(vm.LeftLinePercent)) { Mode = BindingMode.TwoWay },
+            [!VsfCropOverlayControl.RightPercentProperty] = new Binding(nameof(vm.RightLinePercent)) { Mode = BindingMode.TwoWay },
+        };
+
+        var videoFramePanel = new Panel
+        {
+            Background = Brushes.Black,
+            Children = { previewImage, cropOverlay },
+            Height = 280,
+        };
+
+        var videoFrameBorder = new Border
+        {
+            BorderBrush = EditorChrome.LineBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            ClipToBounds = true,
+            Child = videoFramePanel,
+        };
+
+        // Video timeline seek slider
+        var timeSlider = new Slider
+        {
+            Minimum = 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Center,
+            [!Slider.MaximumProperty] = new Binding(nameof(vm.DurationSeconds)),
+            [!Slider.ValueProperty] = new Binding(nameof(vm.PreviewPositionSeconds)) { Mode = BindingMode.TwoWay },
+        };
+
+        var timeText = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            FontFamily = new FontFamily("Consolas, Courier New, monospace"),
+            FontSize = 11,
+            MinWidth = 130,
+            [!TextBlock.TextProperty] = new Binding(nameof(vm.PreviewPositionText)),
+        };
+
+        var timeRow = new Grid
+        {
+            ColumnSpacing = 6,
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) },
+            },
+            Margin = new Thickness(0, 4, 0, 4),
+        };
+        timeRow.Add(timeSlider, 0, 0);
+        timeRow.Add(timeText, 0, 1);
+
+        // 4 Guide Lines Controls (2 Horizontal, 2 Vertical)
+        var slidersGrid = new Grid
         {
             RowDefinitions =
             {
-                new RowDefinition { Height = GridLength.Auto },
-                new RowDefinition { Height = GridLength.Auto }
+                new RowDefinition { Height = new GridLength(1, GridUnitType.Auto) },
+                new RowDefinition { Height = new GridLength(1, GridUnitType.Auto) },
             },
             ColumnDefinitions =
             {
-                new ColumnDefinition { Width = GridLength.Auto },
-                new ColumnDefinition { Width = new GridLength(120) },
-                new ColumnDefinition { Width = new GridLength(20) },
-                new ColumnDefinition { Width = GridLength.Auto },
-                new ColumnDefinition { Width = new GridLength(120) },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
             },
-            RowSpacing = 8,
-            ColumnSpacing = 8
+            Margin = new Thickness(0, 2),
         };
 
-        var lblBottom = UiUtil.MakeLabel("Bottom End (%):");
-        var upDownBottom = UiUtil.MakeNumericUpDownOneDecimal(0m, 1m, 110, vm, nameof(vm.CropBottomPercent), defaultValue: 0.25m);
+        // Horizontal bars (Top / Bottom)
+        var topSlider = MakePercentSlider(vm, nameof(vm.TopLinePercent), "Top bar (Thanh ngang trên)");
+        var bottomSlider = MakePercentSlider(vm, nameof(vm.BottomLinePercent), "Bottom bar (Thanh ngang dưới)");
 
-        var lblTop = UiUtil.MakeLabel("Top End (%):");
-        var upDownTop = UiUtil.MakeNumericUpDownOneDecimal(0m, 1m, 110, vm, nameof(vm.CropTopPercent), defaultValue: 0.00m);
+        // Vertical bars (Left / Right)
+        var leftSlider = MakePercentSlider(vm, nameof(vm.LeftLinePercent), "Left bar (Thanh dọc trái)");
+        var rightSlider = MakePercentSlider(vm, nameof(vm.RightLinePercent), "Right bar (Thanh dọc phải)");
 
-        var lblLeft = UiUtil.MakeLabel("Left End (%):");
-        var upDownLeft = UiUtil.MakeNumericUpDownOneDecimal(0m, 1m, 110, vm, nameof(vm.CropLeftPercent), defaultValue: 0.00m);
+        slidersGrid.Add(topSlider, 0, 0);
+        slidersGrid.Add(bottomSlider, 0, 1);
+        slidersGrid.Add(leftSlider, 1, 0);
+        slidersGrid.Add(rightSlider, 1, 1);
 
-        var lblRight = UiUtil.MakeLabel("Right End (%):");
-        var upDownRight = UiUtil.MakeNumericUpDownOneDecimal(0m, 1m, 110, vm, nameof(vm.CropRightPercent), defaultValue: 0.00m);
+        // Presets & info
+        var presetBottomBtn = UiUtil.MakeButton("Bottom Third (70%-95%)", vm.PresetBottomThirdCommand);
+        var presetTopBtn = UiUtil.MakeButton("Top Third (5%-30%)", vm.PresetTopThirdCommand);
+        var presetFullBtn = UiUtil.MakeButton("Full Frame", vm.PresetFullVideoCommand);
 
-        grid.Add(lblBottom, 0, 0);
-        grid.Add(upDownBottom, 1, 0);
-        grid.Add(lblTop, 3, 0);
-        grid.Add(upDownTop, 4, 0);
-
-        grid.Add(lblLeft, 0, 1);
-        grid.Add(upDownLeft, 1, 1);
-        grid.Add(lblRight, 3, 1);
-        grid.Add(upDownRight, 4, 1);
-
-        var hint = new TextBlock
+        var presetsRow = new StackPanel
         {
-            Text = "💡 Tip: 0.25 on Bottom End means scanning the bottom 25% of the video height (where standard hardsub appears).",
-            FontSize = 11,
-            Foreground = Brushes.Gray,
-            Margin = new Thickness(0, 6, 0, 0)
-        };
-
-        var panel = new StackPanel
-        {
-            Children = { header, grid, hint }
-        };
-
-        return new Border
-        {
-            BorderBrush = EditorChrome.LineBrush,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(10),
-            Child = panel
-        };
-    }
-
-    private Border MakePerformanceView(HardsubExtractorViewModel vm)
-    {
-        var chkCuda = UiUtil.MakeCheckBox("Enable NVIDIA CUDA GPU Acceleration (-uc)", vm, nameof(vm.UseCudaGpu));
-        var chkAutoOcr = UiUtil.MakeCheckBox("Automatically open OCR window after image extraction", vm, nameof(vm.OpenOcrDialogAfterExtraction));
-
-        var gridThreads = new Grid
-        {
-            ColumnDefinitions =
-            {
-                new ColumnDefinition { Width = GridLength.Auto },
-                new ColumnDefinition { Width = new GridLength(100) },
-                new ColumnDefinition { Width = new GridLength(20) },
-                new ColumnDefinition { Width = GridLength.Auto },
-                new ColumnDefinition { Width = new GridLength(100) }
-            },
-            ColumnSpacing = 8,
-            Margin = new Thickness(0, 6, 0, 0)
-        };
-
-        var lblThreads = UiUtil.MakeLabel("CPU Threads:");
-        var upDownThreads = UiUtil.MakeNumericUpDownInt(1, 64, Environment.ProcessorCount, 90, vm, nameof(vm.NumThreads));
-
-        var lblOcrThreads = UiUtil.MakeLabel("OCR Threads:");
-        var upDownOcrThreads = UiUtil.MakeNumericUpDownInt(1, 64, 8, 90, vm, nameof(vm.NumOcrThreads));
-
-        gridThreads.Add(lblThreads, 0, 0);
-        gridThreads.Add(upDownThreads, 1, 0);
-        gridThreads.Add(lblOcrThreads, 3, 0);
-        gridThreads.Add(upDownOcrThreads, 4, 0);
-
-        var panel = new StackPanel
-        {
+            Orientation = Orientation.Horizontal,
             Spacing = 6,
-            Children = { chkCuda, chkAutoOcr, gridThreads }
+            Margin = new Thickness(0, 4, 0, 2),
+            Children = { presetBottomBtn, presetTopBtn, presetFullBtn },
+        };
+
+        var scanInfoText = new TextBlock
+        {
+            FontSize = 11,
+            Foreground = EditorChrome.DimTextBrush,
+            Margin = new Thickness(0, 2, 0, 0),
+            [!TextBlock.TextProperty] = new Binding(nameof(vm.ScanAreaInfoText)),
+        };
+
+        var contentStack = new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                header,
+                videoFrameBorder,
+                timeRow,
+                slidersGrid,
+                presetsRow,
+                scanInfoText,
+            },
         };
 
         return new Border
         {
+            Background = EditorChrome.PanelBrush,
             BorderBrush = EditorChrome.LineBrush,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(4),
+            CornerRadius = new CornerRadius(6),
             Padding = new Thickness(10),
-            Child = panel
+            Child = contentStack,
         };
     }
 
-    private StackPanel MakeProgressView(HardsubExtractorViewModel vm)
+    private static StackPanel MakePercentSlider(HardsubExtractorViewModel vm, string propertyName, string label)
     {
-        var progressBar = UiUtil.MakeProgressBar(8);
-        progressBar.Bind(ProgressBar.ValueProperty, new Binding(nameof(vm.ProgressValue)));
-
-        var statusText = new TextBlock
+        var lbl = new TextBlock
         {
-            FontWeight = FontWeight.Medium,
-            Margin = new Thickness(0, 4, 0, 0),
-            [!TextBlock.TextProperty] = new Binding(nameof(vm.ProgressText))
+            Text = label,
+            FontSize = 11,
+            Foreground = EditorChrome.DimTextBrush,
+        };
+
+        var slider = new Slider
+        {
+            Minimum = 0,
+            Maximum = 1.0,
+            SmallChange = 0.01,
+            LargeChange = 0.05,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            [!Slider.ValueProperty] = new Binding(propertyName) { Source = vm, Mode = BindingMode.TwoWay },
         };
 
         return new StackPanel
         {
-            Spacing = 4,
-            Children = { progressBar, statusText }
+            Margin = new Thickness(2, 1),
+            Children = { lbl, slider },
         };
     }
 
-    private Border MakeLogView(HardsubExtractorViewModel vm)
+    private static Border MakeImageBoxView(HardsubExtractorViewModel vm)
     {
-        var logTextBox = new TextBox
+        var header = new TextBlock
         {
-            IsReadOnly = true,
-            Height = 140,
-            FontFamily = new FontFamily("Consolas, Courier New, monospace"),
-            FontSize = 11,
-            AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap,
-            [!TextBox.TextProperty] = new Binding(nameof(vm.LogOutput))
+            Text = "\u25A3 Image Box (Captured Subtitle Frames)",
+            FontWeight = FontWeight.Bold,
+            FontSize = EditorChrome.ScaledFont(14),
+            Margin = new Thickness(0, 0, 0, 6),
+            Foreground = EditorChrome.AccentBrush,
         };
 
-        return new Border
+        // Large preview of selected captured image
+        var selectedImage = new Image
+        {
+            Stretch = Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            [!Image.SourceProperty] = new Binding($"{nameof(vm.SelectedExtractedImage)}.{nameof(ExtractedImageModel.Bitmap)}"),
+        };
+
+        var placeholderText = new TextBlock
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = EditorChrome.DimTextBrush,
+            FontSize = 12,
+            [!TextBlock.TextProperty] = new Binding(nameof(vm.ImageBoxStatusText)),
+        };
+
+        var imageContainer = new Panel
+        {
+            Background = Brushes.Black,
+            Children = { selectedImage, placeholderText },
+            Height = 160,
+        };
+
+        var previewBorder = new Border
         {
             BorderBrush = EditorChrome.LineBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(4),
-            Child = logTextBox
+            ClipToBounds = true,
+            Child = imageContainer,
+        };
+
+        // List of extracted subtitle images
+        var listBox = new ListBox
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Height = 190,
+            [!ListBox.ItemsSourceProperty] = new Binding(nameof(vm.ExtractedImageItems)),
+            [!ListBox.SelectedItemProperty] = new Binding(nameof(vm.SelectedExtractedImage)) { Mode = BindingMode.TwoWay },
+            ItemTemplate = new FuncDataTemplate<ExtractedImageModel>((item, namescope) =>
+            {
+                var grid = new Grid
+                {
+                    ColumnSpacing = 8,
+                    ColumnDefinitions =
+                    {
+                        new ColumnDefinition { Width = new GridLength(90, GridUnitType.Pixel) },
+                        new ColumnDefinition { Width = new GridLength(45, GridUnitType.Pixel) },
+                        new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                        new ColumnDefinition { Width = new GridLength(55, GridUnitType.Pixel) },
+                    },
+                    Margin = new Thickness(2, 2),
+                    Height = 38,
+                };
+
+                var thumb = new Image
+                {
+                    Stretch = Stretch.Uniform,
+                    MaxHeight = 36,
+                    MaxWidth = 85,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    [!Image.SourceProperty] = new Binding(nameof(ExtractedImageModel.Bitmap)),
+                };
+
+                var indexBlock = new TextBlock
+                {
+                    VerticalAlignment = VerticalAlignment.Center,
+                    FontWeight = FontWeight.Bold,
+                    [!TextBlock.TextProperty] = new Binding(nameof(ExtractedImageModel.Index)) { StringFormat = "#{0}" },
+                };
+
+                var timeBlock = new TextBlock
+                {
+                    VerticalAlignment = VerticalAlignment.Center,
+                    FontFamily = new FontFamily("Consolas, Courier New, monospace"),
+                    FontSize = 11,
+                    [!TextBlock.TextProperty] = new Binding(nameof(ExtractedImageModel.TimeString)),
+                };
+
+                var durBlock = new TextBlock
+                {
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Foreground = EditorChrome.DimTextBrush,
+                    FontSize = 11,
+                    [!TextBlock.TextProperty] = new Binding(nameof(ExtractedImageModel.DurationString)),
+                };
+
+                grid.Add(thumb, 0, 0);
+                grid.Add(indexBlock, 0, 1);
+                grid.Add(timeBlock, 0, 2);
+                grid.Add(durBlock, 0, 3);
+
+                return grid;
+            }),
+        };
+
+        var contentStack = new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                header,
+                previewBorder,
+                listBox,
+            },
+        };
+
+        return new Border
+        {
+            Background = EditorChrome.PanelBrush,
+            BorderBrush = EditorChrome.LineBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(10),
+            Child = contentStack,
         };
     }
-}
 
+    private static Border MakeBottomSettingsView(HardsubExtractorViewModel vm)
+    {
+        // Video file picker row
+        var videoBox = UiUtil.MakeTextBox(360, vm, nameof(vm.VideoFileName));
+        var videoBrowseBtn = UiUtil.MakeButtonBrowse(vm.BrowseVideoCommand);
+        var videoRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children = { videoBox, videoBrowseBtn },
+        };
+
+        // VSF binary picker row
+        var vsfBox = UiUtil.MakeTextBox(360, vm, nameof(vm.VsfPath));
+        var vsfBrowseBtn = UiUtil.MakeButtonBrowse(vm.BrowseVsfCommand);
+        var vsfRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children = { vsfBox, vsfBrowseBtn },
+        };
+
+        // Time range row
+        var beginBox = UiUtil.MakeTextBox(110, vm, nameof(vm.BeginTime));
+        var endBox = UiUtil.MakeTextBox(110, vm, nameof(vm.EndTime));
+        var timeRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                UiUtil.MakeLabel("Begin:"),
+                beginBox,
+                UiUtil.MakeLabel("End:"),
+                endBox,
+            },
+        };
+
+        // Switches
+        var checkCuda = UiUtil.MakeCheckBox("Enable NVIDIA CUDA GPU Acceleration (-uc)", vm, nameof(vm.UseCuda));
+        var checkAutoOcr = UiUtil.MakeCheckBox("Automatically open OCR window after image extraction", vm, nameof(vm.AutoOpenOcr));
+
+        var grid = new Grid
+        {
+            RowSpacing = 6,
+            ColumnSpacing = 16,
+            RowDefinitions =
+            {
+                new RowDefinition { Height = new GridLength(1, GridUnitType.Auto) },
+                new RowDefinition { Height = new GridLength(1, GridUnitType.Auto) },
+            },
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+            },
+            Margin = new Thickness(10, 4, 10, 4),
+        };
+
+        var leftStack = new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { UiUtil.MakeLabel("Video file:").WithWidth(100), videoRow } },
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { UiUtil.MakeLabel("VideoSubFinder:").WithWidth(100), vsfRow } },
+            },
+        };
+
+        var rightStack = new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                timeRow,
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { checkCuda, checkAutoOcr } },
+            },
+        };
+
+        grid.Add(leftStack, 0, 0);
+        grid.Add(rightStack, 0, 1);
+
+        return new Border
+        {
+            Child = grid,
+        };
+    }
+
+    private static Border MakeProgressView(HardsubExtractorViewModel vm)
+    {
+        var progressBar = new ProgressBar
+        {
+            Height = 16,
+            Minimum = 0,
+            Maximum = 100,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            [!ProgressBar.ValueProperty] = new Binding(nameof(vm.ProgressValue)),
+            [!ProgressBar.IsVisibleProperty] = new Binding(nameof(vm.IsRunning)),
+        };
+
+        var statusText = new TextBlock
+        {
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            [!TextBlock.TextProperty] = new Binding(nameof(vm.ProgressText)),
+        };
+
+        var stack = new StackPanel
+        {
+            Spacing = 4,
+            Margin = new Thickness(10, 4, 10, 4),
+            Children = { progressBar, statusText },
+        };
+
+        return new Border { Child = stack };
+    }
+
+    private static Border MakeButtonBar(HardsubExtractorViewModel vm)
+    {
+        var btnClear = UiUtil.MakeButton("Clear Folders", vm.ClearFoldersCommand);
+        var btnCancel = UiUtil.MakeButtonCancel(vm.CancelCommand);
+
+        var btnOcr = UiUtil.MakeButton("OCR Images", vm.OkCommand)
+            .WithBindEnabled(nameof(vm.HasExtractedImages));
+
+        var btnSearch = UiUtil.MakeButton("Run Search", vm.StartExtractionCommand)
+            .WithBindEnabled(nameof(vm.IsRunning), InverseBooleanConverter.Instance)
+            .AsPrimary();
+
+        return EditorChrome.MakeButtonBar(
+            null,
+            btnClear,
+            btnCancel,
+            btnOcr,
+            btnSearch);
+    }
+}

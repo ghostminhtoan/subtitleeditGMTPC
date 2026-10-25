@@ -1,21 +1,23 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Globalization;
-using System.IO;
-using System.Linq;
-using System.Text;
-using System.Text.RegularExpressions;
-using System.Threading.Tasks;
-using Avalonia.Controls;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Features.Files.ImportImages;
 using Nikse.SubtitleEdit.Features.Shared;
 using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.Config;
 using Nikse.SubtitleEdit.Logic.Media;
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
 
 namespace Nikse.SubtitleEdit.Features.Video.HardsubExtractor;
 
@@ -23,111 +25,300 @@ public partial class HardsubExtractorViewModel : ObservableObject
 {
     [ObservableProperty] private string _videoFileName = string.Empty;
     [ObservableProperty] private string _vsfPath = string.Empty;
-    [ObservableProperty] private bool _isVsfFound;
-    [ObservableProperty] private string _vsfStatusText = string.Empty;
+    [ObservableProperty] private bool _vsfFound;
+    [ObservableProperty] private string _vsfStatusMessage = string.Empty;
 
-    // Crop (ROI) in percent [0.0 .. 1.0]
-    [ObservableProperty] private decimal _cropBottomPercent = 0.25m;
-    [ObservableProperty] private decimal _cropTopPercent = 0.00m;
-    [ObservableProperty] private decimal _cropLeftPercent = 0.00m;
-    [ObservableProperty] private decimal _cropRightPercent = 0.00m;
+    // Video preview & timeline
+    [ObservableProperty] private Bitmap? _previewBitmap;
+    [ObservableProperty] private int _videoWidth = 1920;
+    [ObservableProperty] private int _videoHeight = 1080;
+    [ObservableProperty] private double _durationSeconds;
+    [ObservableProperty] private double _previewPositionSeconds;
+    [ObservableProperty] private string _previewPositionText = "00:00:00.000";
+    [ObservableProperty] private string _totalDurationText = "00:00:00.000";
 
-    // Acceleration & Performance
-    [ObservableProperty] private bool _useCudaGpu = true;
-    [ObservableProperty] private int _numThreads = Math.Max(1, Environment.ProcessorCount);
-    [ObservableProperty] private int _numOcrThreads = 8;
+    // 4 Crop Bars (2 Horizontal, 2 Vertical)
+    [ObservableProperty] private double _topLinePercent = 0.70;
+    [ObservableProperty] private double _bottomLinePercent = 0.95;
+    [ObservableProperty] private double _leftLinePercent = 0.05;
+    [ObservableProperty] private double _rightLinePercent = 0.95;
+    [ObservableProperty] private string _scanAreaInfoText = string.Empty;
 
-    // Workflow
-    [ObservableProperty] private bool _openOcrDialogAfterExtraction = true;
-    [ObservableProperty] private bool _clearPreviousDirs = true;
+    // Time range
+    [ObservableProperty] private string _beginTime = "00:00:00.000";
+    [ObservableProperty] private string _endTime = "00:00:00.000";
 
-    // Runtime state
+    // Hardware & threading options
+    [ObservableProperty] private bool _useCuda = true;
+    [ObservableProperty] private int _numThreads = 4;
+    [ObservableProperty] private int _numOcrThreads = 4;
+    [ObservableProperty] private bool _autoOpenOcr = true;
+
+    // Execution state
     [ObservableProperty] private bool _isRunning;
     [ObservableProperty] private double _progressValue;
     [ObservableProperty] private string _progressText = "Ready";
-    [ObservableProperty] private string _logOutput = string.Empty;
+    [ObservableProperty] private string _logText = string.Empty;
 
-    public Window? Window { get; set; }
-    public bool OkPressed { get; private set; }
+    // Extracted Images (Image Box)
+    [ObservableProperty] private ObservableCollection<ExtractedImageModel> _extractedImageItems = new();
+    [ObservableProperty] private ExtractedImageModel? _selectedExtractedImage;
+    [ObservableProperty] private bool _hasExtractedImages;
+    [ObservableProperty] private string _imageBoxStatusText = "Extracted subtitle images will appear here.";
+
     public List<ImportImageItem> ExtractedImages { get; } = new();
+    public bool OpenOcrDialogAfterExtraction => AutoOpenOcr;
+    public bool OkPressed { get; private set; }
 
-    private readonly IFileHelper _fileHelper;
+    internal HardsubExtractorWindow? Window { get; set; }
+
     private Process? _vsfProcess;
     private bool _doAbort;
-    private DispatcherTimer? _logWatcherTimer;
     private string _currentOutputDir = string.Empty;
-    private readonly StringBuilder _logBuffer = new();
-    private static readonly Regex ProgressPercentRegex = new(@"(\d{1,3}(?:\.\d+)?)\s*%", RegexOptions.Compiled);
+    private DispatcherTimer? _logWatcherTimer;
+    private DispatcherTimer? _previewThrottleTimer;
+    private bool _previewLoading;
+    private bool _previewQueued;
 
-    public HardsubExtractorViewModel(IFileHelper fileHelper)
+    public HardsubExtractorViewModel()
     {
-        _fileHelper = fileHelper;
-    }
-
-    public void Initialize(string videoFileName)
-    {
-        VideoFileName = videoFileName;
-        DetectVsfPath();
-    }
-
-    public void DetectVsfPath()
-    {
-        var candidates = new List<string>
+        _previewThrottleTimer = new DispatcherTimer
         {
-            Path.Combine(Se.DataFolder, "VideoSubFinder", "VideoSubFinderWXW.exe"),
-            Path.Combine(Se.DataFolder, "video sub finder", "VideoSubFinderWXW.exe"),
-            Path.Combine(AppContext.BaseDirectory, "VideoSubFinder", "VideoSubFinderWXW.exe"),
-            Path.Combine(AppContext.BaseDirectory, "video sub finder", "VideoSubFinderWXW.exe"),
-            Path.Combine(AppContext.BaseDirectory, "VideoSubFinderWXW.exe")
+            Interval = TimeSpan.FromMilliseconds(200),
+        };
+        _previewThrottleTimer.Tick += (s, e) =>
+        {
+            _previewThrottleTimer.Stop();
+            LoadPreviewFrame();
         };
 
-        var currentDir = Directory.GetCurrentDirectory();
-        candidates.Add(Path.Combine(currentDir, "video sub finder", "VideoSubFinderWXW.exe"));
-        candidates.Add(Path.Combine(currentDir, "video sub finder", "build", "Release", "VideoSubFinderWXW.exe"));
-        candidates.Add(Path.Combine(currentDir, "video sub finder", "build", "VideoSubFinderWXW.exe"));
-        candidates.Add(Path.Combine(currentDir, "VideoSubFinder", "VideoSubFinderWXW.exe"));
+        UpdateScanAreaInfo();
+    }
 
-        var parentDir = Directory.GetParent(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))?.FullName;
-        if (!string.IsNullOrEmpty(parentDir))
+    public void Initialize(string? videoFileName)
+    {
+        VideoFileName = videoFileName ?? string.Empty;
+        DetectVsfBinary();
+
+        if (!string.IsNullOrEmpty(VideoFileName) && File.Exists(VideoFileName))
         {
-            candidates.Add(Path.Combine(parentDir, "video sub finder", "VideoSubFinderWXW.exe"));
-            candidates.Add(Path.Combine(parentDir, "video sub finder", "build", "Release", "VideoSubFinderWXW.exe"));
-            candidates.Add(Path.Combine(parentDir, "video sub finder", "build", "VideoSubFinderWXW.exe"));
-            candidates.Add(Path.Combine(parentDir, "VideoSubFinder", "VideoSubFinderWXW.exe"));
+            LoadVideoMetadata();
+        }
+    }
 
-            var grandParentDir = Directory.GetParent(parentDir)?.FullName;
-            if (!string.IsNullOrEmpty(grandParentDir))
+    private void DetectVsfBinary()
+    {
+        var candidates = new List<string>();
+
+        try
+        {
+            var appDir = AppDomain.CurrentDomain.BaseDirectory;
+            var portableDir = Configuration.DataDirectory;
+
+            if (!string.IsNullOrEmpty(portableDir))
             {
-                candidates.Add(Path.Combine(grandParentDir, "video sub finder", "VideoSubFinderWXW.exe"));
-                candidates.Add(Path.Combine(grandParentDir, "video sub finder", "build", "Release", "VideoSubFinderWXW.exe"));
-                candidates.Add(Path.Combine(grandParentDir, "video sub finder", "build", "VideoSubFinderWXW.exe"));
-                candidates.Add(Path.Combine(grandParentDir, "VideoSubFinder", "VideoSubFinderWXW.exe"));
+                candidates.Add(Path.Combine(portableDir, "VideoSubFinder", "VideoSubFinderWXW.exe"));
+                candidates.Add(Path.Combine(portableDir, "video sub finder", "VideoSubFinderWXW.exe"));
+            }
+
+            candidates.Add(Path.Combine(appDir, "VideoSubFinder", "VideoSubFinderWXW.exe"));
+            candidates.Add(Path.Combine(appDir, "video sub finder", "VideoSubFinderWXW.exe"));
+            candidates.Add(Path.Combine(appDir, "..", "video sub finder", "VideoSubFinderWXW.exe"));
+            candidates.Add(Path.Combine(appDir, "..", "..", "video sub finder", "VideoSubFinderWXW.exe"));
+            candidates.Add(Path.Combine(appDir, "..", "..", "..", "video sub finder", "VideoSubFinderWXW.exe"));
+            candidates.Add(@"C:\Program Files\VideoSubFinder\VideoSubFinderWXW.exe");
+            candidates.Add(@"C:\Program Files (x86)\VideoSubFinder\VideoSubFinderWXW.exe");
+            candidates.Add(@"T:\HDD T\Program files\video sub finder\VideoSubFinderWXW.exe");
+        }
+        catch
+        {
+            // ignore
+        }
+
+        foreach (var c in candidates)
+        {
+            try
+            {
+                var full = Path.GetFullPath(c);
+                if (File.Exists(full))
+                {
+                    VsfPath = full;
+                    VsfFound = true;
+                    VsfStatusMessage = $"Detected: {VsfPath}";
+                    return;
+                }
+            }
+            catch
+            {
+                // ignore
             }
         }
 
-        foreach (var path in candidates)
+        VsfPath = string.Empty;
+        VsfFound = false;
+        VsfStatusMessage = "VideoSubFinderWXW.exe not found automatically. Please browse.";
+    }
+
+    private void LoadVideoMetadata()
+    {
+        Task.Run(() =>
         {
-            if (File.Exists(path))
+            try
             {
-                VsfPath = Path.GetFullPath(path);
-                IsVsfFound = true;
-                VsfStatusText = "Detected: " + VsfPath;
-                return;
+                var mediaInfo = FfmpegMediaInfo2.Parse(VideoFileName);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (mediaInfo != null && mediaInfo.Dimension.Width > 0 && mediaInfo.Dimension.Height > 0)
+                    {
+                        VideoWidth = mediaInfo.Dimension.Width;
+                        VideoHeight = mediaInfo.Dimension.Height;
+                        if (mediaInfo.Duration != null)
+                        {
+                            DurationSeconds = mediaInfo.Duration.TotalSeconds;
+                            TotalDurationText = FormatTime(mediaInfo.Duration.TimeSpan);
+                            EndTime = TotalDurationText;
+                        }
+                    }
+
+                    LoadPreviewFrame();
+                });
             }
+            catch (Exception ex)
+            {
+                Se.LogError(ex, "HardsubExtractor: could not load video metadata");
+            }
+        });
+    }
+
+    private static string FormatTime(TimeSpan time)
+    {
+        return $"{time.Hours:00}:{time.Minutes:00}:{time.Seconds:00}.{time.Milliseconds:000}";
+    }
+
+    partial void OnPreviewPositionSecondsChanged(double value)
+    {
+        PreviewPositionText = FormatTime(TimeSpan.FromSeconds(value));
+        _previewThrottleTimer?.Stop();
+        _previewThrottleTimer?.Start();
+    }
+
+    partial void OnTopLinePercentChanged(double value) => UpdateScanAreaInfo();
+    partial void OnBottomLinePercentChanged(double value) => UpdateScanAreaInfo();
+    partial void OnLeftLinePercentChanged(double value) => UpdateScanAreaInfo();
+    partial void OnRightLinePercentChanged(double value) => UpdateScanAreaInfo();
+
+    private void UpdateScanAreaInfo()
+    {
+        var top = Math.Round(TopLinePercent * 100, 1);
+        var bottom = Math.Round(BottomLinePercent * 100, 1);
+        var left = Math.Round(LeftLinePercent * 100, 1);
+        var right = Math.Round(RightLinePercent * 100, 1);
+        ScanAreaInfoText = $"Vertical: {top}% \u2192 {bottom}% | Horizontal: {left}% \u2192 {right}%";
+    }
+
+    private void LoadPreviewFrame()
+    {
+        if (string.IsNullOrEmpty(VideoFileName) || !File.Exists(VideoFileName))
+        {
+            return;
         }
 
-        IsVsfFound = false;
-        VsfStatusText = "VideoSubFinderWXW.exe not found. Please browse to its location.";
+        if (_previewLoading)
+        {
+            _previewQueued = true;
+            return;
+        }
+
+        _previewLoading = true;
+        var seconds = PreviewPositionSeconds;
+
+        Task.Run(() =>
+        {
+            try
+            {
+                var timeCode = seconds.ToString("0.###", CultureInfo.InvariantCulture);
+                var framePath = FfmpegGenerator.GetScreenShot(VideoFileName, timeCode);
+                if (File.Exists(framePath) && new FileInfo(framePath).Length > 0)
+                {
+                    var bitmap = new Bitmap(framePath);
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        var old = PreviewBitmap;
+                        PreviewBitmap = bitmap;
+                        old?.Dispose();
+                    });
+
+                    try
+                    {
+                        File.Delete(framePath);
+                    }
+                    catch
+                    {
+                        // ignore
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Se.LogError(ex, "HardsubExtractor: failed to grab screenshot frame");
+            }
+            finally
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    _previewLoading = false;
+                    if (_previewQueued)
+                    {
+                        _previewQueued = false;
+                        LoadPreviewFrame();
+                    }
+                });
+            }
+        });
+    }
+
+    [RelayCommand]
+    private void PresetBottomThird()
+    {
+        TopLinePercent = 0.70;
+        BottomLinePercent = 0.95;
+        LeftLinePercent = 0.05;
+        RightLinePercent = 0.95;
+    }
+
+    [RelayCommand]
+    private void PresetTopThird()
+    {
+        TopLinePercent = 0.05;
+        BottomLinePercent = 0.30;
+        LeftLinePercent = 0.05;
+        RightLinePercent = 0.95;
+    }
+
+    [RelayCommand]
+    private void PresetFullVideo()
+    {
+        TopLinePercent = 0.00;
+        BottomLinePercent = 1.00;
+        LeftLinePercent = 0.00;
+        RightLinePercent = 1.00;
     }
 
     [RelayCommand]
     private async Task BrowseVideo()
     {
         if (Window == null) return;
-        var picked = await _fileHelper.PickOpenVideoFile(Window, Se.Language.General.OpenVideoFile, VideoFileName);
-        if (!string.IsNullOrEmpty(picked))
+        var files = await NativePickers.OpenFilePickerAsync(Window, new FilePickerOpenOptions
         {
-            VideoFileName = picked;
+            Title = "Select Video File",
+            AllowMultiple = false,
+        });
+
+        var file = files.FirstOrDefault()?.Path.LocalPath;
+        if (!string.IsNullOrEmpty(file))
+        {
+            VideoFileName = file;
+            LoadVideoMetadata();
         }
     }
 
@@ -135,32 +326,73 @@ public partial class HardsubExtractorViewModel : ObservableObject
     private async Task BrowseVsf()
     {
         if (Window == null) return;
-        var picked = await _fileHelper.PickOpenFile(Window, "Select VideoSubFinderWXW.exe", "Executable", "*.exe", "All files", "*.*");
-        if (!string.IsNullOrEmpty(picked) && File.Exists(picked))
+        var files = await NativePickers.OpenFilePickerAsync(Window, new FilePickerOpenOptions
         {
-            VsfPath = Path.GetFullPath(picked);
-            IsVsfFound = true;
-            VsfStatusText = "Selected: " + VsfPath;
+            Title = "Select VideoSubFinderWXW.exe",
+            AllowMultiple = false,
+        });
+
+        var file = files.FirstOrDefault()?.Path.LocalPath;
+        if (!string.IsNullOrEmpty(file))
+        {
+            VsfPath = file;
+            VsfFound = true;
+            VsfStatusMessage = $"Selected: {VsfPath}";
         }
+    }
+
+    [RelayCommand]
+    private void ClearFolders()
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(_currentOutputDir) && Directory.Exists(_currentOutputDir))
+            {
+                Directory.Delete(_currentOutputDir, true);
+            }
+        }
+        catch
+        {
+            // ignore
+        }
+
+        foreach (var img in ExtractedImageItems)
+        {
+            img.Bitmap?.Dispose();
+        }
+
+        ExtractedImageItems.Clear();
+        ExtractedImages.Clear();
+        SelectedExtractedImage = null;
+        HasExtractedImages = false;
+        ImageBoxStatusText = "Folders cleared. Extracted images reset.";
+        AppendLog("Cleared output folders.\n");
     }
 
     [RelayCommand]
     private async Task StartExtraction()
     {
-        if (string.IsNullOrWhiteSpace(VideoFileName) || !File.Exists(VideoFileName))
+        if (IsRunning)
+        {
+            _doAbort = true;
+            try { _vsfProcess?.Kill(true); } catch { /* ignore */ }
+            return;
+        }
+
+        if (string.IsNullOrEmpty(VideoFileName) || !File.Exists(VideoFileName))
         {
             if (Window != null)
             {
-                await MessageBox.Show(Window, "Error", "Please select a valid input video file.", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                await MessageBox.Show(Window, "Error", "Please select a valid video file first.", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(VsfPath) || !File.Exists(VsfPath))
+        if (string.IsNullOrEmpty(VsfPath) || !File.Exists(VsfPath))
         {
             if (Window != null)
             {
-                await MessageBox.Show(Window, "Error", "VideoSubFinderWXW.exe was not found. Please browse to VideoSubFinder executable first.", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                await MessageBox.Show(Window, "Error", "VideoSubFinderWXW.exe was not found. Please browse to its path.", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             return;
         }
@@ -168,64 +400,54 @@ public partial class HardsubExtractorViewModel : ObservableObject
         IsRunning = true;
         _doAbort = false;
         ProgressValue = 0;
-        ProgressText = "Preparing extraction directory...";
-        _logBuffer.Clear();
-        LogOutput = string.Empty;
-        ExtractedImages.Clear();
+        ProgressText = "Preparing VideoSubFinder extraction...";
+        LogText = string.Empty;
 
-        _currentOutputDir = Path.Combine(Path.GetTempPath(), "SE_VSF_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"));
-        try
-        {
-            Directory.CreateDirectory(_currentOutputDir);
-        }
-        catch (Exception ex)
-        {
-            IsRunning = false;
-            ProgressText = "Failed to create output directory: " + ex.Message;
-            return;
-        }
+        _currentOutputDir = Path.Combine(Path.GetTempPath(), "SE_Hardsub_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_currentOutputDir);
 
-        // Build command line arguments for VideoSubFinder
         var args = new StringBuilder();
-        if (ClearPreviousDirs)
-        {
-            args.Append("-c ");
-        }
-        args.Append("-r -ccti ");
+        args.Append("-c -r -ccti ");
         args.Append($"-i \"{VideoFileName}\" ");
         args.Append($"-o \"{_currentOutputDir}\" ");
-        args.Append("-ovffmpeg ");
 
-        if (UseCudaGpu)
+        if (!string.IsNullOrWhiteSpace(BeginTime) && BeginTime != "00:00:00.000")
+        {
+            args.Append($"-s {BeginTime.Trim()} ");
+        }
+
+        if (!string.IsNullOrWhiteSpace(EndTime) && EndTime != "00:00:00.000")
+        {
+            args.Append($"-e {EndTime.Trim()} ");
+        }
+
+        if (UseCuda)
         {
             args.Append("-uc ");
         }
 
-        if (CropBottomPercent > 0)
-        {
-            args.Append($"-be {CropBottomPercent.ToString(CultureInfo.InvariantCulture)} ");
-        }
-        if (CropTopPercent > 0)
-        {
-            args.Append($"-te {CropTopPercent.ToString(CultureInfo.InvariantCulture)} ");
-        }
-        if (CropLeftPercent > 0)
-        {
-            args.Append($"-le {CropLeftPercent.ToString(CultureInfo.InvariantCulture)} ");
-        }
-        if (CropRightPercent > 0)
-        {
-            args.Append($"-re {CropRightPercent.ToString(CultureInfo.InvariantCulture)} ");
-        }
+        // Convert the 4 bars to VideoSubFinder CLI parameters
+        // te = 1 - TopLinePercent
+        // be = 1 - BottomLinePercent
+        // le = LeftLinePercent
+        // re = RightLinePercent
+        var te = Math.Clamp(1.0 - TopLinePercent, 0.0, 1.0);
+        var be = Math.Clamp(1.0 - BottomLinePercent, 0.0, 1.0);
+        var le = Math.Clamp(LeftLinePercent, 0.0, 1.0);
+        var re = Math.Clamp(RightLinePercent, 0.0, 1.0);
+
+        args.Append($"-te {te.ToString("0.###", CultureInfo.InvariantCulture)} ");
+        args.Append($"-be {be.ToString("0.###", CultureInfo.InvariantCulture)} ");
+        args.Append($"-le {le.ToString("0.###", CultureInfo.InvariantCulture)} ");
+        args.Append($"-re {re.ToString("0.###", CultureInfo.InvariantCulture)} ");
 
         args.Append($"-nthr {NumThreads} ");
         args.Append($"-nocrthr {NumOcrThreads}");
 
-        AppendLog($"Starting VideoSubFinder:\n{VsfPath} {args}\n");
-        ProgressText = "Running VideoSubFinder text detection & binarization...";
+        AppendLog($"Executing VideoSubFinder:\n{VsfPath} {args}\n\n");
+        ProgressText = "Detecting hardsub frames & binarizing text...";
 
         StartLogWatcherTimer();
-
         var success = await Task.Run(() => RunVsfProcess(VsfPath, args.ToString()));
         StopLogWatcherTimer();
 
@@ -237,7 +459,7 @@ public partial class HardsubExtractorViewModel : ObservableObject
             return;
         }
 
-        ProgressText = "Scanning extracted images...";
+        ProgressText = "Loading extracted subtitle images into Image Box...";
         AppendLog("\nScanning output folders for generated images...\n");
 
         var txtImagesDir = Path.Combine(_currentOutputDir, "TXTImages");
@@ -247,6 +469,9 @@ public partial class HardsubExtractorViewModel : ObservableObject
             ? txtImagesDir
             : Directory.Exists(rgbImagesDir) ? rgbImagesDir : string.Empty;
 
+        ExtractedImageItems.Clear();
+        ExtractedImages.Clear();
+
         if (!string.IsNullOrEmpty(candidateDir) && Directory.Exists(candidateDir))
         {
             var allowedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".png", ".jpeg", ".jpg", ".bmp" };
@@ -255,201 +480,202 @@ public partial class HardsubExtractorViewModel : ObservableObject
                 .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
+            var count = 0;
             foreach (var file in files)
             {
                 try
                 {
-                    var item = new ImportImageItem(file);
-                    ExtractedImages.Add(item);
+                    count++;
+                    var ocrItem = new ImportImageItem(file);
+                    ExtractedImages.Add(ocrItem);
+
+                    Bitmap? bmp = null;
+                    try
+                    {
+                        bmp = new Bitmap(file);
+                    }
+                    catch
+                    {
+                        // ignore bitmap load error
+                    }
+
+                    var model = new ExtractedImageModel(count, file, bmp, ocrItem.Start, ocrItem.End);
+                    ExtractedImageItems.Add(model);
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // Ignore unreadable images
+                    Se.LogError(ex, "Error loading extracted image: " + file);
                 }
             }
         }
 
         IsRunning = false;
+        ProgressValue = 100;
 
-        if (ExtractedImages.Count > 0)
+        if (ExtractedImageItems.Count > 0)
         {
-            ProgressValue = 100;
-            ProgressText = $"Success! Extracted {ExtractedImages.Count} subtitle frame(s).";
-            AppendLog($"\nSuccessfully loaded {ExtractedImages.Count} images. Ready for OCR!\n");
+            HasExtractedImages = true;
+            SelectedExtractedImage = ExtractedImageItems.First();
+            ProgressText = $"Finished! Found {ExtractedImageItems.Count} subtitle frames.";
+            ImageBoxStatusText = $"Total: {ExtractedImageItems.Count} subtitle images captured.";
+            AppendLog($"\nSUCCESS: Found and loaded {ExtractedImageItems.Count} subtitle images.\n");
 
-            OkPressed = true;
-            Window?.Close();
+            if (AutoOpenOcr)
+            {
+                OkPressed = true;
+                Window?.Close();
+            }
         }
         else
         {
-            ProgressText = "Finished, but no subtitle frames were detected in video.";
-            AppendLog("\nNo subtitle frames found in output folder.\n");
-            if (Window != null)
-            {
-                await MessageBox.Show(Window, "Information", "No hardcoded subtitle frames were found in the specified video region.", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
+            HasExtractedImages = false;
+            ProgressText = "Finished: No subtitle text detected in the selected area.";
+            ImageBoxStatusText = "No subtitle text detected. Adjust the 4 guide lines and try again.";
+            AppendLog("\nWarning: No images were generated. Check the crop boundaries or video format.\n");
         }
     }
 
-    private bool RunVsfProcess(string vsfExe, string arguments)
+    private bool RunVsfProcess(string exePath, string arguments)
     {
         try
         {
             var startInfo = new ProcessStartInfo
             {
-                FileName = vsfExe,
+                FileName = exePath,
                 Arguments = arguments,
-                WorkingDirectory = Path.GetDirectoryName(vsfExe) ?? string.Empty,
+                WorkingDirectory = Path.GetDirectoryName(exePath) ?? string.Empty,
                 UseShellExecute = false,
+                CreateNoWindow = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
-                CreateNoWindow = true
             };
 
-            using var process = new Process { StartInfo = startInfo };
-            _vsfProcess = process;
-
-            process.OutputDataReceived += (_, e) =>
+            _vsfProcess = new Process { StartInfo = startInfo };
+            _vsfProcess.OutputDataReceived += (s, e) =>
             {
                 if (!string.IsNullOrEmpty(e.Data))
                 {
-                    HandleProcessOutput(e.Data);
+                    AppendLog(e.Data + "\n");
+                    ParseVsfProgress(e.Data);
                 }
             };
-            process.ErrorDataReceived += (_, e) =>
+            _vsfProcess.ErrorDataReceived += (s, e) =>
             {
                 if (!string.IsNullOrEmpty(e.Data))
                 {
-                    HandleProcessOutput(e.Data);
+                    AppendLog("[ERR] " + e.Data + "\n");
                 }
             };
 
-            process.Start();
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
-            process.WaitForExit();
+            _vsfProcess.Start();
+            _vsfProcess.BeginOutputReadLine();
+            _vsfProcess.BeginErrorReadLine();
+            _vsfProcess.WaitForExit();
 
-            var exitCode = process.ExitCode;
-            _vsfProcess = null;
-            return exitCode == 0;
+            return _vsfProcess.ExitCode == 0;
         }
         catch (Exception ex)
         {
-            AppendLog($"Error running VideoSubFinder: {ex.Message}\n");
-            _vsfProcess = null;
+            AppendLog("Exception running VideoSubFinder: " + ex.Message + "\n");
             return false;
         }
-    }
-
-    private void HandleProcessOutput(string line)
-    {
-        AppendLog(line + "\n");
-
-        var match = ProgressPercentRegex.Match(line);
-        if (match.Success && double.TryParse(match.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var percent))
+        finally
         {
-            Dispatcher.UIThread.Post(() =>
-            {
-                ProgressValue = Math.Min(100, Math.Max(0, percent));
-                ProgressText = $"Processing: {percent:F1}%";
-            });
+            _vsfProcess = null;
         }
     }
 
     private void StartLogWatcherTimer()
     {
-        _logWatcherTimer = new DispatcherTimer
-        {
-            Interval = TimeSpan.FromMilliseconds(500)
-        };
-        _logWatcherTimer.Tick += (_, _) => CheckReportLogFile();
+        _logWatcherTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        _logWatcherTimer.Tick += (s, e) => PollVsfReportLog();
         _logWatcherTimer.Start();
     }
 
     private void StopLogWatcherTimer()
     {
-        if (_logWatcherTimer != null)
+        _logWatcherTimer?.Stop();
+        _logWatcherTimer = null;
+    }
+
+    private void PollVsfReportLog()
+    {
+        try
         {
-            _logWatcherTimer.Stop();
-            _logWatcherTimer = null;
+            if (string.IsNullOrEmpty(VsfPath)) return;
+            var vsfDir = Path.GetDirectoryName(VsfPath);
+            if (string.IsNullOrEmpty(vsfDir)) return;
+
+            var reportPath = Path.Combine(vsfDir, "report.log");
+            if (!File.Exists(reportPath)) return;
+
+            using var fs = new FileStream(reportPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            if (fs.Length > 2000)
+            {
+                fs.Seek(-2000, SeekOrigin.End);
+            }
+            using var reader = new StreamReader(fs, Encoding.UTF8);
+            var tail = reader.ReadToEnd();
+            var lines = tail.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (var line in lines.TakeLast(5))
+            {
+                ParseVsfProgress(line);
+            }
+        }
+        catch
+        {
+            // ignore
         }
     }
 
-    private void CheckReportLogFile()
+    private void ParseVsfProgress(string line)
     {
-        if (string.IsNullOrEmpty(_currentOutputDir)) return;
-
-        var logPath = Path.Combine(_currentOutputDir, "report_log.txt");
-        if (File.Exists(logPath))
+        if (line.Contains("%"))
         {
-            try
+            var parts = line.Split('%');
+            for (var i = 0; i < parts.Length - 1; i++)
             {
-                using var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                using var reader = new StreamReader(fs, Encoding.UTF8);
-                var text = reader.ReadToEnd();
-                var lines = text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                for (int i = Math.Max(0, lines.Length - 5); i < lines.Length; i++)
+                var token = parts[i].Trim().Split(' ', '\t', ':').LastOrDefault();
+                if (double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out var pct))
                 {
-                    var match = ProgressPercentRegex.Match(lines[i]);
-                    if (match.Success && double.TryParse(match.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var percent))
+                    Dispatcher.UIThread.Post(() =>
                     {
-                        ProgressValue = Math.Min(100, Math.Max(0, percent));
-                        ProgressText = $"Searching / Clearing: {percent:F1}%";
-                        break;
-                    }
+                        ProgressValue = Math.Clamp(pct, 0, 100);
+                        ProgressText = $"Processing: {ProgressValue:0.0}%";
+                    });
+                    break;
                 }
-            }
-            catch
-            {
-                // File locked by VSF writing
             }
         }
     }
 
     private void AppendLog(string text)
     {
-        _logBuffer.Append(text);
-        if (_logBuffer.Length > 20000)
-        {
-            _logBuffer.Remove(0, 5000);
-        }
         Dispatcher.UIThread.Post(() =>
         {
-            LogOutput = _logBuffer.ToString();
+            if (LogText.Length > 20000)
+            {
+                LogText = LogText.Substring(LogText.Length - 10000);
+            }
+            LogText += text;
         });
-    }
-
-    [RelayCommand]
-    private void Cancel()
-    {
-        _doAbort = true;
-        StopLogWatcherTimer();
-
-        if (_vsfProcess != null && !_vsfProcess.HasExited)
-        {
-            try
-            {
-                _vsfProcess.Kill(entireProcessTree: true);
-            }
-            catch
-            {
-                // Ignore kill errors
-            }
-            _vsfProcess = null;
-        }
-
-        IsRunning = false;
-        Window?.Close();
     }
 
     [RelayCommand]
     private void Ok()
     {
-        if (ExtractedImages.Count > 0)
+        OkPressed = true;
+        Window?.Close();
+    }
+
+    [RelayCommand]
+    private void Cancel()
+    {
+        if (IsRunning)
         {
-            OkPressed = true;
+            _doAbort = true;
+            try { _vsfProcess?.Kill(true); } catch { /* ignore */ }
         }
         Window?.Close();
     }
 }
-
