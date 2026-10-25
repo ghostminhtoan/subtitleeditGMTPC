@@ -429,6 +429,26 @@ public class HardsubExtractorWindow : Window
         var checkCuda = UiUtil.MakeCheckBox("Enable NVIDIA CUDA GPU Acceleration (-uc)", vm, nameof(vm.UseCuda));
         var checkAutoOcr = UiUtil.MakeCheckBox("Automatically open OCR window after image extraction", vm, nameof(vm.AutoOpenOcr));
 
+        // Text filtering & binarization controls
+        var checkBinarize = UiUtil.MakeCheckBox("Lọc sạch nền chữ (Binarize Clean Background)", vm, nameof(vm.FilterBinarize));
+        var thresholdLabel = UiUtil.MakeLabel("Ngưỡng:");
+        var thresholdBox = UiUtil.MakeTextBox(50, vm, nameof(vm.FilterThreshold));
+        var checkInvert = UiUtil.MakeCheckBox("Đảo màu (chữ đen nền trắng)", vm, nameof(vm.InvertBinarizeColors));
+
+        var filterRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                checkBinarize,
+                thresholdLabel,
+                thresholdBox,
+                checkInvert,
+            },
+        };
+
         var grid = new Grid
         {
             RowSpacing = 6,
@@ -462,6 +482,7 @@ public class HardsubExtractorWindow : Window
             Children =
             {
                 timeRow,
+                filterRow,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { checkCuda, checkAutoOcr } },
             },
         };

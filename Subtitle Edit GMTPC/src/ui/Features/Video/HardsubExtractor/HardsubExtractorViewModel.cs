@@ -9,6 +9,7 @@ using Nikse.SubtitleEdit.Features.Shared;
 using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.Config;
 using Nikse.SubtitleEdit.Logic.Media;
+using SkiaSharp;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -47,6 +48,11 @@ public partial class HardsubExtractorViewModel : ObservableObject
     // Time range
     [ObservableProperty] private string _beginTime = "00:00:00.000";
     [ObservableProperty] private string _endTime = "00:00:00.000";
+
+    // Text Filtering & Binarization
+    [ObservableProperty] private bool _filterBinarize = true;
+    [ObservableProperty] private int _filterThreshold = 135;
+    [ObservableProperty] private bool _invertBinarizeColors;
 
     // Hardware & threading options
     [ObservableProperty] private bool _useCuda = true;
@@ -413,12 +419,12 @@ public partial class HardsubExtractorViewModel : ObservableObject
 
         if (!string.IsNullOrWhiteSpace(BeginTime) && BeginTime != "00:00:00.000")
         {
-            args.Append($"-s {BeginTime.Trim()} ");
+            args.Append($"-s {FormatVsfTimeCode(BeginTime)} ");
         }
 
         if (!string.IsNullOrWhiteSpace(EndTime) && EndTime != "00:00:00.000")
         {
-            args.Append($"-e {EndTime.Trim()} ");
+            args.Append($"-e {FormatVsfTimeCode(EndTime)} ");
         }
 
         if (UseCuda)
@@ -465,17 +471,44 @@ public partial class HardsubExtractorViewModel : ObservableObject
         var txtImagesDir = Path.Combine(_currentOutputDir, "TXTImages");
         var rgbImagesDir = Path.Combine(_currentOutputDir, "RGBImages");
 
-        var candidateDir = Directory.Exists(txtImagesDir) && Directory.EnumerateFiles(txtImagesDir, "*.*").Any()
-            ? txtImagesDir
-            : Directory.Exists(rgbImagesDir) ? rgbImagesDir : string.Empty;
+        // Prefer RGBImages as base source for binarization, otherwise fallback to TXTImages
+        var candidateDir = Directory.Exists(rgbImagesDir) && Directory.EnumerateFiles(rgbImagesDir, "*.*").Any()
+            ? rgbImagesDir
+            : Directory.Exists(txtImagesDir) && Directory.EnumerateFiles(txtImagesDir, "*.*").Any()
+                ? txtImagesDir
+                : string.Empty;
 
         ExtractedImageItems.Clear();
         ExtractedImages.Clear();
 
-        if (!string.IsNullOrEmpty(candidateDir) && Directory.Exists(candidateDir))
+        var loadDir = candidateDir;
+        if (FilterBinarize && !string.IsNullOrEmpty(candidateDir) && Directory.Exists(candidateDir))
+        {
+            ProgressText = "Cleaning & binarizing subtitle images...";
+            var cleanedDir = Path.Combine(_currentOutputDir, "CleanedImages");
+            Directory.CreateDirectory(cleanedDir);
+
+            var allowedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".png", ".jpeg", ".jpg", ".bmp" };
+            var rawFiles = Directory.GetFiles(candidateDir)
+                .Where(f => allowedExtensions.Contains(Path.GetExtension(f)))
+                .ToList();
+
+            foreach (var rf in rawFiles)
+            {
+                CleanHardsubImage(rf, cleanedDir, FilterThreshold, InvertBinarizeColors);
+            }
+
+            if (Directory.EnumerateFiles(cleanedDir, "*.*").Any())
+            {
+                loadDir = cleanedDir;
+                AppendLog($"Applied binarization & background cleaning filter on {rawFiles.Count} frames (Threshold: {FilterThreshold}).\n");
+            }
+        }
+
+        if (!string.IsNullOrEmpty(loadDir) && Directory.Exists(loadDir))
         {
             var allowedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".png", ".jpeg", ".jpg", ".bmp" };
-            var files = Directory.GetFiles(candidateDir)
+            var files = Directory.GetFiles(loadDir)
                 .Where(f => allowedExtensions.Contains(Path.GetExtension(f)))
                 .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -666,6 +699,74 @@ public partial class HardsubExtractorViewModel : ObservableObject
     {
         OkPressed = true;
         Window?.Close();
+    }
+
+    private static string FormatVsfTimeCode(string timeCode)
+    {
+        if (string.IsNullOrWhiteSpace(timeCode))
+        {
+            return string.Empty;
+        }
+
+        var parts = timeCode.Trim().Split(new[] { ':', '.', ',' }, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 4 &&
+            int.TryParse(parts[0], out var h) &&
+            int.TryParse(parts[1], out var m) &&
+            int.TryParse(parts[2], out var s) &&
+            int.TryParse(parts[3], out var ms))
+        {
+            return $"{h:00}:{m:00}:{s:00}:{ms:000}";
+        }
+
+        return timeCode.Trim().Replace('.', ':').Replace(',', ':');
+    }
+
+    private static string CleanHardsubImage(string inputPath, string outputDir, int threshold, bool invert)
+    {
+        try
+        {
+            using var origBmp = SKBitmap.Decode(inputPath);
+            if (origBmp == null)
+            {
+                return inputPath;
+            }
+
+            var w = origBmp.Width;
+            var h = origBmp.Height;
+            var info = new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul);
+            using var cleanedBmp = new SKBitmap(info);
+
+            var srcPixels = origBmp.Pixels;
+            var dstPixels = new SKColor[w * h];
+
+            var textColor = invert ? new SKColor(0, 0, 0, 255) : new SKColor(255, 255, 255, 255);
+            var bgColor = invert ? new SKColor(255, 255, 255, 255) : new SKColor(0, 0, 0, 255);
+
+            for (int i = 0; i < srcPixels.Length; i++)
+            {
+                var c = srcPixels[i];
+                var lum = (int)(0.2126 * c.Red + 0.7152 * c.Green + 0.0722 * c.Blue);
+                var maxBright = Math.Max(c.Red, Math.Max(c.Green, c.Blue));
+
+                var isText = lum >= threshold || maxBright >= Math.Min(255, threshold + 25);
+                dstPixels[i] = isText ? textColor : bgColor;
+            }
+
+            cleanedBmp.Pixels = dstPixels;
+
+            var outName = Path.GetFileNameWithoutExtension(inputPath) + ".png";
+            var outPath = Path.Combine(outputDir, outName);
+            using var img = SKImage.FromBitmap(cleanedBmp);
+            using var data = img.Encode(SKEncodedImageFormat.Png, 100);
+            using var fs = File.OpenWrite(outPath);
+            data.SaveTo(fs);
+
+            return outPath;
+        }
+        catch
+        {
+            return inputPath;
+        }
     }
 
     [RelayCommand]

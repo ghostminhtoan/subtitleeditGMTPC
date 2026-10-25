@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.UiLogic.Export;
+using Nikse.SubtitleEdit.UiLogic.Export;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -11154,6 +11154,11 @@ public partial class MainViewModel :
                         : string.Empty;
                     _converted = true;
 
+                    foreach (var line in ocrResult.OcredSubtitle)
+                    {
+                        line.Text = SanitizeOcrText(line.Text);
+                    }
+
                     ReplaceSubtitles(ocrResult.OcredSubtitle);
                     SelectAndScrollToRow(0);
                     ShowStatus(string.Format(Se.Language.Video.VideoOcr.LinesFoundX, ocrResult.OcredSubtitle.Count));
@@ -11185,6 +11190,34 @@ public partial class MainViewModel :
                 ShowStatus(string.Format(Se.Language.Video.VideoOcr.LinesFoundX, _subtitle.Paragraphs.Count));
             }
         }
+    }
+
+    private static string SanitizeOcrText(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return string.Empty;
+        }
+
+        var lines = text.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i].Trim();
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                continue;
+            }
+
+            // Remove edge noise artifacts at start of line, e.g. '| "SHM ', '| Ổn ko?', '1 Ổn ko?'
+            line = Regex.Replace(line, @"^[|!1lI""'~^*_—–\-:;\s]+(?=[\p{L}\p{N}])", string.Empty);
+
+            // Remove trailing artifact tokens, e.g. '| Y |', '—?', '*xxvX...'
+            line = Regex.Replace(line, @"\s*[|""'~^*_—–]+$", string.Empty);
+
+            lines[i] = line.Trim();
+        }
+
+        return string.Join(Environment.NewLine, lines).Trim();
     }
 
     [RelayCommand]
