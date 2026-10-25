@@ -5,8 +5,41 @@ namespace Nikse.SubtitleEdit.Core.Common
 {
     public class Configuration
     {
-        public static string BaseDirectory = string.Empty;
-        public static string DataDirectory = string.Empty;
+        private static string _baseDirectory = string.Empty;
+        public static string BaseDirectory
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(_baseDirectory))
+                {
+                    if (OperatingSystem.IsWindows())
+                    {
+                        return Path.Combine(AppContext.BaseDirectory, ".portable");
+                    }
+                    return AppContext.BaseDirectory;
+                }
+                return _baseDirectory;
+            }
+            set => _baseDirectory = value;
+        }
+
+        private static string _dataDirectory = string.Empty;
+        public static string DataDirectory
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(_dataDirectory))
+                {
+                    if (OperatingSystem.IsWindows())
+                    {
+                        return Path.Combine(AppContext.BaseDirectory, ".portable");
+                    }
+                    return AppContext.BaseDirectory;
+                }
+                return _dataDirectory;
+            }
+            set => _dataDirectory = value;
+        }
         private static readonly Configuration Instance = new Configuration();
         private Settings.Settings _settings = new Settings.Settings();
         public static Settings.Settings Settings => Instance._settings;

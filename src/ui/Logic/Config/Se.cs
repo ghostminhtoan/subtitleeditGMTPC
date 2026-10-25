@@ -124,21 +124,33 @@ public class Se
             !OperatingSystem.IsWindows() ||
             IsUnder(ExePath, programFiles) ||
             IsUnder(ExePath, programFilesX86);
-
-        IsPortable = !IsInstalledInProgramFiles;
+        IsPortable = OperatingSystem.IsWindows() || !IsInstalledInProgramFiles;
 
         static bool IsUnder(string path, string root) =>
             !string.IsNullOrEmpty(root) && path.StartsWith(root, StringComparison.OrdinalIgnoreCase);
 
         DataFolder = ResolveDataFolder(IsPortable, ExePath, GetApplicationDataFolder());
 
-        try
+                try
         {
             Directory.CreateDirectory(DataFolder);
         }
         catch
         {
             SeLogger.Error("Error creating data folder: " + DataFolder);
+        }
+
+        try
+        {
+            var legacySettings = Path.Combine(ExePath, "Settings.json");
+            var portableSettings = Path.Combine(DataFolder, "Settings.json");
+            if (System.IO.File.Exists(legacySettings) && !System.IO.File.Exists(portableSettings))
+            {
+                System.IO.File.Copy(legacySettings, portableSettings);
+            }
+        }
+        catch
+        {
         }
 
         // Sync libse Configuration so it uses the same data folder as Se.
@@ -179,10 +191,12 @@ public class Se
     /// resolves against the working directory. Split out of the static constructor because that
     /// reads the real environment and runs only once per process.
     /// </summary>
-    internal static string ResolveDataFolder(bool isPortable, string exePath, string appDataFolder)
-        => isPortable || string.IsNullOrEmpty(appDataFolder)
-            ? exePath
-            : Path.Combine(appDataFolder, "Subtitle Edit");
+        internal static string ResolveDataFolder(bool isPortable, string exePath, string appDataFolder)
+        => isPortable
+            ? Path.Combine(exePath, ".portable")
+            : string.IsNullOrEmpty(appDataFolder)
+                ? exePath
+                : Path.Combine(appDataFolder, "Subtitle Edit");
 
     private static string? _dictionariesFolder;
     public static string DictionariesFolder
@@ -824,6 +838,27 @@ public class Se
         // first run libse kept its own defaults for the whole session. Among them
         // RememberUseAlwaysList, which gates every <lang>_UseAlways.xml load and save, so spell
         // check's "Change all" was silently session-only until the first settings save.
+                if (!System.IO.File.Exists(settingsFileName))
+        {
+            var fallback = Path.Combine(ExePath, "Settings.json");
+            if (System.IO.File.Exists(fallback))
+            {
+                try
+                {
+                    var dir = Path.GetDirectoryName(settingsFileName);
+                    if (!string.IsNullOrEmpty(dir))
+                    {
+                        Directory.CreateDirectory(dir);
+                    }
+                    System.IO.File.Copy(fallback, settingsFileName, overwrite: false);
+                }
+                catch
+                {
+                    // ignore
+                }
+            }
+        }
+
         var settingsFileExists = System.IO.File.Exists(settingsFileName);
         if (settingsFileExists)
         {

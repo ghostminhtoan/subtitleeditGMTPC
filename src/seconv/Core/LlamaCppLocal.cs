@@ -1,4 +1,4 @@
-using Nikse.SubtitleEdit.UiLogic.LlamaCpp;
+﻿using Nikse.SubtitleEdit.UiLogic.LlamaCpp;
 
 namespace SeConv.Core;
 
@@ -34,6 +34,7 @@ internal static class LlamaCppLocal
         // data folder = exe folder), then the installed GUI's data folder.
         var candidates = new[]
         {
+            Path.Combine(AppContext.BaseDirectory, ".portable", "llama.cpp"),
             Path.Combine(AppContext.BaseDirectory, "llama.cpp"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Subtitle Edit", "llama.cpp"),
         };

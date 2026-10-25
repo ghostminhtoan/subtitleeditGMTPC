@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.UiLogic.Ocr.Paddle;
 using SkiaSharp;
@@ -48,6 +48,7 @@ internal sealed class PaddleOcrEngine : IOcrEngine
     {
         var candidates = new[]
         {
+            Path.Combine(AppContext.BaseDirectory, ".portable", "OCR", StandaloneFolderName),
             Path.Combine(AppContext.BaseDirectory, "OCR", StandaloneFolderName),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Subtitle Edit", "OCR", StandaloneFolderName),
         };

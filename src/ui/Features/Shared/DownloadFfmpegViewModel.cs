@@ -1,4 +1,4 @@
-using Avalonia.Controls;
+﻿using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -166,9 +166,27 @@ public partial class DownloadFfmpegViewModel : ObservableObject, IClosingCleanup
 
     public static string GetFfmpegFileName()
     {
-        if (OperatingSystem.IsWindows())
+                if (OperatingSystem.IsWindows())
         {
-            return Path.Combine(Se.FfmpegFolder, "ffmpeg.exe");
+            var portablePath = Path.Combine(Se.FfmpegFolder, "ffmpeg.exe");
+            if (File.Exists(portablePath))
+            {
+                return portablePath;
+            }
+
+            var rootPath = Path.Combine(AppContext.BaseDirectory, "ffmpeg.exe");
+            if (File.Exists(rootPath))
+            {
+                return rootPath;
+            }
+
+            var rootSubPath = Path.Combine(AppContext.BaseDirectory, "ffmpeg", "ffmpeg.exe");
+            if (File.Exists(rootSubPath))
+            {
+                return rootSubPath;
+            }
+
+            return portablePath;
         }
 
         if (OperatingSystem.IsMacOS())
