@@ -20,6 +20,8 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace Nikse.SubtitleEdit.Features.Video.HardsubExtractor;
 
@@ -68,8 +70,8 @@ public partial class HardsubExtractorViewModel : ObservableObject
 
     // Hardware & threading options
     [ObservableProperty] private bool _useCuda = true;
-    [ObservableProperty] private int _numThreads = 4;
-    [ObservableProperty] private int _numOcrThreads = 4;
+    [ObservableProperty] private int _numThreads = Math.Max(1, Environment.ProcessorCount);
+    [ObservableProperty] private int _numOcrThreads = Math.Max(1, Environment.ProcessorCount);
     [ObservableProperty] private bool _autoOpenOcr = true;
 
     // Execution state
@@ -375,6 +377,20 @@ public partial class HardsubExtractorViewModel : ObservableObject
         });
     }
 
+    [RelayCommand]
+    public void SetBeginFromVideo()
+    {
+        var ts = TimeSpan.FromSeconds(PreviewPositionSeconds);
+        BeginTime = $"{ts.Hours:00}:{ts.Minutes:00}:{ts.Seconds:00}.{ts.Milliseconds:000}";
+    }
+
+    [RelayCommand]
+    public void SetEndFromVideo()
+    {
+        var ts = TimeSpan.FromSeconds(PreviewPositionSeconds);
+        EndTime = $"{ts.Hours:00}:{ts.Minutes:00}:{ts.Seconds:00}.{ts.Milliseconds:000}";
+    }
+
     #region Video Playback Controls (Play / Pause / Stop / Step)
 
     [RelayCommand]
@@ -628,6 +644,7 @@ public partial class HardsubExtractorViewModel : ObservableObject
         var scanDurationSec = Math.Max(1.0, endSec - beginSec);
 
         var totalRegions = activeRegions.Count;
+        EnsureVsfGpuConfig(VsfPath, UseCuda);
 
         for (int rIdx = 0; rIdx < totalRegions; rIdx++)
         {
@@ -646,6 +663,7 @@ public partial class HardsubExtractorViewModel : ObservableObject
             args.Append("-c -r -ccti ");
             args.Append($"-i \"{VideoFileName}\" ");
             args.Append($"-o \"{regionOutputDir}\" ");
+            args.Append("-ovffmpeg ");
 
             if (!string.IsNullOrWhiteSpace(BeginTime) && BeginTime != "00:00:00.000")
             {
@@ -705,17 +723,21 @@ public partial class HardsubExtractorViewModel : ObservableObject
                     .ToList();
 
                 var totalRaw = rawFiles.Count;
-                for (int i = 0; i < totalRaw; i++)
+                var processedCount = 0;
+                Parallel.ForEach(rawFiles, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount) }, rf =>
                 {
-                    if (_doAbort) break;
-                    var rf = rawFiles[i];
+                    if (_doAbort) return;
                     CleanHardsubImage(rf, cleanedDir, FilterThreshold, InvertBinarizeColors);
+                    var count = Interlocked.Increment(ref processedCount);
 
-                    var binarizePct = basePct + spanPct * (0.85 + ((i + 1.0) / Math.Max(1, totalRaw)) * 0.15);
-                    ProgressValue = Math.Clamp(binarizePct, 0, 99.9);
-                    ProgressPercentText = $"{ProgressValue:0.0}%";
-                    ProgressText = $"[Vùng {rIdx + 1}/{totalRegions}: {regionActor}] Lọc sạch nền ảnh {i + 1}/{totalRaw}...";
-                }
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        var binarizePct = basePct + spanPct * (0.85 + ((double)count / Math.Max(1, totalRaw)) * 0.15);
+                        ProgressValue = Math.Clamp(binarizePct, 0, 99.9);
+                        ProgressPercentText = $"{ProgressValue:0.0}%";
+                        ProgressText = $"[Vùng {rIdx + 1}/{totalRegions}: {regionActor}] Lọc sạch nền ảnh {count}/{totalRaw}...";
+                    });
+                });
 
                 if (Directory.EnumerateFiles(cleanedDir, "*.*").Any())
                 {
@@ -874,13 +896,14 @@ public partial class HardsubExtractorViewModel : ObservableObject
     private static double ParseTimeCodeToSeconds(string timeCode)
     {
         if (string.IsNullOrWhiteSpace(timeCode)) return 0;
-        var parts = timeCode.Trim().Split(new[] { ':', '.', ',' }, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length >= 3 &&
+        var formatted = FormatVsfTimeCode(timeCode);
+        var parts = formatted.Split(':');
+        if (parts.Length == 4 &&
             int.TryParse(parts[0], out var h) &&
             int.TryParse(parts[1], out var m) &&
-            int.TryParse(parts[2], out var s))
+            int.TryParse(parts[2], out var s) &&
+            int.TryParse(parts[3], out var ms))
         {
-            var ms = parts.Length >= 4 && int.TryParse(parts[3], out var parsedMs) ? parsedMs : 0;
             return h * 3600.0 + m * 60.0 + s + ms / 1000.0;
         }
         return 0;
@@ -1032,24 +1055,188 @@ public partial class HardsubExtractorViewModel : ObservableObject
         Window?.Close();
     }
 
-    private static string FormatVsfTimeCode(string timeCode)
+    public static string FormatVsfTimeCode(string timeCode)
     {
         if (string.IsNullOrWhiteSpace(timeCode))
         {
-            return string.Empty;
+            return "00:00:00:000";
         }
 
-        var parts = timeCode.Trim().Split(new[] { ':', '.', ',' }, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length >= 4 &&
-            int.TryParse(parts[0], out var h) &&
-            int.TryParse(parts[1], out var m) &&
-            int.TryParse(parts[2], out var s) &&
-            int.TryParse(parts[3], out var ms))
+        var matches = Regex.Matches(timeCode, @"\d+");
+        if (matches.Count == 0)
         {
-            return $"{h:00}:{m:00}:{s:00}:{ms:000}";
+            return "00:00:00:000";
         }
 
-        return timeCode.Trim().Replace('.', ':').Replace(',', ':');
+        int hour = 0;
+        int min = 0;
+        int sec = 0;
+        int ms = 0;
+
+        // Chuẩn hóa token: xử lý khi người dùng gõ dính 4 chữ số ở phút/giây (ví dụ "00:0020.000" -> ["00", "0020", "000"])
+        var tokens = new List<string>();
+        foreach (Match m in matches)
+        {
+            var val = m.Value;
+            if (val.Length == 4 && tokens.Count == 1 && int.TryParse(val, out var num) && num < 6060)
+            {
+                tokens.Add(val.Substring(0, 2));
+                tokens.Add(val.Substring(2, 2));
+            }
+            else
+            {
+                tokens.Add(val);
+            }
+        }
+
+        if (tokens.Count >= 4)
+        {
+            int.TryParse(tokens[0], out hour);
+            int.TryParse(tokens[1], out min);
+            int.TryParse(tokens[2], out sec);
+            var msStr = tokens[3];
+            if (msStr.Length == 1) msStr += "00";
+            else if (msStr.Length == 2) msStr += "0";
+            else if (msStr.Length > 3) msStr = msStr.Substring(0, 3);
+            int.TryParse(msStr, out ms);
+        }
+        else if (tokens.Count == 3)
+        {
+            if (tokens[2].Length == 3)
+            {
+                int.TryParse(tokens[0], out min);
+                int.TryParse(tokens[1], out sec);
+                int.TryParse(tokens[2], out ms);
+            }
+            else
+            {
+                int.TryParse(tokens[0], out hour);
+                int.TryParse(tokens[1], out min);
+                int.TryParse(tokens[2], out sec);
+                ms = 0;
+            }
+        }
+        else if (tokens.Count == 2)
+        {
+            int.TryParse(tokens[0], out min);
+            int.TryParse(tokens[1], out sec);
+        }
+        else if (tokens.Count == 1)
+        {
+            if (int.TryParse(tokens[0], out var totalSeconds))
+            {
+                var ts = TimeSpan.FromSeconds(totalSeconds);
+                return $"{(int)ts.TotalHours:00}:{ts.Minutes:00}:{ts.Seconds:00}:{ts.Milliseconds:000}";
+            }
+        }
+
+        // Chuẩn hóa tràn số (overflow normalization)
+        if (ms >= 1000)
+        {
+            sec += ms / 1000;
+            ms %= 1000;
+        }
+        if (sec >= 60)
+        {
+            min += sec / 60;
+            sec %= 60;
+        }
+        if (min >= 60)
+        {
+            hour += min / 60;
+            min %= 60;
+        }
+
+        return $"{hour:00}:{min:00}:{sec:00}:{ms:000}";
+    }
+
+    private static void EnsureVsfGpuConfig(string vsfExePath, bool useCuda)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(vsfExePath) || !File.Exists(vsfExePath))
+            {
+                return;
+            }
+
+            var dir = Path.GetDirectoryName(vsfExePath);
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+            {
+                return;
+            }
+
+            var cfgFiles = Directory.GetFiles(dir, "general.cfg", SearchOption.AllDirectories);
+            foreach (var cfg in cfgFiles)
+            {
+                try
+                {
+                    var lines = File.ReadAllLines(cfg);
+                    var modified = false;
+                    for (int i = 0; i < lines.Length; i++)
+                    {
+                        var line = lines[i].Trim();
+                        if (line.StartsWith("use_cuda_gpu", StringComparison.OrdinalIgnoreCase))
+                        {
+                            lines[i] = useCuda ? "use_cuda_gpu = 1" : "use_cuda_gpu = 0";
+                            modified = true;
+                        }
+                        else if (line.StartsWith("use_ocl", StringComparison.OrdinalIgnoreCase))
+                        {
+                            lines[i] = "use_ocl = 1";
+                            modified = true;
+                        }
+                        else if (line.StartsWith("hw_device", StringComparison.OrdinalIgnoreCase))
+                        {
+                            lines[i] = useCuda ? "hw_device = cuda" : "hw_device = cpu";
+                            modified = true;
+                        }
+                        else if (line.StartsWith("threads", StringComparison.OrdinalIgnoreCase) && !line.StartsWith("ocr_threads", StringComparison.OrdinalIgnoreCase))
+                        {
+                            lines[i] = "threads = -1";
+                            modified = true;
+                        }
+                        else if (line.StartsWith("ocr_threads", StringComparison.OrdinalIgnoreCase))
+                        {
+                            lines[i] = "ocr_threads = -1";
+                            modified = true;
+                        }
+                        else if (line.StartsWith("cuda_kmeans_initial_loop_iterations", StringComparison.OrdinalIgnoreCase))
+                        {
+                            lines[i] = "cuda_kmeans_initial_loop_iterations = 10";
+                            modified = true;
+                        }
+                        else if (line.StartsWith("cuda_kmeans_loop_iterations", StringComparison.OrdinalIgnoreCase))
+                        {
+                            lines[i] = "cuda_kmeans_loop_iterations = 15";
+                            modified = true;
+                        }
+                        else if (line.StartsWith("cpu_kmeans_initial_loop_iterations", StringComparison.OrdinalIgnoreCase))
+                        {
+                            lines[i] = "cpu_kmeans_initial_loop_iterations = 10";
+                            modified = true;
+                        }
+                        else if (line.StartsWith("cpu_kmeans_loop_iterations", StringComparison.OrdinalIgnoreCase))
+                        {
+                            lines[i] = "cpu_kmeans_loop_iterations = 15";
+                            modified = true;
+                        }
+                    }
+
+                    if (modified)
+                    {
+                        File.WriteAllLines(cfg, lines);
+                    }
+                }
+                catch
+                {
+                    // ignore
+                }
+            }
+        }
+        catch
+        {
+            // ignore
+        }
     }
 
     private static string CleanHardsubImage(string inputPath, string outputDir, int threshold, bool invert)
@@ -1073,7 +1260,7 @@ public partial class HardsubExtractorViewModel : ObservableObject
             var textColor = invert ? new SKColor(0, 0, 0, 255) : new SKColor(255, 255, 255, 255);
             var bgColor = invert ? new SKColor(255, 255, 255, 255) : new SKColor(0, 0, 0, 255);
 
-            for (int i = 0; i < srcPixels.Length; i++)
+            Parallel.For(0, srcPixels.Length, i =>
             {
                 var c = srcPixels[i];
                 var lum = (int)(0.2126 * c.Red + 0.7152 * c.Green + 0.0722 * c.Blue);
@@ -1081,7 +1268,7 @@ public partial class HardsubExtractorViewModel : ObservableObject
 
                 var isText = lum >= threshold || maxBright >= Math.Min(255, threshold + 25);
                 dstPixels[i] = isText ? textColor : bgColor;
-            }
+            });
 
             cleanedBmp.Pixels = dstPixels;
 

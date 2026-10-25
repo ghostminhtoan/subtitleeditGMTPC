@@ -644,20 +644,32 @@ public class HardsubExtractorWindow : Window
             Children = { vsfBox, vsfBrowseBtn },
         };
 
-        // Time range row
-        var beginBox = UiUtil.MakeTextBox(100, vm, nameof(vm.BeginTime));
-        var endBox = UiUtil.MakeTextBox(100, vm, nameof(vm.EndTime));
+        // Time range row with quick 'Set from video position' buttons
+        var beginBox = UiUtil.MakeTextBox(85, vm, nameof(vm.BeginTime));
+        var setBeginBtn = UiUtil.MakeButton("⏱", vm.SetBeginFromVideoCommand);
+        ToolTip.SetTip(setBeginBtn, "Lấy thời gian hiện tại từ Video");
+        setBeginBtn.FontSize = 11;
+        setBeginBtn.Padding = new Thickness(5, 2);
+
+        var endBox = UiUtil.MakeTextBox(85, vm, nameof(vm.EndTime));
+        var setEndBtn = UiUtil.MakeButton("⏱", vm.SetEndFromVideoCommand);
+        ToolTip.SetTip(setEndBtn, "Lấy thời gian hiện tại từ Video");
+        setEndBtn.FontSize = 11;
+        setEndBtn.Padding = new Thickness(5, 2);
+
         var timeRow = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 6,
+            Spacing = 4,
             VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
                 UiUtil.MakeLabel("Begin:"),
                 beginBox,
+                setBeginBtn,
                 UiUtil.MakeLabel("End:"),
                 endBox,
+                setEndBtn,
             },
         };
 
