@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Nikse.SubtitleEdit.Core.Common;
 using SkiaSharp;
 using System;
@@ -15,6 +15,7 @@ public partial class ImportImageItem : ObservableObject
     public TimeSpan End { get; set; }
     public TimeSpan Duration { get; set; }
     public byte[] Bytes { get; set; }
+    public string Actor { get; set; } = string.Empty;
 
     private static readonly Regex TimeCodeFormat1 = new Regex(@"^\d+_\d+_\d+_\d+__\d+_\d+_\d+_\d+_\d+$", RegexOptions.Compiled);
     private static readonly Regex TimeCodeFormat1WithExtension = new Regex(@"^\d+_\d+_\d+_\d+__\d+_\d+_\d+_\d+_\d+\..+$", RegexOptions.Compiled);
@@ -75,4 +76,3 @@ public partial class ImportImageItem : ObservableObject
         return Logic.SkBitmapExtensions.DecodeToBgra8888(Bytes);
     }
 }
-

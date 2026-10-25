@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.Features.Files.ImportImages;
+using Nikse.SubtitleEdit.Features.Files.ImportImages;
 using SkiaSharp;
 using System;
 using System.Collections.Generic;
@@ -29,6 +29,11 @@ public class OcrImportImage : IOcrSubtitle
     public TimeSpan GetEndTime(int index)
     {
         return _images[index].End;
+    }
+
+    public string GetActor(int index)
+    {
+        return (index >= 0 && index < _images.Count) ? _images[index].Actor : string.Empty;
     }
 
     public List<OcrSubtitleItem> MakeOcrSubtitleItems()

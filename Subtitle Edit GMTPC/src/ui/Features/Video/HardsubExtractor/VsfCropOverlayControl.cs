@@ -1,16 +1,18 @@
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using System;
+using System.Collections.ObjectModel;
+using System.Globalization;
 
 namespace Nikse.SubtitleEdit.Features.Video.HardsubExtractor;
 
 /// <summary>
 /// Interactive overlay control that renders 2 horizontal bars (Top, Bottom) and 
-/// 2 vertical bars (Left, Right) on top of the video preview, replicating the 
-/// VideoSubFinder Video Box ROI selector.
+/// 2 vertical bars (Left, Right) on top of the video preview, supporting multi-region
+/// visualization (up to 4 ROI regions) with dedicated color accents and actor labels.
 /// </summary>
 public class VsfCropOverlayControl : Control
 {
@@ -31,6 +33,18 @@ public class VsfCropOverlayControl : Control
 
     public static readonly StyledProperty<double> RightPercentProperty =
         AvaloniaProperty.Register<VsfCropOverlayControl, double>(nameof(RightPercent), 0.95);
+
+    public static readonly StyledProperty<ObservableCollection<HardsubRegionModel>?> RegionsProperty =
+        AvaloniaProperty.Register<VsfCropOverlayControl, ObservableCollection<HardsubRegionModel>?>(nameof(Regions));
+
+    public static readonly StyledProperty<Color> ActiveRegionColorProperty =
+        AvaloniaProperty.Register<VsfCropOverlayControl, Color>(nameof(ActiveRegionColor), Color.FromRgb(0x00, 0xE5, 0xFF));
+
+    public static readonly StyledProperty<string> ActiveRegionNameProperty =
+        AvaloniaProperty.Register<VsfCropOverlayControl, string>(nameof(ActiveRegionName), "Vùng 1");
+
+    public static readonly StyledProperty<int> ActiveRegionIdProperty =
+        AvaloniaProperty.Register<VsfCropOverlayControl, int>(nameof(ActiveRegionId), 1);
 
     private const double HandleHitSize = 10.0;
     private const double MinPercentSpan = 0.02;
@@ -56,13 +70,9 @@ public class VsfCropOverlayControl : Control
     private double _dragStartLeft;
     private double _dragStartRight;
 
-    private static readonly IImmutableSolidColorBrush DimBrush = new ImmutableSolidColorBrush(Colors.Black, 0.55);
-    private static readonly IImmutableSolidColorBrush AccentBrush = new ImmutableSolidColorBrush(Color.FromRgb(0x00, 0xd0, 0x84));
-    private static readonly IImmutableSolidColorBrush LineBrush = new ImmutableSolidColorBrush(Color.FromRgb(0x2e, 0x9b, 0xe0));
-    private static readonly IImmutableSolidColorBrush HandleBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xff, 0xff, 0xff));
-    private static readonly ImmutablePen LinePen = new(LineBrush, 2);
-    private static readonly ImmutablePen BoxPen = new(AccentBrush, 2);
-    private static readonly ImmutablePen HandlePen = new(LineBrush, 1.5);
+    private static readonly IImmutableSolidColorBrush DimBrush = new ImmutableSolidColorBrush(Colors.Black, 0.50);
+    private static readonly IImmutableSolidColorBrush WhiteBrush = new ImmutableSolidColorBrush(Colors.White);
+    private static readonly IImmutableSolidColorBrush DarkTagBrush = new ImmutableSolidColorBrush(Color.FromArgb(200, 20, 20, 20));
 
     public int VideoWidth
     {
@@ -100,6 +110,30 @@ public class VsfCropOverlayControl : Control
         set => SetValue(RightPercentProperty, Math.Clamp(value, 0.0, 1.0));
     }
 
+    public ObservableCollection<HardsubRegionModel>? Regions
+    {
+        get => GetValue(RegionsProperty);
+        set => SetValue(RegionsProperty, value);
+    }
+
+    public Color ActiveRegionColor
+    {
+        get => GetValue(ActiveRegionColorProperty);
+        set => SetValue(ActiveRegionColorProperty, value);
+    }
+
+    public string ActiveRegionName
+    {
+        get => GetValue(ActiveRegionNameProperty);
+        set => SetValue(ActiveRegionNameProperty, value);
+    }
+
+    public int ActiveRegionId
+    {
+        get => GetValue(ActiveRegionIdProperty);
+        set => SetValue(ActiveRegionIdProperty, value);
+    }
+
     static VsfCropOverlayControl()
     {
         AffectsRender<VsfCropOverlayControl>(
@@ -108,7 +142,11 @@ public class VsfCropOverlayControl : Control
             TopPercentProperty,
             BottomPercentProperty,
             LeftPercentProperty,
-            RightPercentProperty);
+            RightPercentProperty,
+            RegionsProperty,
+            ActiveRegionColorProperty,
+            ActiveRegionNameProperty,
+            ActiveRegionIdProperty);
     }
 
     public VsfCropOverlayControl()
@@ -144,60 +182,121 @@ public class VsfCropOverlayControl : Control
         var leftX = display.X + LeftPercent * display.Width;
         var rightX = display.X + RightPercent * display.Width;
 
-        // Ensure proper ordering
         if (bottomY < topY) (topY, bottomY) = (bottomY, topY);
         if (rightX < leftX) (leftX, rightX) = (rightX, leftX);
 
-        // 1. Dim the areas outside the ROI box
+        // 1. Dim the areas outside the active ROI box
         context.FillRectangle(DimBrush, new Rect(display.X, display.Y, display.Width, Math.Max(0, topY - display.Y)));
         context.FillRectangle(DimBrush, new Rect(display.X, bottomY, display.Width, Math.Max(0, display.Bottom - bottomY)));
         context.FillRectangle(DimBrush, new Rect(display.X, topY, Math.Max(0, leftX - display.X), Math.Max(0, bottomY - topY)));
         context.FillRectangle(DimBrush, new Rect(rightX, topY, Math.Max(0, display.Right - rightX), Math.Max(0, bottomY - topY)));
 
-        // 2. Draw the 2 horizontal bars across the entire video width
-        context.DrawLine(LinePen, new Point(display.Left, topY), new Point(display.Right, topY));
-        context.DrawLine(LinePen, new Point(display.Left, bottomY), new Point(display.Right, bottomY));
+        // 2. Render other enabled regions with dashed borders and badges
+        if (Regions != null)
+        {
+            foreach (var r in Regions)
+            {
+                if (!r.IsEnabled || r.Id == ActiveRegionId)
+                {
+                    continue;
+                }
 
-        // 3. Draw the 2 vertical bars across the entire video height
-        context.DrawLine(LinePen, new Point(leftX, display.Top), new Point(leftX, display.Bottom));
-        context.DrawLine(LinePen, new Point(rightX, display.Top), new Point(rightX, display.Bottom));
+                var rTop = display.Y + r.TopPercent * display.Height;
+                var rBottom = display.Y + r.BottomPercent * display.Height;
+                var rLeft = display.X + r.LeftPercent * display.Width;
+                var rRight = display.X + r.RightPercent * display.Width;
 
-        // 4. Highlight the bounded subtitle crop rectangle
-        var cropRect = new Rect(leftX, topY, Math.Max(1, rightX - leftX), Math.Max(1, bottomY - topY));
-        context.DrawRectangle(BoxPen, cropRect);
+                if (rBottom < rTop) (rTop, rBottom) = (rBottom, rTop);
+                if (rRight < rLeft) (rLeft, rRight) = (rRight, rLeft);
 
-        // 5. Draw interactive grip handles on the 4 bars
+                var rRect = new Rect(rLeft, rTop, Math.Max(2, rRight - rLeft), Math.Max(2, rBottom - rTop));
+                var rBrush = new ImmutableSolidColorBrush(r.Color);
+                var rPen = new Pen(rBrush, 1.5, DashStyle.Dash);
+                context.DrawRectangle(rPen, rRect);
+
+                // Draw label badge for inactive enabled region
+                var labelText = $"V{r.Id}: {(string.IsNullOrWhiteSpace(r.Actor) ? r.Name : r.Actor)}";
+                DrawRegionBadge(context, rLeft, rTop, labelText, r.Color, false);
+            }
+        }
+
+        // 3. Draw 4 guide lines across the entire preview for active region
+        var activeBrush = new ImmutableSolidColorBrush(ActiveRegionColor);
+        var activePen = new ImmutablePen(activeBrush, 2.0);
+        var linePen = new ImmutablePen(new ImmutableSolidColorBrush(ActiveRegionColor, 0.65), 1.0);
+
+        context.DrawLine(linePen, new Point(display.Left, topY), new Point(display.Right, topY));
+        context.DrawLine(linePen, new Point(display.Left, bottomY), new Point(display.Right, bottomY));
+        context.DrawLine(linePen, new Point(leftX, display.Top), new Point(leftX, display.Bottom));
+        context.DrawLine(linePen, new Point(rightX, display.Top), new Point(rightX, display.Bottom));
+
+        // 4. Highlight the bounded active subtitle crop rectangle
+        var cropRect = new Rect(leftX, topY, Math.Max(2, rightX - leftX), Math.Max(2, bottomY - topY));
+        context.DrawRectangle(activePen, cropRect);
+
+        // 5. Draw active region badge
+        var activeLabelText = $"{ActiveRegionName}";
+        DrawRegionBadge(context, leftX, topY, activeLabelText, ActiveRegionColor, true);
+
+        // 6. Draw interactive grip handles on the 4 bars
         var midX = (leftX + rightX) / 2.0;
         var midY = (topY + bottomY) / 2.0;
+        var handleBrush = WhiteBrush;
+        var handlePen = new ImmutablePen(activeBrush, 1.5);
 
         // Top horizontal grip bar
-        context.FillRectangle(HandleBrush, new Rect(midX - 16, topY - 3, 32, 6));
-        context.DrawRectangle(HandlePen, new Rect(midX - 16, topY - 3, 32, 6));
+        context.FillRectangle(handleBrush, new Rect(midX - 16, topY - 3, 32, 6));
+        context.DrawRectangle(handlePen, new Rect(midX - 16, topY - 3, 32, 6));
 
         // Bottom horizontal grip bar
-        context.FillRectangle(HandleBrush, new Rect(midX - 16, bottomY - 3, 32, 6));
-        context.DrawRectangle(HandlePen, new Rect(midX - 16, bottomY - 3, 32, 6));
+        context.FillRectangle(handleBrush, new Rect(midX - 16, bottomY - 3, 32, 6));
+        context.DrawRectangle(handlePen, new Rect(midX - 16, bottomY - 3, 32, 6));
 
         // Left vertical grip bar
-        context.FillRectangle(HandleBrush, new Rect(leftX - 3, midY - 16, 6, 32));
-        context.DrawRectangle(HandlePen, new Rect(leftX - 3, midY - 16, 6, 32));
+        context.FillRectangle(handleBrush, new Rect(leftX - 3, midY - 16, 6, 32));
+        context.DrawRectangle(handlePen, new Rect(leftX - 3, midY - 16, 6, 32));
 
         // Right vertical grip bar
-        context.FillRectangle(HandleBrush, new Rect(rightX - 3, midY - 16, 6, 32));
-        context.DrawRectangle(HandlePen, new Rect(rightX - 3, midY - 16, 6, 32));
+        context.FillRectangle(handleBrush, new Rect(rightX - 3, midY - 16, 6, 32));
+        context.DrawRectangle(handlePen, new Rect(rightX - 3, midY - 16, 6, 32));
 
         // Corner handles
-        DrawCornerHandle(context, leftX, topY);
-        DrawCornerHandle(context, rightX, topY);
-        DrawCornerHandle(context, leftX, bottomY);
-        DrawCornerHandle(context, rightX, bottomY);
+        DrawCornerHandle(context, leftX, topY, activeBrush, handlePen);
+        DrawCornerHandle(context, rightX, topY, activeBrush, handlePen);
+        DrawCornerHandle(context, leftX, bottomY, activeBrush, handlePen);
+        DrawCornerHandle(context, rightX, bottomY, activeBrush, handlePen);
     }
 
-    private static void DrawCornerHandle(DrawingContext context, double x, double y)
+    private static void DrawRegionBadge(DrawingContext context, double x, double y, string text, Color color, bool isActive)
+    {
+        var typeface = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Bold);
+        var formattedText = new FormattedText(
+            text,
+            CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight,
+            typeface,
+            10.5,
+            isActive ? Brushes.Black : Brushes.White);
+
+        var padX = 5.0;
+        var padY = 2.0;
+        var badgeW = formattedText.Width + padX * 2;
+        var badgeH = formattedText.Height + padY * 2;
+        var badgeY = Math.Max(0, y - badgeH - 2);
+        var badgeRect = new Rect(x, badgeY, badgeW, badgeH);
+
+        var bgBrush = isActive ? new ImmutableSolidColorBrush(color) : DarkTagBrush;
+        var borderPen = new ImmutablePen(new ImmutableSolidColorBrush(color), 1.0);
+
+        context.DrawRectangle(bgBrush, borderPen, new RoundedRect(badgeRect, 3));
+        context.DrawText(formattedText, new Point(x + padX, badgeY + padY));
+    }
+
+    private static void DrawCornerHandle(DrawingContext context, double x, double y, IBrush fillBrush, IPen borderPen)
     {
         var rect = new Rect(x - 4, y - 4, 8, 8);
-        context.FillRectangle(AccentBrush, rect);
-        context.DrawRectangle(HandlePen, rect);
+        context.FillRectangle(fillBrush, rect);
+        context.DrawRectangle(borderPen, rect);
     }
 
     private DragMode HitTest(Point point)
@@ -225,21 +324,18 @@ public class VsfCropOverlayControl : Control
         if (nearBottom && nearLeft) return DragMode.BottomLeft;
         if (nearBottom && nearRight) return DragMode.BottomRight;
 
-        // Horizontal bars (allow clicking anywhere along the horizontal bar)
         if (nearTop && point.X >= display.Left - HandleHitSize && point.X <= display.Right + HandleHitSize)
             return DragMode.TopBar;
 
         if (nearBottom && point.X >= display.Left - HandleHitSize && point.X <= display.Right + HandleHitSize)
             return DragMode.BottomBar;
 
-        // Vertical bars (allow clicking anywhere along the vertical bar)
         if (nearLeft && point.Y >= display.Top - HandleHitSize && point.Y <= display.Bottom + HandleHitSize)
             return DragMode.LeftBar;
 
         if (nearRight && point.Y >= display.Top - HandleHitSize && point.Y <= display.Bottom + HandleHitSize)
             return DragMode.RightBar;
 
-        // Inside crop box -> move whole box
         if (point.X > leftX && point.X < rightX && point.Y > topY && point.Y < bottomY)
         {
             return DragMode.Move;
@@ -362,4 +458,3 @@ public class VsfCropOverlayControl : Control
         }
     }
 }
-

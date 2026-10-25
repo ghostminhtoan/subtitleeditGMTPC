@@ -24,6 +24,7 @@ public partial class OcrSubtitleItem : ObservableObject
     public TimeSpan StartTime { get; set; }
     public TimeSpan EndTime { get; set; }
     public TimeSpan Duration { get; set; }
+    public string Actor => (_ocrSubtitle as OcrImportImage)?.GetActor(_index) ?? string.Empty;
     public bool HasFormattedText => FixResult != null;
 
     private readonly IOcrSubtitle _ocrSubtitle;

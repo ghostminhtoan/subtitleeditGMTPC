@@ -1,4 +1,4 @@
-using Nikse.SubtitleEdit.UiLogic.Export;
+﻿using Nikse.SubtitleEdit.UiLogic.Export;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -11148,9 +11148,20 @@ public partial class MainViewModel :
                     }
 
                     ResetSubtitle();
-                    // Subtitle lines replaced below
+
+                    // Switch format to Advanced SubStation Alpha (.ass) to support and display distinct Actors
+                    var assaFormat = SubtitleFormats.FirstOrDefault(f => f is AdvancedSubStationAlpha);
+                    if (assaFormat != null)
+                    {
+                        SelectedSubtitleFormat = assaFormat;
+                    }
+                    if (!ShowColumnActor)
+                    {
+                        ToggleShowColumnActor();
+                    }
+
                     _subtitleFileName = !string.IsNullOrEmpty(result.VideoFileName)
-                        ? Path.ChangeExtension(result.VideoFileName, SelectedSubtitleFormat.Extension)
+                        ? Path.ChangeExtension(result.VideoFileName, ".ass")
                         : string.Empty;
                     _converted = true;
 
@@ -11159,19 +11170,31 @@ public partial class MainViewModel :
                         line.Text = SanitizeOcrText(line.Text);
                     }
 
-                    ReplaceSubtitles(ocrResult.OcredSubtitle);
+                    // Sort chronologically across all captured regions and renumber
+                    var sortedLines = ocrResult.OcredSubtitle.OrderBy(l => l.StartTime).ToList();
+                    for (var i = 0; i < sortedLines.Count; i++)
+                    {
+                        sortedLines[i].Number = i + 1;
+                    }
+
+                    ReplaceSubtitles(sortedLines);
                     SelectAndScrollToRow(0);
-                    ShowStatus(string.Format(Se.Language.Video.VideoOcr.LinesFoundX, ocrResult.OcredSubtitle.Count));
+                    ShowStatus(string.Format(Se.Language.Video.VideoOcr.LinesFoundX, sortedLines.Count));
                     SetupLiveSpellCheck();
                 }
             }
             else
             {
                 var sub = new Subtitle();
-                foreach (var img in result.ExtractedImages)
+                foreach (var img in result.ExtractedImages.OrderBy(i => i.Start))
                 {
-                    sub.Paragraphs.Add(new Paragraph(string.Empty, img.Start.TotalMilliseconds, img.End.TotalMilliseconds));
+                    var p = new Paragraph(string.Empty, img.Start.TotalMilliseconds, img.End.TotalMilliseconds)
+                    {
+                        Actor = img.Actor ?? string.Empty
+                    };
+                    sub.Paragraphs.Add(p);
                 }
+                sub.Renumber();
 
                 if (!string.IsNullOrEmpty(result.VideoFileName) && _videoFileName != result.VideoFileName)
                 {
@@ -11179,9 +11202,20 @@ public partial class MainViewModel :
                 }
 
                 ResetSubtitle();
+
+                var assaFormat = SubtitleFormats.FirstOrDefault(f => f is AdvancedSubStationAlpha);
+                if (assaFormat != null)
+                {
+                    SelectedSubtitleFormat = assaFormat;
+                }
+                if (!ShowColumnActor)
+                {
+                    ToggleShowColumnActor();
+                }
+
                 _subtitle = sub;
                 _subtitleFileName = !string.IsNullOrEmpty(result.VideoFileName)
-                    ? Path.ChangeExtension(result.VideoFileName, SelectedSubtitleFormat.Extension)
+                    ? Path.ChangeExtension(result.VideoFileName, ".ass")
                     : string.Empty;
                 _converted = true;
 

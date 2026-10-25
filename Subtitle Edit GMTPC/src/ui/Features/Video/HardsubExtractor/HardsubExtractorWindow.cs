@@ -1,4 +1,4 @@
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
@@ -7,11 +7,13 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.Immutable;
 using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.Config;
 using Nikse.SubtitleEdit.Logic.Config.Language.Main;
 using Nikse.SubtitleEdit.Logic.ValueConverters;
 using System;
+using System.Globalization;
 
 namespace Nikse.SubtitleEdit.Features.Video.HardsubExtractor;
 
@@ -19,11 +21,11 @@ public class HardsubExtractorWindow : Window
 {
     public HardsubExtractorWindow(HardsubExtractorViewModel vm)
     {
-        Title = "Hardcode Subtitle Video to Subtitle (VideoSubFinder)";
-        Width = 1180;
-        Height = 840;
-        MinWidth = 980;
-        MinHeight = 700;
+        Title = "Hardcode Subtitle Video to Subtitle (VideoSubFinder Multi-Region ASS)";
+        Width = 1220;
+        Height = 880;
+        MinWidth = 1000;
+        MinHeight = 720;
         CanResize = true;
         DataContext = vm;
         vm.Window = this;
@@ -40,7 +42,7 @@ public class HardsubExtractorWindow : Window
                 new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, // Video Box
                 new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, // Image Box
             },
-            Margin = new Thickness(10, 10, 10, 5),
+            Margin = new Thickness(10, 8, 10, 4),
         };
         topSplit.Add(videoBoxView, 0, 0);
         topSplit.Add(imageBoxView, 0, 1);
@@ -75,14 +77,14 @@ public class HardsubExtractorWindow : Window
     {
         var header = new TextBlock
         {
-            Text = "\u25B6 Video Box (Crop Subtitle Area)",
+            Text = "\u25B6 Video Box (Crop Subtitle Area - Multi-Region ROI)",
             FontWeight = FontWeight.Bold,
-            FontSize = EditorChrome.ScaledFont(14),
-            Margin = new Thickness(0, 0, 0, 6),
+            FontSize = EditorChrome.ScaledFont(13.5),
+            Margin = new Thickness(0, 0, 0, 4),
             Foreground = EditorChrome.AccentBrush,
         };
 
-        // Video preview frame + 4-bar ROI overlay
+        // Video preview frame + 4-bar ROI overlay supporting up to 4 regions
         var previewImage = new Image
         {
             Stretch = Stretch.Uniform,
@@ -101,13 +103,16 @@ public class HardsubExtractorWindow : Window
             [!VsfCropOverlayControl.BottomPercentProperty] = new Binding(nameof(vm.BottomLinePercent)) { Mode = BindingMode.TwoWay },
             [!VsfCropOverlayControl.LeftPercentProperty] = new Binding(nameof(vm.LeftLinePercent)) { Mode = BindingMode.TwoWay },
             [!VsfCropOverlayControl.RightPercentProperty] = new Binding(nameof(vm.RightLinePercent)) { Mode = BindingMode.TwoWay },
+            [!VsfCropOverlayControl.RegionsProperty] = new Binding(nameof(vm.Regions)),
+            [!VsfCropOverlayControl.ActiveRegionColorProperty] = new Binding(nameof(vm.ActiveRegionColor)),
+            [!VsfCropOverlayControl.ActiveRegionNameProperty] = new Binding(nameof(vm.ActiveRegionName)),
         };
 
         var videoFramePanel = new Panel
         {
             Background = Brushes.Black,
             Children = { previewImage, cropOverlay },
-            Height = 280,
+            Height = 250,
         };
 
         var videoFrameBorder = new Border
@@ -134,7 +139,7 @@ public class HardsubExtractorWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             FontFamily = new FontFamily("Consolas, Courier New, monospace"),
             FontSize = 11,
-            MinWidth = 130,
+            MinWidth = 120,
             [!TextBlock.TextProperty] = new Binding(nameof(vm.PreviewPositionText)),
         };
 
@@ -146,12 +151,15 @@ public class HardsubExtractorWindow : Window
                 new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
                 new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) },
             },
-            Margin = new Thickness(0, 4, 0, 4),
+            Margin = new Thickness(0, 2, 0, 2),
         };
         timeRow.Add(timeSlider, 0, 0);
         timeRow.Add(timeText, 0, 1);
 
-        // 4 Guide Lines Controls (2 Horizontal, 2 Vertical)
+        // Multi-Region Selector Bar (Cards for Regions 1 to 4)
+        var regionSelectorBar = MakeRegionSelectorBar(vm);
+
+        // 4 Guide Lines Controls for active region
         var slidersGrid = new Grid
         {
             RowDefinitions =
@@ -167,11 +175,8 @@ public class HardsubExtractorWindow : Window
             Margin = new Thickness(0, 2),
         };
 
-        // Horizontal bars (Top / Bottom)
         var topSlider = MakePercentSlider(vm, nameof(vm.TopLinePercent), "Top bar (Thanh ngang trên)");
         var bottomSlider = MakePercentSlider(vm, nameof(vm.BottomLinePercent), "Bottom bar (Thanh ngang dưới)");
-
-        // Vertical bars (Left / Right)
         var leftSlider = MakePercentSlider(vm, nameof(vm.LeftLinePercent), "Left bar (Thanh dọc trái)");
         var rightSlider = MakePercentSlider(vm, nameof(vm.RightLinePercent), "Right bar (Thanh dọc phải)");
 
@@ -189,7 +194,7 @@ public class HardsubExtractorWindow : Window
         {
             Orientation = Orientation.Horizontal,
             Spacing = 6,
-            Margin = new Thickness(0, 4, 0, 2),
+            Margin = new Thickness(0, 2, 0, 2),
             Children = { presetBottomBtn, presetTopBtn, presetFullBtn },
         };
 
@@ -203,12 +208,13 @@ public class HardsubExtractorWindow : Window
 
         var contentStack = new StackPanel
         {
-            Spacing = 4,
+            Spacing = 3,
             Children =
             {
                 header,
                 videoFrameBorder,
                 timeRow,
+                regionSelectorBar,
                 slidersGrid,
                 presetsRow,
                 scanInfoText,
@@ -221,9 +227,150 @@ public class HardsubExtractorWindow : Window
             BorderBrush = EditorChrome.LineBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(10),
+            Padding = new Thickness(8),
             Child = contentStack,
         };
+    }
+
+    private static Control MakeRegionSelectorBar(HardsubExtractorViewModel vm)
+    {
+        var grid = new Grid
+        {
+            ColumnSpacing = 6,
+            Margin = new Thickness(0, 3, 0, 3),
+        };
+
+        for (int i = 0; i < 4; i++)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        }
+
+        for (int i = 0; i < vm.Regions.Count && i < 4; i++)
+        {
+            var region = vm.Regions[i];
+            var card = MakeRegionCard(vm, region);
+            grid.Add(card, i, 0);
+        }
+
+        return grid;
+    }
+
+    private static Border MakeRegionCard(HardsubExtractorViewModel vm, HardsubRegionModel region)
+    {
+        var brush = new ImmutableSolidColorBrush(region.Color);
+
+        var colorDot = new Border
+        {
+            Width = 10,
+            Height = 10,
+            CornerRadius = new CornerRadius(5),
+            Background = brush,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 4, 0),
+        };
+
+        var check = new CheckBox
+        {
+            Padding = new Thickness(2, 0, 0, 0),
+            Margin = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Center,
+            [!CheckBox.IsCheckedProperty] = new Binding(nameof(region.IsEnabled)) { Source = region, Mode = BindingMode.TwoWay },
+        };
+
+        var titleBlock = new TextBlock
+        {
+            Text = $"V{region.Id}",
+            FontWeight = FontWeight.Bold,
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(2, 0, 4, 0),
+        };
+
+        var selectBtn = new Button
+        {
+            Content = "Chọn",
+            FontSize = 10,
+            Padding = new Thickness(5, 1),
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        selectBtn.Click += (s, e) => vm.SelectRegion(region);
+
+        var topRow = new Grid
+        {
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) }, // Check
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) }, // Dot
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) }, // Title
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, // Spacer
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) }, // Select
+            },
+        };
+        topRow.Add(check, 0, 0);
+        topRow.Add(colorDot, 1, 0);
+        topRow.Add(titleBlock, 2, 0);
+        topRow.Add(selectBtn, 4, 0);
+
+        var actorLabel = new TextBlock
+        {
+            Text = "Actor:",
+            FontSize = 10,
+            Foreground = EditorChrome.DimTextBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 3, 0),
+        };
+
+        var actorBox = new TextBox
+        {
+            FontSize = 10.5,
+            Height = 24,
+            Padding = new Thickness(4, 1),
+            VerticalAlignment = VerticalAlignment.Center,
+            [!TextBox.TextProperty] = new Binding(nameof(region.Actor)) { Source = region, Mode = BindingMode.TwoWay },
+        };
+
+        var bottomRow = new Grid
+        {
+            Margin = new Thickness(0, 3, 0, 0),
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+            },
+        };
+        bottomRow.Add(actorLabel, 0, 0);
+        bottomRow.Add(actorBox, 1, 0);
+
+        var cardContent = new StackPanel
+        {
+            Children = { topRow, bottomRow },
+        };
+
+        var cardBorder = new Border
+        {
+            Background = EditorChrome.PanelBrush,
+            BorderThickness = new Thickness(1.5),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(5, 4),
+            Child = cardContent,
+        };
+
+        void UpdateBorderHighlight()
+        {
+            cardBorder.BorderBrush = vm.SelectedRegion == region ? brush : EditorChrome.LineBrush;
+        }
+
+        UpdateBorderHighlight();
+        vm.PropertyChanged += (s, e) =>
+        {
+            if (e.PropertyName == nameof(vm.SelectedRegion))
+            {
+                UpdateBorderHighlight();
+            }
+        };
+
+        return cardBorder;
     }
 
     private static StackPanel MakePercentSlider(HardsubExtractorViewModel vm, string propertyName, string label)
@@ -256,10 +403,10 @@ public class HardsubExtractorWindow : Window
     {
         var header = new TextBlock
         {
-            Text = "\u25A3 Image Box (Captured Subtitle Frames)",
+            Text = "\u25A3 Image Box (Captured Subtitle Frames & ASS Actors)",
             FontWeight = FontWeight.Bold,
-            FontSize = EditorChrome.ScaledFont(14),
-            Margin = new Thickness(0, 0, 0, 6),
+            FontSize = EditorChrome.ScaledFont(13.5),
+            Margin = new Thickness(0, 0, 0, 4),
             Foreground = EditorChrome.AccentBrush,
         };
 
@@ -297,35 +444,36 @@ public class HardsubExtractorWindow : Window
             Child = imageContainer,
         };
 
-        // List of extracted subtitle images
+        // List of extracted subtitle images with Actor Badge
         var listBox = new ListBox
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
-            Height = 190,
+            Height = 220,
             [!ListBox.ItemsSourceProperty] = new Binding(nameof(vm.ExtractedImageItems)),
             [!ListBox.SelectedItemProperty] = new Binding(nameof(vm.SelectedExtractedImage)) { Mode = BindingMode.TwoWay },
             ItemTemplate = new FuncDataTemplate<ExtractedImageModel>((item, namescope) =>
             {
                 var grid = new Grid
                 {
-                    ColumnSpacing = 8,
+                    ColumnSpacing = 6,
                     ColumnDefinitions =
                     {
-                        new ColumnDefinition { Width = new GridLength(90, GridUnitType.Pixel) },
-                        new ColumnDefinition { Width = new GridLength(45, GridUnitType.Pixel) },
-                        new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
-                        new ColumnDefinition { Width = new GridLength(55, GridUnitType.Pixel) },
+                        new ColumnDefinition { Width = new GridLength(85, GridUnitType.Pixel) }, // Thumbnail
+                        new ColumnDefinition { Width = new GridLength(35, GridUnitType.Pixel) }, // #
+                        new ColumnDefinition { Width = new GridLength(80, GridUnitType.Pixel) }, // Actor Badge
+                        new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },  // Time
+                        new ColumnDefinition { Width = new GridLength(50, GridUnitType.Pixel) }, // Duration
                     },
-                    Margin = new Thickness(2, 2),
-                    Height = 38,
+                    Margin = new Thickness(2, 1),
+                    Height = 36,
                 };
 
                 var thumb = new Image
                 {
                     Stretch = Stretch.Uniform,
-                    MaxHeight = 36,
-                    MaxWidth = 85,
+                    MaxHeight = 34,
+                    MaxWidth = 80,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center,
                     [!Image.SourceProperty] = new Binding(nameof(ExtractedImageModel.Bitmap)),
@@ -335,14 +483,37 @@ public class HardsubExtractorWindow : Window
                 {
                     VerticalAlignment = VerticalAlignment.Center,
                     FontWeight = FontWeight.Bold,
+                    FontSize = 11,
                     [!TextBlock.TextProperty] = new Binding(nameof(ExtractedImageModel.Index)) { StringFormat = "#{0}" },
+                };
+
+                // Actor badge with region-specific color accent
+                var actorText = new TextBlock
+                {
+                    FontSize = 10,
+                    FontWeight = FontWeight.Bold,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    [!TextBlock.TextProperty] = new Binding(nameof(ExtractedImageModel.ActorBadge)),
+                };
+
+                var actorBadge = new Border
+                {
+                    CornerRadius = new CornerRadius(3),
+                    Padding = new Thickness(4, 2),
+                    BorderThickness = new Thickness(1),
+                    BorderBrush = new ImmutableSolidColorBrush(item?.RegionColor ?? Colors.Cyan),
+                    Background = new ImmutableSolidColorBrush(item?.RegionColor ?? Colors.Cyan, 0.20),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Child = actorText,
                 };
 
                 var timeBlock = new TextBlock
                 {
                     VerticalAlignment = VerticalAlignment.Center,
                     FontFamily = new FontFamily("Consolas, Courier New, monospace"),
-                    FontSize = 11,
+                    FontSize = 10.5,
                     [!TextBlock.TextProperty] = new Binding(nameof(ExtractedImageModel.TimeString)),
                 };
 
@@ -351,14 +522,15 @@ public class HardsubExtractorWindow : Window
                     VerticalAlignment = VerticalAlignment.Center,
                     HorizontalAlignment = HorizontalAlignment.Right,
                     Foreground = EditorChrome.DimTextBrush,
-                    FontSize = 11,
+                    FontSize = 10.5,
                     [!TextBlock.TextProperty] = new Binding(nameof(ExtractedImageModel.DurationString)),
                 };
 
                 grid.Add(thumb, 0, 0);
-                grid.Add(indexBlock, 0, 1);
-                grid.Add(timeBlock, 0, 2);
-                grid.Add(durBlock, 0, 3);
+                grid.Add(indexBlock, 1, 0);
+                grid.Add(actorBadge, 2, 0);
+                grid.Add(timeBlock, 3, 0);
+                grid.Add(durBlock, 4, 0);
 
                 return grid;
             }),
@@ -366,7 +538,7 @@ public class HardsubExtractorWindow : Window
 
         var contentStack = new StackPanel
         {
-            Spacing = 6,
+            Spacing = 4,
             Children =
             {
                 header,
@@ -381,7 +553,7 @@ public class HardsubExtractorWindow : Window
             BorderBrush = EditorChrome.LineBrush,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(10),
+            Padding = new Thickness(8),
             Child = contentStack,
         };
     }
@@ -389,7 +561,7 @@ public class HardsubExtractorWindow : Window
     private static Border MakeBottomSettingsView(HardsubExtractorViewModel vm)
     {
         // Video file picker row
-        var videoBox = UiUtil.MakeTextBox(360, vm, nameof(vm.VideoFileName));
+        var videoBox = UiUtil.MakeTextBox(340, vm, nameof(vm.VideoFileName));
         var videoBrowseBtn = UiUtil.MakeButtonBrowse(vm.BrowseVideoCommand);
         var videoRow = new StackPanel
         {
@@ -399,7 +571,7 @@ public class HardsubExtractorWindow : Window
         };
 
         // VSF binary picker row
-        var vsfBox = UiUtil.MakeTextBox(360, vm, nameof(vm.VsfPath));
+        var vsfBox = UiUtil.MakeTextBox(340, vm, nameof(vm.VsfPath));
         var vsfBrowseBtn = UiUtil.MakeButtonBrowse(vm.BrowseVsfCommand);
         var vsfRow = new StackPanel
         {
@@ -409,8 +581,8 @@ public class HardsubExtractorWindow : Window
         };
 
         // Time range row
-        var beginBox = UiUtil.MakeTextBox(110, vm, nameof(vm.BeginTime));
-        var endBox = UiUtil.MakeTextBox(110, vm, nameof(vm.EndTime));
+        var beginBox = UiUtil.MakeTextBox(100, vm, nameof(vm.BeginTime));
+        var endBox = UiUtil.MakeTextBox(100, vm, nameof(vm.EndTime));
         var timeRow = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -432,7 +604,7 @@ public class HardsubExtractorWindow : Window
         // Text filtering & binarization controls
         var checkBinarize = UiUtil.MakeCheckBox("Lọc sạch nền chữ (Binarize Clean Background)", vm, nameof(vm.FilterBinarize));
         var thresholdLabel = UiUtil.MakeLabel("Ngưỡng:");
-        var thresholdBox = UiUtil.MakeTextBox(50, vm, nameof(vm.FilterThreshold));
+        var thresholdBox = UiUtil.MakeTextBox(45, vm, nameof(vm.FilterThreshold));
         var checkInvert = UiUtil.MakeCheckBox("Đảo màu (chữ đen nền trắng)", vm, nameof(vm.InvertBinarizeColors));
 
         var filterRow = new StackPanel
@@ -451,7 +623,7 @@ public class HardsubExtractorWindow : Window
 
         var grid = new Grid
         {
-            RowSpacing = 6,
+            RowSpacing = 4,
             ColumnSpacing = 16,
             RowDefinitions =
             {
@@ -468,17 +640,17 @@ public class HardsubExtractorWindow : Window
 
         var leftStack = new StackPanel
         {
-            Spacing = 4,
+            Spacing = 3,
             Children =
             {
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { UiUtil.MakeLabel("Video file:").WithWidth(100), videoRow } },
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { UiUtil.MakeLabel("VideoSubFinder:").WithWidth(100), vsfRow } },
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { UiUtil.MakeLabel("Video file:").WithWidth(95), videoRow } },
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { UiUtil.MakeLabel("VideoSubFinder:").WithWidth(95), vsfRow } },
             },
         };
 
         var rightStack = new StackPanel
         {
-            Spacing = 4,
+            Spacing = 3,
             Children =
             {
                 timeRow,
@@ -559,7 +731,7 @@ public class HardsubExtractorWindow : Window
         var stack = new StackPanel
         {
             Spacing = 4,
-            Margin = new Thickness(10, 4, 10, 4),
+            Margin = new Thickness(10, 2, 10, 4),
             Children = { headerGrid, progressPanel },
         };
 

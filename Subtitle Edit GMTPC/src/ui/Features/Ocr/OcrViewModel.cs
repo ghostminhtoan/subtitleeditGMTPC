@@ -2350,6 +2350,7 @@ public partial class OcrViewModel : ObservableObject
                     Text = groupText,
                     StartTime = item.StartTime,
                     EndTime = item.EndTime,
+                    Actor = item.Actor,
                 });
             }
         }
