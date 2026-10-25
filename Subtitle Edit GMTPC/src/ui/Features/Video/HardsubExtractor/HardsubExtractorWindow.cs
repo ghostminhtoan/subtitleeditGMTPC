@@ -1,4 +1,4 @@
-﻿using Avalonia;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
@@ -22,8 +22,8 @@ public class HardsubExtractorWindow : Window
     public HardsubExtractorWindow(HardsubExtractorViewModel vm)
     {
         Title = "Hardcode Subtitle Video to Subtitle (VideoSubFinder Multi-Region ASS)";
-        Width = 1220;
-        Height = 880;
+        Width = 1240;
+        Height = 890;
         MinWidth = 1000;
         MinHeight = 720;
         CanResize = true;
@@ -70,14 +70,27 @@ public class HardsubExtractorWindow : Window
         Content = mainLayout;
 
         Loaded += delegate { UiUtil.RestoreWindowPosition(this); };
-        Closing += delegate { UiUtil.SaveWindowPosition(this); };
+        Closing += delegate
+        {
+            vm.PauseVideo();
+            UiUtil.SaveWindowPosition(this);
+        };
+
+        KeyDown += (s, e) =>
+        {
+            if (e.Key == Key.Space && !(e.Source is TextBox))
+            {
+                e.Handled = true;
+                vm.TogglePlayPause();
+            }
+        };
     }
 
     private static Border MakeVideoBoxView(HardsubExtractorViewModel vm)
     {
         var header = new TextBlock
         {
-            Text = "\u25B6 Video Box (Crop Subtitle Area - Multi-Region ROI)",
+            Text = "\u25B6 Video Box (Crop Subtitle Area - Multi-Region ROI & Player)",
             FontWeight = FontWeight.Bold,
             FontSize = EditorChrome.ScaledFont(13.5),
             Margin = new Thickness(0, 0, 0, 4),
@@ -106,7 +119,11 @@ public class HardsubExtractorWindow : Window
             [!VsfCropOverlayControl.RegionsProperty] = new Binding(nameof(vm.Regions)),
             [!VsfCropOverlayControl.ActiveRegionColorProperty] = new Binding(nameof(vm.ActiveRegionColor)),
             [!VsfCropOverlayControl.ActiveRegionNameProperty] = new Binding(nameof(vm.ActiveRegionName)),
+            [!VsfCropOverlayControl.ActiveRegionIdProperty] = new Binding($"{nameof(vm.SelectedRegion)}.{nameof(HardsubRegionModel.Id)}"),
         };
+
+        // Clicking on any other enabled region box directly on the video canvas selects that region
+        cropOverlay.RegionSelected += r => vm.SelectRegion(r);
 
         var videoFramePanel = new Panel
         {
@@ -124,39 +141,10 @@ public class HardsubExtractorWindow : Window
             Child = videoFramePanel,
         };
 
-        // Video timeline seek slider
-        var timeSlider = new Slider
-        {
-            Minimum = 0,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Center,
-            [!Slider.MaximumProperty] = new Binding(nameof(vm.DurationSeconds)),
-            [!Slider.ValueProperty] = new Binding(nameof(vm.PreviewPositionSeconds)) { Mode = BindingMode.TwoWay },
-        };
+        // Video playback controls + timeline seek slider
+        var timeControlsRow = MakePlaybackControlsRow(vm);
 
-        var timeText = new TextBlock
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            FontFamily = new FontFamily("Consolas, Courier New, monospace"),
-            FontSize = 11,
-            MinWidth = 120,
-            [!TextBlock.TextProperty] = new Binding(nameof(vm.PreviewPositionText)),
-        };
-
-        var timeRow = new Grid
-        {
-            ColumnSpacing = 6,
-            ColumnDefinitions =
-            {
-                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
-                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) },
-            },
-            Margin = new Thickness(0, 2, 0, 2),
-        };
-        timeRow.Add(timeSlider, 0, 0);
-        timeRow.Add(timeText, 0, 1);
-
-        // Multi-Region Selector Bar (Cards for Regions 1 to 4)
+        // Multi-Region Selector Bar (4 distinct horizontal cards with row: 0, column: i)
         var regionSelectorBar = MakeRegionSelectorBar(vm);
 
         // 4 Guide Lines Controls for active region
@@ -181,8 +169,8 @@ public class HardsubExtractorWindow : Window
         var rightSlider = MakePercentSlider(vm, nameof(vm.RightLinePercent), "Right bar (Thanh dọc phải)");
 
         slidersGrid.Add(topSlider, 0, 0);
-        slidersGrid.Add(bottomSlider, 0, 1);
-        slidersGrid.Add(leftSlider, 1, 0);
+        slidersGrid.Add(bottomSlider, 1, 0);
+        slidersGrid.Add(leftSlider, 0, 1);
         slidersGrid.Add(rightSlider, 1, 1);
 
         // Presets & info
@@ -213,7 +201,7 @@ public class HardsubExtractorWindow : Window
             {
                 header,
                 videoFrameBorder,
-                timeRow,
+                timeControlsRow,
                 regionSelectorBar,
                 slidersGrid,
                 presetsRow,
@@ -232,6 +220,72 @@ public class HardsubExtractorWindow : Window
         };
     }
 
+    private static Grid MakePlaybackControlsRow(HardsubExtractorViewModel vm)
+    {
+        // Play / Pause / Stop buttons
+        var btnStepBack = UiUtil.MakeButton("⏪ -1s", vm.StepBack1SecCommand);
+        btnStepBack.FontSize = 10.5;
+        btnStepBack.Padding = new Thickness(6, 2);
+
+        var btnPlayPause = UiUtil.MakeButton("▶ Play", vm.TogglePlayPauseCommand);
+        btnPlayPause.FontSize = 10.5;
+        btnPlayPause.Padding = new Thickness(8, 2);
+        btnPlayPause[!Button.ContentProperty] = new Binding(nameof(vm.PlayPauseButtonText));
+
+        var btnStop = UiUtil.MakeButton("⏹ Stop", vm.StopVideoCommand);
+        btnStop.FontSize = 10.5;
+        btnStop.Padding = new Thickness(6, 2);
+
+        var btnStepForward = UiUtil.MakeButton("⏩ +1s", vm.StepForward1SecCommand);
+        btnStepForward.FontSize = 10.5;
+        btnStepForward.Padding = new Thickness(6, 2);
+
+        var playbackButtons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { btnStepBack, btnPlayPause, btnStop, btnStepForward },
+        };
+
+        // Video timeline seek slider
+        var timeSlider = new Slider
+        {
+            Minimum = 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Center,
+            [!Slider.MaximumProperty] = new Binding(nameof(vm.DurationSeconds)),
+            [!Slider.ValueProperty] = new Binding(nameof(vm.PreviewPositionSeconds)) { Mode = BindingMode.TwoWay },
+        };
+
+        var timeText = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            FontFamily = new FontFamily("Consolas, Courier New, monospace"),
+            FontSize = 11,
+            MinWidth = 120,
+            [!TextBlock.TextProperty] = new Binding(nameof(vm.PreviewPositionText)),
+        };
+
+        var row = new Grid
+        {
+            ColumnSpacing = 8,
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) }, // Playback buttons
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, // Slider
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) }, // Time text
+            },
+            Margin = new Thickness(0, 3, 0, 3),
+        };
+
+        row.Add(playbackButtons, 0, 0);
+        row.Add(timeSlider, 0, 1);
+        row.Add(timeText, 0, 2);
+
+        return row;
+    }
+
     private static Control MakeRegionSelectorBar(HardsubExtractorViewModel vm)
     {
         var grid = new Grid
@@ -245,11 +299,12 @@ public class HardsubExtractorWindow : Window
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         }
 
+        // Add 4 distinct region cards in row: 0, column: i
         for (int i = 0; i < vm.Regions.Count && i < 4; i++)
         {
             var region = vm.Regions[i];
             var card = MakeRegionCard(vm, region);
-            grid.Add(card, i, 0);
+            grid.Add(card, 0, i); // ROW: 0, COLUMN: i
         }
 
         return grid;
@@ -290,7 +345,7 @@ public class HardsubExtractorWindow : Window
         {
             Content = "Chọn",
             FontSize = 10,
-            Padding = new Thickness(5, 1),
+            Padding = new Thickness(6, 1),
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Right,
         };
@@ -304,13 +359,13 @@ public class HardsubExtractorWindow : Window
                 new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) }, // Dot
                 new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) }, // Title
                 new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, // Spacer
-                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) }, // Select
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) }, // Select button
             },
         };
         topRow.Add(check, 0, 0);
-        topRow.Add(colorDot, 1, 0);
-        topRow.Add(titleBlock, 2, 0);
-        topRow.Add(selectBtn, 4, 0);
+        topRow.Add(colorDot, 0, 1);
+        topRow.Add(titleBlock, 0, 2);
+        topRow.Add(selectBtn, 0, 4);
 
         var actorLabel = new TextBlock
         {
@@ -340,7 +395,7 @@ public class HardsubExtractorWindow : Window
             },
         };
         bottomRow.Add(actorLabel, 0, 0);
-        bottomRow.Add(actorBox, 1, 0);
+        bottomRow.Add(actorBox, 0, 1);
 
         var cardContent = new StackPanel
         {
@@ -350,10 +405,19 @@ public class HardsubExtractorWindow : Window
         var cardBorder = new Border
         {
             Background = EditorChrome.PanelBrush,
-            BorderThickness = new Thickness(1.5),
-            CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(5, 4),
+            BorderThickness = new Thickness(1.8),
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(6, 4),
             Child = cardContent,
+        };
+
+        // Click anywhere on the card to select this region
+        cardBorder.PointerPressed += (s, e) =>
+        {
+            if (!(e.Source is TextBox) && !(e.Source is CheckBox))
+            {
+                vm.SelectRegion(region);
+            }
         };
 
         void UpdateBorderHighlight()
@@ -527,10 +591,10 @@ public class HardsubExtractorWindow : Window
                 };
 
                 grid.Add(thumb, 0, 0);
-                grid.Add(indexBlock, 1, 0);
-                grid.Add(actorBadge, 2, 0);
-                grid.Add(timeBlock, 3, 0);
-                grid.Add(durBlock, 4, 0);
+                grid.Add(indexBlock, 0, 1);
+                grid.Add(actorBadge, 0, 2);
+                grid.Add(timeBlock, 0, 3);
+                grid.Add(durBlock, 0, 4);
 
                 return grid;
             }),

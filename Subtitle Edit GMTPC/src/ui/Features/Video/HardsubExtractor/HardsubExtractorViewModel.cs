@@ -39,6 +39,11 @@ public partial class HardsubExtractorViewModel : ObservableObject
     [ObservableProperty] private string _previewPositionText = "00:00:00.000";
     [ObservableProperty] private string _totalDurationText = "00:00:00.000";
 
+    // Playback control state
+    [ObservableProperty] private bool _isPlaying;
+    [ObservableProperty] private string _playPauseButtonText = "▶ Play";
+    private DispatcherTimer? _playbackTimer;
+
     // Multi-Region ROI Management (1-4 regions)
     [ObservableProperty] private ObservableCollection<HardsubRegionModel> _regions = new();
     [ObservableProperty] private HardsubRegionModel _selectedRegion;
@@ -117,7 +122,7 @@ public partial class HardsubExtractorViewModel : ObservableObject
 
         _previewThrottleTimer = new DispatcherTimer
         {
-            Interval = TimeSpan.FromMilliseconds(200),
+            Interval = TimeSpan.FromMilliseconds(180),
         };
         _previewThrottleTimer.Tick += (s, e) =>
         {
@@ -370,6 +375,90 @@ public partial class HardsubExtractorViewModel : ObservableObject
         });
     }
 
+    #region Video Playback Controls (Play / Pause / Stop / Step)
+
+    [RelayCommand]
+    public void TogglePlayPause()
+    {
+        if (IsPlaying)
+        {
+            PauseVideo();
+        }
+        else
+        {
+            PlayVideo();
+        }
+    }
+
+    [RelayCommand]
+    public void PlayVideo()
+    {
+        if (string.IsNullOrEmpty(VideoFileName) || !File.Exists(VideoFileName))
+        {
+            return;
+        }
+
+        if (DurationSeconds > 0 && PreviewPositionSeconds >= DurationSeconds - 0.2)
+        {
+            PreviewPositionSeconds = 0;
+        }
+
+        IsPlaying = true;
+        PlayPauseButtonText = "⏸ Pause";
+
+        _playbackTimer?.Stop();
+        _playbackTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(220),
+        };
+        _playbackTimer.Tick += (s, e) =>
+        {
+            if (!IsPlaying || PreviewPositionSeconds >= DurationSeconds)
+            {
+                PauseVideo();
+                return;
+            }
+
+            var next = Math.Min(DurationSeconds, PreviewPositionSeconds + 0.35);
+            PreviewPositionSeconds = next;
+        };
+        _playbackTimer.Start();
+    }
+
+    [RelayCommand]
+    public void PauseVideo()
+    {
+        _playbackTimer?.Stop();
+        _playbackTimer = null;
+        IsPlaying = false;
+        PlayPauseButtonText = "▶ Play";
+    }
+
+    [RelayCommand]
+    public void StopVideo()
+    {
+        PauseVideo();
+        var begin = ParseTimeCodeToSeconds(BeginTime);
+        PreviewPositionSeconds = Math.Clamp(begin, 0, DurationSeconds);
+        LoadPreviewFrame();
+    }
+
+    [RelayCommand]
+    public void StepBack1Sec()
+    {
+        PauseVideo();
+        PreviewPositionSeconds = Math.Max(0, PreviewPositionSeconds - 1.0);
+    }
+
+    [RelayCommand]
+    public void StepForward1Sec()
+    {
+        PauseVideo();
+        PreviewPositionSeconds = Math.Min(DurationSeconds, PreviewPositionSeconds + 1.0);
+    }
+
+    #endregion
+
     [RelayCommand]
     private void PresetBottomThird()
     {
@@ -480,6 +569,8 @@ public partial class HardsubExtractorViewModel : ObservableObject
     [RelayCommand]
     private async Task StartExtraction()
     {
+        PauseVideo();
+
         if (IsRunning)
         {
             _doAbort = true;
@@ -936,6 +1027,7 @@ public partial class HardsubExtractorViewModel : ObservableObject
     [RelayCommand]
     private void Ok()
     {
+        PauseVideo();
         OkPressed = true;
         Window?.Close();
     }
@@ -1011,6 +1103,7 @@ public partial class HardsubExtractorViewModel : ObservableObject
     [RelayCommand]
     private void Cancel()
     {
+        PauseVideo();
         if (IsRunning)
         {
             _doAbort = true;

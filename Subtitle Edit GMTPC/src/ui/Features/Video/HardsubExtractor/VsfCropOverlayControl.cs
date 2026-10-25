@@ -1,4 +1,4 @@
-﻿using Avalonia;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -12,7 +12,8 @@ namespace Nikse.SubtitleEdit.Features.Video.HardsubExtractor;
 /// <summary>
 /// Interactive overlay control that renders 2 horizontal bars (Top, Bottom) and 
 /// 2 vertical bars (Left, Right) on top of the video preview, supporting multi-region
-/// visualization (up to 4 ROI regions) with dedicated color accents and actor labels.
+/// visualization (up to 4 ROI regions) with dedicated color accents, direct click selection,
+/// and actor labels.
 /// </summary>
 public class VsfCropOverlayControl : Control
 {
@@ -45,6 +46,8 @@ public class VsfCropOverlayControl : Control
 
     public static readonly StyledProperty<int> ActiveRegionIdProperty =
         AvaloniaProperty.Register<VsfCropOverlayControl, int>(nameof(ActiveRegionId), 1);
+
+    public event Action<HardsubRegionModel>? RegionSelected;
 
     private const double HandleHitSize = 10.0;
     private const double MinPercentSpan = 0.02;
@@ -435,6 +438,38 @@ public class VsfCropOverlayControl : Control
 
         var point = e.GetPosition(this);
         _dragMode = HitTest(point);
+
+        // If not dragging any handle of active region, check if clicking inside any other enabled region
+        if (_dragMode == DragMode.None && Regions != null)
+        {
+            var display = GetDisplayRect();
+            if (display.Width > 0 && display.Height > 0)
+            {
+                foreach (var r in Regions)
+                {
+                    if (!r.IsEnabled || r.Id == ActiveRegionId)
+                    {
+                        continue;
+                    }
+
+                    var rTop = display.Y + r.TopPercent * display.Height;
+                    var rBottom = display.Y + r.BottomPercent * display.Height;
+                    var rLeft = display.X + r.LeftPercent * display.Width;
+                    var rRight = display.X + r.RightPercent * display.Width;
+
+                    if (rBottom < rTop) (rTop, rBottom) = (rBottom, rTop);
+                    if (rRight < rLeft) (rLeft, rRight) = (rRight, rLeft);
+
+                    if (point.X >= rLeft && point.X <= rRight && point.Y >= rTop && point.Y <= rBottom)
+                    {
+                        RegionSelected?.Invoke(r);
+                        e.Handled = true;
+                        return;
+                    }
+                }
+            }
+        }
+
         if (_dragMode != DragMode.None)
         {
             _dragStartPoint = point;
