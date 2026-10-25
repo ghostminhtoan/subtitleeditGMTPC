@@ -63,6 +63,7 @@ public partial class HardsubExtractorViewModel : ObservableObject
     // Execution state
     [ObservableProperty] private bool _isRunning;
     [ObservableProperty] private double _progressValue;
+    [ObservableProperty] private string _progressPercentText = "0%";
     [ObservableProperty] private string _progressText = "Ready";
     [ObservableProperty] private string _logText = string.Empty;
 
@@ -460,11 +461,22 @@ public partial class HardsubExtractorViewModel : ObservableObject
         args.Append($"-nocrthr {NumOcrThreads}");
 
         AppendLog($"Executing VideoSubFinder:\n{VsfPath} {args}\n\n");
-        ProgressText = "Detecting hardsub frames & binarizing text...";
+        ProgressText = "Detecting hardsub frames...";
+        ProgressValue = 0;
+        ProgressPercentText = "0.0%";
 
-        StartLogWatcherTimer();
+        var beginSec = ParseTimeCodeToSeconds(BeginTime);
+        var endSec = ParseTimeCodeToSeconds(EndTime);
+        if (endSec <= 0 || (DurationSeconds > 0 && endSec > DurationSeconds))
+        {
+            endSec = DurationSeconds > 0 ? DurationSeconds : 100.0;
+        }
+        var scanDurationSec = Math.Max(1.0, endSec - beginSec);
+
+        var searchSw = Stopwatch.StartNew();
+        StartProgressTracker(searchSw, beginSec, endSec, scanDurationSec);
         var success = await Task.Run(() => RunVsfProcess(VsfPath, args.ToString()));
-        StopLogWatcherTimer();
+        StopProgressTracker();
 
         if (_doAbort)
         {
@@ -502,9 +514,16 @@ public partial class HardsubExtractorViewModel : ObservableObject
                 .Where(f => allowedExtensions.Contains(Path.GetExtension(f)))
                 .ToList();
 
-            foreach (var rf in rawFiles)
+            var totalRaw = rawFiles.Count;
+            for (int i = 0; i < totalRaw; i++)
             {
+                var rf = rawFiles[i];
                 CleanHardsubImage(rf, cleanedDir, FilterThreshold, InvertBinarizeColors);
+
+                var binarizePct = 95.0 + ((i + 1.0) / Math.Max(1, totalRaw)) * 4.9;
+                ProgressValue = Math.Clamp(binarizePct, 0, 99.9);
+                ProgressPercentText = $"{ProgressValue:0.0}%";
+                ProgressText = $"Cleaning & binarizing frame {i + 1}/{totalRaw} ({ProgressPercentText})...";
             }
 
             if (Directory.EnumerateFiles(cleanedDir, "*.*").Any())
@@ -558,6 +577,8 @@ public partial class HardsubExtractorViewModel : ObservableObject
         {
             HasExtractedImages = true;
             SelectedExtractedImage = ExtractedImageItems.First();
+            ProgressValue = 100.0;
+            ProgressPercentText = "100%";
             ProgressText = $"Finished! Found {ExtractedImageItems.Count} subtitle frames.";
             ImageBoxStatusText = $"Total: {ExtractedImageItems.Count} subtitle images captured.";
             AppendLog($"\nSUCCESS: Found and loaded {ExtractedImageItems.Count} subtitle images.\n");
@@ -627,51 +648,116 @@ public partial class HardsubExtractorViewModel : ObservableObject
         }
     }
 
-    private void StartLogWatcherTimer()
+    private static double ParseTimeCodeToSeconds(string timeCode)
     {
-        _logWatcherTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
-        _logWatcherTimer.Tick += (s, e) => PollVsfReportLog();
+        if (string.IsNullOrWhiteSpace(timeCode)) return 0;
+        var parts = timeCode.Trim().Split(new[] { ':', '.', ',' }, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 4 &&
+            double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var h) &&
+            double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var m) &&
+            double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var s) &&
+            double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var ms))
+        {
+            return h * 3600 + m * 60 + s + ms / 1000.0;
+        }
+        if (parts.Length == 3 &&
+            double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var h2) &&
+            double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var m2) &&
+            double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var s2))
+        {
+            return h2 * 3600 + m2 * 60 + s2;
+        }
+        return 0;
+    }
+
+    private void StartProgressTracker(Stopwatch sw, double beginSec, double endSec, double scanDurationSec)
+    {
+        _logWatcherTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        _logWatcherTimer.Tick += (sender, args) =>
+        {
+            try
+            {
+                var elapsed = sw.Elapsed;
+                var rgbDir = Path.Combine(_currentOutputDir, "RGBImages");
+                var foundCount = 0;
+                var maxFoundSec = beginSec;
+
+                if (Directory.Exists(rgbDir))
+                {
+                    try
+                    {
+                        var files = Directory.GetFiles(rgbDir);
+                        foundCount = files.Length;
+
+                        foreach (var f in files)
+                        {
+                            var name = Path.GetFileNameWithoutExtension(f);
+                            var parts = name.Split("__");
+                            if (parts.Length > 0)
+                            {
+                                var timeTokens = parts[0].Split('_');
+                                if (timeTokens.Length >= 4 &&
+                                    int.TryParse(timeTokens[0], out var h) &&
+                                    int.TryParse(timeTokens[1], out var m) &&
+                                    int.TryParse(timeTokens[2], out var s) &&
+                                    int.TryParse(timeTokens[3], out var ms))
+                                {
+                                    var tSec = h * 3600 + m * 60 + s + ms / 1000.0;
+                                    if (tSec > maxFoundSec)
+                                    {
+                                        maxFoundSec = tSec;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // ignore directory read error
+                    }
+                }
+
+                // Progress calculated from actual detected subtitle timecode
+                double pctFromTime = 0.0;
+                if (scanDurationSec > 0 && maxFoundSec > beginSec)
+                {
+                    pctFromTime = Math.Clamp((maxFoundSec - beginSec) / scanDurationSec * 100.0, 0, 99.0);
+                }
+
+                // Smooth interpolation based on scanning speed (~2.5x real-time)
+                double estimatedSec = beginSec + elapsed.TotalSeconds * 2.5;
+                double pctEstimated = Math.Clamp((estimatedSec - beginSec) / scanDurationSec * 100.0, 0, 95.0);
+
+                double currentPct = Math.Max(pctFromTime, Math.Max(ProgressValue, pctEstimated));
+                currentPct = Math.Clamp(currentPct, 0, 99.0);
+
+                ProgressValue = currentPct;
+                ProgressPercentText = $"{ProgressValue:0.0}%";
+
+                var curSec = Math.Min(endSec, Math.Max(beginSec, Math.Max(maxFoundSec, estimatedSec)));
+                var curTs = TimeSpan.FromSeconds(curSec);
+                var endTs = TimeSpan.FromSeconds(endSec);
+
+                ProgressText = $"Detecting hardsub... {currentPct:0.0}% ({curTs:mm\\:ss} / {endTs:mm\\:ss}) | Found {foundCount} frames | Elapsed: {elapsed:mm\\:ss}";
+            }
+            catch
+            {
+                // ignore
+            }
+        };
         _logWatcherTimer.Start();
     }
 
-    private void StopLogWatcherTimer()
+    private void StopProgressTracker()
     {
         _logWatcherTimer?.Stop();
         _logWatcherTimer = null;
     }
 
-    private void PollVsfReportLog()
-    {
-        try
-        {
-            if (string.IsNullOrEmpty(VsfPath)) return;
-            var vsfDir = Path.GetDirectoryName(VsfPath);
-            if (string.IsNullOrEmpty(vsfDir)) return;
-
-            var reportPath = Path.Combine(vsfDir, "report.log");
-            if (!File.Exists(reportPath)) return;
-
-            using var fs = new FileStream(reportPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            if (fs.Length > 2000)
-            {
-                fs.Seek(-2000, SeekOrigin.End);
-            }
-            using var reader = new StreamReader(fs, Encoding.UTF8);
-            var tail = reader.ReadToEnd();
-            var lines = tail.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-            foreach (var line in lines.TakeLast(5))
-            {
-                ParseVsfProgress(line);
-            }
-        }
-        catch
-        {
-            // ignore
-        }
-    }
-
     private void ParseVsfProgress(string line)
     {
+        if (string.IsNullOrWhiteSpace(line)) return;
+
         if (line.Contains("%"))
         {
             var parts = line.Split('%');
@@ -682,8 +768,12 @@ public partial class HardsubExtractorViewModel : ObservableObject
                 {
                     Dispatcher.UIThread.Post(() =>
                     {
-                        ProgressValue = Math.Clamp(pct, 0, 100);
-                        ProgressText = $"Processing: {ProgressValue:0.0}%";
+                        var clamped = Math.Clamp(pct, 0, 99.0);
+                        if (clamped > ProgressValue)
+                        {
+                            ProgressValue = clamped;
+                            ProgressPercentText = $"{ProgressValue:0.0}%";
+                        }
                     });
                     break;
                 }

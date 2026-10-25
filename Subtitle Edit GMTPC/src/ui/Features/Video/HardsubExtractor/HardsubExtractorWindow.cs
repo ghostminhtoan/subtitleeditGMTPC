@@ -498,28 +498,69 @@ public class HardsubExtractorWindow : Window
 
     private static Border MakeProgressView(HardsubExtractorViewModel vm)
     {
-        var progressBar = new ProgressBar
-        {
-            Height = 16,
-            Minimum = 0,
-            Maximum = 100,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            [!ProgressBar.ValueProperty] = new Binding(nameof(vm.ProgressValue)),
-            [!ProgressBar.IsVisibleProperty] = new Binding(nameof(vm.IsRunning)),
-        };
-
         var statusText = new TextBlock
         {
             FontSize = 12,
             VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left,
             [!TextBlock.TextProperty] = new Binding(nameof(vm.ProgressText)),
+        };
+
+        var percentBadge = new TextBlock
+        {
+            FontSize = 13,
+            FontWeight = FontWeight.Bold,
+            Foreground = EditorChrome.AccentBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            [!TextBlock.TextProperty] = new Binding(nameof(vm.ProgressPercentText)),
+            [!TextBlock.IsVisibleProperty] = new Binding(nameof(vm.IsRunning)),
+        };
+
+        var headerGrid = new Grid
+        {
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) },
+            },
+            Children = { statusText, percentBadge },
+        };
+        Grid.SetColumn(statusText, 0);
+        Grid.SetColumn(percentBadge, 1);
+
+        var progressBar = new ProgressBar
+        {
+            Height = 20,
+            Minimum = 0,
+            Maximum = 100,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            [!ProgressBar.ValueProperty] = new Binding(nameof(vm.ProgressValue)),
+            [!ProgressBar.IsVisibleProperty] = new Binding(nameof(vm.IsRunning)),
+            CornerRadius = new CornerRadius(4),
+        };
+
+        var percentCenterText = new TextBlock
+        {
+            FontSize = 11,
+            FontWeight = FontWeight.Bold,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            [!TextBlock.TextProperty] = new Binding(nameof(vm.ProgressPercentText)),
+            [!TextBlock.IsVisibleProperty] = new Binding(nameof(vm.IsRunning)),
+        };
+
+        var progressPanel = new Grid
+        {
+            Children = { progressBar, percentCenterText },
         };
 
         var stack = new StackPanel
         {
             Spacing = 4,
             Margin = new Thickness(10, 4, 10, 4),
-            Children = { progressBar, statusText },
+            Children = { headerGrid, progressPanel },
         };
 
         return new Border { Child = stack };
