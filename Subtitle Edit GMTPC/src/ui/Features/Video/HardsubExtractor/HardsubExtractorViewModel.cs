@@ -121,20 +121,29 @@ public partial class HardsubExtractorViewModel : ObservableObject
             var appDir = AppDomain.CurrentDomain.BaseDirectory;
             var portableDir = Configuration.DataDirectory;
 
+            // 1. High-priority: Subtitle Edit's own .portable directory (dynamic variable path)
             if (!string.IsNullOrEmpty(portableDir))
             {
                 candidates.Add(Path.Combine(portableDir, "VideoSubFinder", "VideoSubFinderWXW.exe"));
                 candidates.Add(Path.Combine(portableDir, "video sub finder", "VideoSubFinderWXW.exe"));
             }
 
+            // 2. Relative to base application directory
+            candidates.Add(Path.Combine(appDir, ".portable", "VideoSubFinder", "VideoSubFinderWXW.exe"));
             candidates.Add(Path.Combine(appDir, "VideoSubFinder", "VideoSubFinderWXW.exe"));
             candidates.Add(Path.Combine(appDir, "video sub finder", "VideoSubFinderWXW.exe"));
+            candidates.Add(Path.Combine(appDir, "..", ".portable", "VideoSubFinder", "VideoSubFinderWXW.exe"));
             candidates.Add(Path.Combine(appDir, "..", "video sub finder", "VideoSubFinderWXW.exe"));
+            candidates.Add(Path.Combine(appDir, "..", "..", ".portable", "VideoSubFinder", "VideoSubFinderWXW.exe"));
             candidates.Add(Path.Combine(appDir, "..", "..", "video sub finder", "VideoSubFinderWXW.exe"));
+            candidates.Add(Path.Combine(appDir, "..", "..", "..", ".portable", "VideoSubFinder", "VideoSubFinderWXW.exe"));
             candidates.Add(Path.Combine(appDir, "..", "..", "..", "video sub finder", "VideoSubFinderWXW.exe"));
+
+            // 3. Fallbacks
             candidates.Add(@"C:\Program Files\VideoSubFinder\VideoSubFinderWXW.exe");
             candidates.Add(@"C:\Program Files (x86)\VideoSubFinder\VideoSubFinderWXW.exe");
             candidates.Add(@"T:\HDD T\Program files\video sub finder\VideoSubFinderWXW.exe");
+            candidates.Add(@"T:\[HDD T]\Program files\video sub finder\VideoSubFinderWXW.exe");
         }
         catch
         {
