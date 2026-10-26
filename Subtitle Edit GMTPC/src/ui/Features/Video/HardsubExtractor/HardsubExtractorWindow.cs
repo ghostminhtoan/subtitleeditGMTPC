@@ -12,6 +12,9 @@ using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.Config;
 using Nikse.SubtitleEdit.Logic.Config.Language.Main;
 using Nikse.SubtitleEdit.Logic.ValueConverters;
+using Nikse.SubtitleEdit.Features.Shared.ColorPicker;
+using Nikse.SubtitleEdit.Features.Assa.AssaImageColorPicker;
+using System.IO;
 using System;
 using System.Globalization;
 
@@ -439,26 +442,30 @@ public class HardsubExtractorWindow : Window
             }
         };
 
-        var pickBtn = UiUtil.MakeButton("🎯 Hút");
+        var colorBtn = UiUtil.MakeButton("🎨 Bảng màu");
+        colorBtn.Click += (s, e) => OpenColorPickerDialog(s as Control, vm, region);
+        colorBtn.FontSize = 9;
+        colorBtn.Padding = new Thickness(4, 1);
+        ToolTip.SetTip(colorBtn, "Mở bảng chọn màu (có bánh xe màu, RGB, Hex và nút lấy màu từ video)");
+
+        colorSwatch.PointerPressed += (s, e) => OpenColorPickerDialog(s as Control, vm, region);
+        ToolTip.SetTip(colorSwatch, "Bấm để mở bảng chọn màu và ống hút màu");
+
+        hexText.PointerPressed += (s, e) => OpenColorPickerDialog(s as Control, vm, region);
+        ToolTip.SetTip(hexText, "Bấm để mở bảng chọn màu và ống hút màu");
+
+        var pickBtn = UiUtil.MakeButton("🎯 Hút nhanh");
         pickBtn.Click += (s, e) => vm.StartEyedropper(region);
         pickBtn.FontSize = 9;
         pickBtn.Padding = new Thickness(4, 1);
-        ToolTip.SetTip(pickBtn, "Bật ống hút màu: Nhấp trực tiếp vào chữ trên video để lấy màu");
-
-        var chooseBtn = UiUtil.MakeButton("🎨 Đổi");
-        chooseBtn.Click += (s, e) => ShowColorPresetMenu(chooseBtn, region);
-        chooseBtn.FontSize = 9;
-        chooseBtn.Padding = new Thickness(4, 1);
-        ToolTip.SetTip(chooseBtn, "Chọn nhanh màu chữ chuẩn (Trắng, Vàng, Xanh, Đỏ...)");
-
-        colorSwatch.PointerPressed += (s, e) => ShowColorPresetMenu(colorSwatch, region);
+        ToolTip.SetTip(pickBtn, "Bật ống hút màu trực tiếp trên video");
 
         var colorRow = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Margin = new Thickness(0, 3, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { colorLabel, colorSwatch, hexText, pickBtn, chooseBtn },
+            Children = { colorLabel, colorSwatch, hexText, colorBtn, pickBtn },
         };
 
         var cardContent = new StackPanel
@@ -499,6 +506,53 @@ public class HardsubExtractorWindow : Window
         };
 
         return cardBorder;
+    }
+
+    private static async void OpenColorPickerDialog(Control? sourceControl, HardsubExtractorViewModel vm, HardsubRegionModel region)
+    {
+        var owner = vm.Window ?? (sourceControl != null ? TopLevel.GetTopLevel(sourceControl) as Window : null);
+        var pickerVm = new ColorPickerViewModel();
+        pickerVm.Initialize(region.TextColor);
+        pickerVm.ShowAlpha = false;
+
+        if (!string.IsNullOrEmpty(vm.VideoFileName) && File.Exists(vm.VideoFileName))
+        {
+            pickerVm.CanSelectFromImage = true;
+            pickerVm.PickFromImageAsync = async (dialogOwner) =>
+            {
+                var imagePickerVm = new AssaImageColorPickerViewModel();
+                imagePickerVm.InitializeForColorSelection(
+                    vm.VideoFileName,
+                    vm.VideoWidth,
+                    vm.VideoHeight,
+                    vm.PreviewPositionSeconds);
+
+                var imagePickerWin = new AssaImageColorPickerWindow(imagePickerVm);
+                await WindowService.ShowModalAsync(dialogOwner, imagePickerWin);
+
+                if (imagePickerVm.OkPressed && imagePickerVm.SelectedColor is { } picked)
+                {
+                    return picked;
+                }
+                return null;
+            };
+        }
+
+        var pickerWin = new ColorPickerWindow(pickerVm);
+        if (owner != null)
+        {
+            await WindowService.ShowModalAsync(owner, pickerWin);
+        }
+        else
+        {
+            pickerWin.Show();
+        }
+
+        if (pickerVm.OkPressed)
+        {
+            region.TextColor = pickerVm.SelectedColor;
+            region.TextColorHex = $"#{pickerVm.SelectedColor.R:X2}{pickerVm.SelectedColor.G:X2}{pickerVm.SelectedColor.B:X2}";
+        }
     }
 
     private static void ShowColorPresetMenu(Control target, HardsubRegionModel region)

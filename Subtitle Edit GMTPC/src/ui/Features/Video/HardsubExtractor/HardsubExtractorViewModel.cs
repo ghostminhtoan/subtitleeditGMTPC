@@ -403,6 +403,12 @@ public partial class HardsubExtractorViewModel : ObservableObject
 
                         _currentFrameSkBitmap?.Dispose();
                         _currentFrameSkBitmap = skBmp;
+
+                        if (bitmap.PixelSize.Width > 0 && bitmap.PixelSize.Height > 0)
+                        {
+                            VideoWidth = bitmap.PixelSize.Width;
+                            VideoHeight = bitmap.PixelSize.Height;
+                        }
                     });
                 }
             }
@@ -1570,8 +1576,8 @@ public partial class HardsubExtractorViewModel : ObservableObject
     {
         if (ActiveEyedropperRegion != null && _currentFrameSkBitmap != null)
         {
-            var x = (int)Math.Clamp(px * _currentFrameSkBitmap.Width, 0, _currentFrameSkBitmap.Width - 1);
-            var y = (int)Math.Clamp(py * _currentFrameSkBitmap.Height, 0, _currentFrameSkBitmap.Height - 1);
+            var x = (int)Math.Clamp(Math.Floor(px * _currentFrameSkBitmap.Width), 0, _currentFrameSkBitmap.Width - 1);
+            var y = (int)Math.Clamp(Math.Floor(py * _currentFrameSkBitmap.Height), 0, _currentFrameSkBitmap.Height - 1);
             var pixel = _currentFrameSkBitmap.GetPixel(x, y);
             var pickedColor = Color.FromRgb(pixel.Red, pixel.Green, pixel.Blue);
             ActiveEyedropperRegion.TextColor = pickedColor;

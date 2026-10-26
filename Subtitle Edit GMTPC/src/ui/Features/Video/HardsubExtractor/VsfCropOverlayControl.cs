@@ -83,6 +83,7 @@ public class VsfCropOverlayControl : Control
     private double _dragStartBottom;
     private double _dragStartLeft;
     private double _dragStartRight;
+    private Point? _eyedropperPointerPoint;
 
     private static readonly IImmutableSolidColorBrush DimBrush = new ImmutableSolidColorBrush(Colors.Black, 0.50);
     private static readonly IImmutableSolidColorBrush WhiteBrush = new ImmutableSolidColorBrush(Colors.White);
@@ -280,6 +281,18 @@ public class VsfCropOverlayControl : Control
         DrawCornerHandle(context, rightX, topY, activeBrush, handlePen);
         DrawCornerHandle(context, leftX, bottomY, activeBrush, handlePen);
         DrawCornerHandle(context, rightX, bottomY, activeBrush, handlePen);
+
+        // 7. If Eyedropper mode is active, render precision crosshair at mouse pointer
+        if (IsEyedropperActive && _eyedropperPointerPoint.HasValue && display.Contains(_eyedropperPointerPoint.Value))
+        {
+            var pt = _eyedropperPointerPoint.Value;
+            var crossWhite = new ImmutablePen(Brushes.White, 1.5);
+            var crossBlack = new ImmutablePen(Brushes.Black, 1.0);
+            context.DrawLine(crossWhite, new Point(pt.X - 12, pt.Y), new Point(pt.X + 12, pt.Y));
+            context.DrawLine(crossWhite, new Point(pt.X, pt.Y - 12), new Point(pt.X, pt.Y + 12));
+            context.DrawEllipse(null, crossBlack, pt, 6, 6);
+            context.DrawEllipse(null, crossWhite, pt, 7, 7);
+        }
     }
 
     private static void DrawRegionBadge(DrawingContext context, double x, double y, string text, Color color, bool isActive)
@@ -371,8 +384,15 @@ public class VsfCropOverlayControl : Control
 
         if (IsEyedropperActive)
         {
+            _eyedropperPointerPoint = point;
             Cursor = new Cursor(StandardCursorType.Cross);
+            InvalidateVisual();
             return;
+        }
+        else if (_eyedropperPointerPoint.HasValue)
+        {
+            _eyedropperPointerPoint = null;
+            InvalidateVisual();
         }
 
         if (_dragMode == DragMode.DrawNewBox)
@@ -475,10 +495,15 @@ public class VsfCropOverlayControl : Control
         // 1. Eyedropper mode intercept
         if (IsEyedropperActive && display.Width > 0 && display.Height > 0)
         {
-            var px = Math.Clamp((point.X - display.X) / display.Width, 0.0, 1.0);
-            var py = Math.Clamp((point.Y - display.Y) / display.Height, 0.0, 1.0);
-            EyedropperClicked?.Invoke(px, py);
+            if (display.Contains(point))
+            {
+                var px = (point.X - display.X) / display.Width;
+                var py = (point.Y - display.Y) / display.Height;
+                EyedropperClicked?.Invoke(px, py);
+            }
+            _eyedropperPointerPoint = null;
             e.Handled = true;
+            InvalidateVisual();
             return;
         }
 

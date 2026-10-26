@@ -42,6 +42,11 @@ public class ColorPickerWindow : Window
 
     private void ConfigureImagePicker(ColorPickerViewModel vm)
     {
+        if (vm.PickFromImageAsync != null)
+        {
+            return;
+        }
+
         // Use this dialog's editor, including when opened through a style/settings dialog
         // or from a second editor window.
         var source = ImageColorSource.Find(this);
