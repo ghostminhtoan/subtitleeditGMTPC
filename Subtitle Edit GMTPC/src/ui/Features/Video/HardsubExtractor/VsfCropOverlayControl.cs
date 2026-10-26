@@ -47,7 +47,17 @@ public class VsfCropOverlayControl : Control
     public static readonly StyledProperty<int> ActiveRegionIdProperty =
         AvaloniaProperty.Register<VsfCropOverlayControl, int>(nameof(ActiveRegionId), 1);
 
+    public static readonly StyledProperty<bool> IsEyedropperActiveProperty =
+        AvaloniaProperty.Register<VsfCropOverlayControl, bool>(nameof(IsEyedropperActive), false);
+
+    public bool IsEyedropperActive
+    {
+        get => GetValue(IsEyedropperActiveProperty);
+        set => SetValue(IsEyedropperActiveProperty, value);
+    }
+
     public event Action<HardsubRegionModel>? RegionSelected;
+    public event Action<double, double>? EyedropperClicked;
 
     private const double HandleHitSize = 10.0;
     private const double MinPercentSpan = 0.02;
@@ -64,6 +74,7 @@ public class VsfCropOverlayControl : Control
         BottomLeft,
         BottomRight,
         Move,
+        DrawNewBox,
     }
 
     private DragMode _dragMode = DragMode.None;
@@ -149,7 +160,8 @@ public class VsfCropOverlayControl : Control
             RegionsProperty,
             ActiveRegionColorProperty,
             ActiveRegionNameProperty,
-            ActiveRegionIdProperty);
+            ActiveRegionIdProperty,
+            IsEyedropperActiveProperty);
     }
 
     public VsfCropOverlayControl()
@@ -357,6 +369,27 @@ public class VsfCropOverlayControl : Control
             return;
         }
 
+        if (IsEyedropperActive)
+        {
+            Cursor = new Cursor(StandardCursorType.Cross);
+            return;
+        }
+
+        if (_dragMode == DragMode.DrawNewBox)
+        {
+            var curPx = Math.Clamp((point.X - display.X) / display.Width, 0.0, 1.0);
+            var curPy = Math.Clamp((point.Y - display.Y) / display.Height, 0.0, 1.0);
+            var startPx = Math.Clamp((_dragStartPoint.X - display.X) / display.Width, 0.0, 1.0);
+            var startPy = Math.Clamp((_dragStartPoint.Y - display.Y) / display.Height, 0.0, 1.0);
+
+            LeftPercent = Math.Min(startPx, curPx);
+            RightPercent = Math.Max(startPx, curPx);
+            TopPercent = Math.Min(startPy, curPy);
+            BottomPercent = Math.Max(startPy, curPy);
+            InvalidateVisual();
+            return;
+        }
+
         if (_dragMode == DragMode.None)
         {
             var hit = HitTest(point);
@@ -437,37 +470,62 @@ public class VsfCropOverlayControl : Control
         }
 
         var point = e.GetPosition(this);
+        var display = GetDisplayRect();
+
+        // 1. Eyedropper mode intercept
+        if (IsEyedropperActive && display.Width > 0 && display.Height > 0)
+        {
+            var px = Math.Clamp((point.X - display.X) / display.Width, 0.0, 1.0);
+            var py = Math.Clamp((point.Y - display.Y) / display.Height, 0.0, 1.0);
+            EyedropperClicked?.Invoke(px, py);
+            e.Handled = true;
+            return;
+        }
+
         _dragMode = HitTest(point);
 
-        // If not dragging any handle of active region, check if clicking inside any other enabled region
-        if (_dragMode == DragMode.None && Regions != null)
+        // 2. If not dragging any handle of active region, check if clicking inside any other enabled region
+        if (_dragMode == DragMode.None && Regions != null && display.Width > 0 && display.Height > 0)
         {
-            var display = GetDisplayRect();
-            if (display.Width > 0 && display.Height > 0)
+            foreach (var r in Regions)
             {
-                foreach (var r in Regions)
+                if (!r.IsEnabled || r.Id == ActiveRegionId)
                 {
-                    if (!r.IsEnabled || r.Id == ActiveRegionId)
-                    {
-                        continue;
-                    }
+                    continue;
+                }
 
-                    var rTop = display.Y + r.TopPercent * display.Height;
-                    var rBottom = display.Y + r.BottomPercent * display.Height;
-                    var rLeft = display.X + r.LeftPercent * display.Width;
-                    var rRight = display.X + r.RightPercent * display.Width;
+                var rTop = display.Y + r.TopPercent * display.Height;
+                var rBottom = display.Y + r.BottomPercent * display.Height;
+                var rLeft = display.X + r.LeftPercent * display.Width;
+                var rRight = display.X + r.RightPercent * display.Width;
 
-                    if (rBottom < rTop) (rTop, rBottom) = (rBottom, rTop);
-                    if (rRight < rLeft) (rLeft, rRight) = (rRight, rLeft);
+                if (rBottom < rTop) (rTop, rBottom) = (rBottom, rTop);
+                if (rRight < rLeft) (rLeft, rRight) = (rRight, rLeft);
 
-                    if (point.X >= rLeft && point.X <= rRight && point.Y >= rTop && point.Y <= rBottom)
-                    {
-                        RegionSelected?.Invoke(r);
-                        e.Handled = true;
-                        return;
-                    }
+                if (point.X >= rLeft && point.X <= rRight && point.Y >= rTop && point.Y <= rBottom)
+                {
+                    RegionSelected?.Invoke(r);
+                    e.Handled = true;
+                    return;
                 }
             }
+        }
+
+        // 3. If still DragMode.None and inside video display area: start interactive Drag-to-Draw!
+        if (_dragMode == DragMode.None && display.Width > 0 && display.Height > 0 && display.Contains(point))
+        {
+            _dragMode = DragMode.DrawNewBox;
+            _dragStartPoint = point;
+            var px = Math.Clamp((point.X - display.X) / display.Width, 0.0, 1.0);
+            var py = Math.Clamp((point.Y - display.Y) / display.Height, 0.0, 1.0);
+            TopPercent = py;
+            BottomPercent = Math.Min(1.0, py + MinPercentSpan);
+            LeftPercent = px;
+            RightPercent = Math.Min(1.0, px + MinPercentSpan);
+            e.Pointer.Capture(this);
+            e.Handled = true;
+            InvalidateVisual();
+            return;
         }
 
         if (_dragMode != DragMode.None)
@@ -487,9 +545,21 @@ public class VsfCropOverlayControl : Control
         base.OnPointerReleased(e);
         if (_dragMode != DragMode.None)
         {
+            if (_dragMode == DragMode.DrawNewBox)
+            {
+                if (RightPercent - LeftPercent < MinPercentSpan)
+                {
+                    RightPercent = Math.Clamp(LeftPercent + MinPercentSpan, 0.0, 1.0);
+                }
+                if (BottomPercent - TopPercent < MinPercentSpan)
+                {
+                    BottomPercent = Math.Clamp(TopPercent + MinPercentSpan, 0.0, 1.0);
+                }
+            }
             _dragMode = DragMode.None;
             e.Pointer.Capture(null);
             e.Handled = true;
+            InvalidateVisual();
         }
     }
 }

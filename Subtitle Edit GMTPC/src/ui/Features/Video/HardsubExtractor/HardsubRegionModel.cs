@@ -15,8 +15,30 @@ public partial class HardsubRegionModel : ObservableObject
     [ObservableProperty] private double _leftPercent;
     [ObservableProperty] private double _rightPercent;
     [ObservableProperty] private Color _color;
+    [ObservableProperty] private Color _textColor = Colors.White;
+    [ObservableProperty] private string _textColorHex = "#FFFFFF";
+
+    partial void OnTextColorChanged(Color value)
+    {
+        TextColorHex = $"#{value.R:X2}{value.G:X2}{value.B:X2}";
+    }
 
     public string ColorHex => $"#{Color.R:X2}{Color.G:X2}{Color.B:X2}";
+
+    public void SetTextColorFromHex(string hex)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(hex))
+            {
+                TextColor = Color.Parse(hex.Trim());
+            }
+        }
+        catch
+        {
+            // ignore invalid hex
+        }
+    }
 
     public HardsubRegionModel(
         int id,

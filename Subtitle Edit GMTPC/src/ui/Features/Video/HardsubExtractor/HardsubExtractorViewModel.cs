@@ -1,4 +1,4 @@
-using Avalonia.Media;
+﻿using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -67,6 +67,18 @@ public partial class HardsubExtractorViewModel : ObservableObject
     [ObservableProperty] private bool _filterBinarize = true;
     [ObservableProperty] private int _filterThreshold = 135;
     [ObservableProperty] private bool _invertBinarizeColors;
+
+    // Smart Noise & Blank Frame Filtering
+    [ObservableProperty] private bool _filterBlankFrames = true;
+    [ObservableProperty] private double _minTextPixelRatio = 0.0015;
+    [ObservableProperty] private bool _deduplicateFrames = true;
+    [ObservableProperty] private int _colorTolerance = 55;
+    [ObservableProperty] private bool _useColorFilter = false;
+
+    // Eyedropper Color Picker
+    [ObservableProperty] private bool _isEyedropperActive;
+    [ObservableProperty] private HardsubRegionModel? _activeEyedropperRegion;
+    private SKBitmap? _currentFrameSkBitmap;
 
     // Hardware & threading options
     [ObservableProperty] private bool _useCuda = true;
@@ -144,6 +156,7 @@ public partial class HardsubExtractorViewModel : ObservableObject
 
         _selectedRegion = r1;
         SyncSlidersWithSelectedRegion();
+        LoadPersistentSettings();
 
         _previewThrottleTimer = new DispatcherTimer
         {
@@ -166,6 +179,14 @@ public partial class HardsubExtractorViewModel : ObservableObject
         if (!string.IsNullOrEmpty(VideoFileName) && File.Exists(VideoFileName))
         {
             LoadVideoMetadata();
+        }
+    }
+
+    partial void OnSelectedExtractedImageChanged(ExtractedImageModel? value)
+    {
+        if (value != null && !_isPlaying)
+        {
+            PreviewPositionSeconds = value.StartTime.TotalSeconds;
         }
     }
 
@@ -373,11 +394,15 @@ public partial class HardsubExtractorViewModel : ObservableObject
                 if (File.Exists(framePath) && new FileInfo(framePath).Length > 0)
                 {
                     var bitmap = new Bitmap(framePath);
+                    var skBmp = SKBitmap.Decode(framePath);
                     Dispatcher.UIThread.Post(() =>
                     {
                         var old = PreviewBitmap;
                         PreviewBitmap = bitmap;
                         old?.Dispose();
+
+                        _currentFrameSkBitmap?.Dispose();
+                        _currentFrameSkBitmap = skBmp;
                     });
                 }
             }
@@ -646,6 +671,7 @@ public partial class HardsubExtractorViewModel : ObservableObject
         }
 
         IsRunning = true;
+        SavePersistentSettings();
         _doAbort = false;
         ProgressValue = 0;
         ProgressPercentText = "0.0%";
@@ -794,17 +820,22 @@ public partial class HardsubExtractorViewModel : ObservableObject
 
                 var totalRaw = rawFiles.Count;
                 var processedCount = 0;
+                var skippedBlankCount = 0;
                 Parallel.ForEach(rawFiles, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount) }, rf =>
                 {
                     if (_doAbort) return;
-                    CleanHardsubImage(rf, cleanedDir, FilterThreshold, InvertBinarizeColors);
+                    var res = CleanHardsubImage(rf, cleanedDir, FilterThreshold, InvertBinarizeColors, region.TextColor, ColorTolerance, UseColorFilter, FilterBlankFrames, MinTextPixelRatio);
+                    if (!res.IsValid)
+                    {
+                        Interlocked.Increment(ref skippedBlankCount);
+                    }
                     Interlocked.Increment(ref processedCount);
                 });
 
                 if (Directory.EnumerateFiles(cleanedDir, "*.*").Any())
                 {
                     loadDir = cleanedDir;
-                    AppendLog($"Đã áp dụng bộ lọc nhị phân sạch nền cho {rawFiles.Count} ảnh ở Vùng {region.Id} (Ngưỡng: {FilterThreshold}).\n");
+                    AppendLog($"Vùng {region.Id} ({regionActor}): Đã lọc sạch nền ({rawFiles.Count} ảnh, Đã loại bỏ {skippedBlankCount} ảnh trống).\n");
                 }
             }
 
@@ -845,7 +876,8 @@ public partial class HardsubExtractorViewModel : ObservableObject
                             regionActor,
                             region.Name,
                             region.Id,
-                            region.Color);
+                            region.Color,
+                            region.TextColor);
 
                         allExtractedModels.Add(model);
                     }
@@ -856,6 +888,17 @@ public partial class HardsubExtractorViewModel : ObservableObject
                 }
 
                 AppendLog($"Vùng {region.Id} ({regionActor}): tìm thấy {files.Count} khung hình phụ đề.\n");
+            }
+        }
+
+        if (DeduplicateFrames && allExtractedModels.Count > 1)
+        {
+            var beforeCount = allExtractedModels.Count;
+            DeduplicateImages(allExtractedModels, allOcrItems);
+            var mergedCount = beforeCount - allExtractedModels.Count;
+            if (mergedCount > 0)
+            {
+                AppendLog($"Đã tự động gộp {mergedCount} khung hình trùng lặp theo thời gian (kéo dài duration câu thoại).\n");
             }
         }
 
@@ -1339,36 +1382,84 @@ public partial class HardsubExtractorViewModel : ObservableObject
         }
     }
 
-    private static string CleanHardsubImage(string inputPath, string outputDir, int threshold, bool invert)
+    private static (bool IsValid, string SavedPath, int TextPixelCount, double Ratio) CleanHardsubImage(
+        string inputPath,
+        string outputDir,
+        int threshold,
+        bool invert,
+        Color targetColor,
+        int colorTolerance,
+        bool useColorFilter,
+        bool filterBlank,
+        double minRatio)
     {
         try
         {
             using var origBmp = SKBitmap.Decode(inputPath);
             if (origBmp == null)
             {
-                return inputPath;
+                return (false, inputPath, 0, 0);
             }
 
             var w = origBmp.Width;
             var h = origBmp.Height;
+            var totalPixels = w * h;
             var info = new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul);
             using var cleanedBmp = new SKBitmap(info);
 
             var srcPixels = origBmp.Pixels;
-            var dstPixels = new SKColor[w * h];
+            var dstPixels = new SKColor[totalPixels];
 
             var textColor = invert ? new SKColor(0, 0, 0, 255) : new SKColor(255, 255, 255, 255);
             var bgColor = invert ? new SKColor(255, 255, 255, 255) : new SKColor(0, 0, 0, 255);
 
+            var isPureWhiteTarget = targetColor.R >= 240 && targetColor.G >= 240 && targetColor.B >= 240;
+            var tr = targetColor.R;
+            var tg = targetColor.G;
+            var tb = targetColor.B;
+
+            var textPixelCount = 0;
+
             Parallel.For(0, srcPixels.Length, i =>
             {
                 var c = srcPixels[i];
-                var lum = (int)(0.2126 * c.Red + 0.7152 * c.Green + 0.0722 * c.Blue);
-                var maxBright = Math.Max(c.Red, Math.Max(c.Green, c.Blue));
+                bool isText;
 
-                var isText = lum >= threshold || maxBright >= Math.Min(255, threshold + 25);
-                dstPixels[i] = isText ? textColor : bgColor;
+                if (useColorFilter || !isPureWhiteTarget)
+                {
+                    var dr = c.Red - tr;
+                    var dg = c.Green - tg;
+                    var db = c.Blue - tb;
+                    var dist = Math.Sqrt(dr * dr + dg * dg + db * db);
+                    isText = dist <= colorTolerance;
+                }
+                else
+                {
+                    var lum = (int)(0.2126 * c.Red + 0.7152 * c.Green + 0.0722 * c.Blue);
+                    var maxBright = Math.Max(c.Red, Math.Max(c.Green, c.Blue));
+                    isText = lum >= threshold || maxBright >= Math.Min(255, threshold + 25);
+                }
+
+                if (isText)
+                {
+                    dstPixels[i] = textColor;
+                    Interlocked.Increment(ref textPixelCount);
+                }
+                else
+                {
+                    dstPixels[i] = bgColor;
+                }
             });
+
+            var ratio = (double)textPixelCount / Math.Max(1, totalPixels);
+
+            if (filterBlank)
+            {
+                if (textPixelCount < 20 || ratio < minRatio || ratio > 0.85)
+                {
+                    return (false, string.Empty, textPixelCount, ratio);
+                }
+            }
 
             cleanedBmp.Pixels = dstPixels;
 
@@ -1379,11 +1470,285 @@ public partial class HardsubExtractorViewModel : ObservableObject
             using var fs = File.OpenWrite(outPath);
             data.SaveTo(fs);
 
-            return outPath;
+            return (true, outPath, textPixelCount, ratio);
         }
         catch
         {
-            return inputPath;
+            return (false, inputPath, 0, 0);
+        }
+    }
+
+    private static void DeduplicateImages(List<ExtractedImageModel> models, List<ImportImageItem> ocrItems)
+    {
+        if (models.Count < 2) return;
+
+        var regionIds = models.Select(m => m.RegionId).Distinct().ToList();
+        var toRemoveModels = new HashSet<ExtractedImageModel>();
+        var toRemoveOcr = new HashSet<ImportImageItem>();
+
+        foreach (var rId in regionIds)
+        {
+            var regionModels = models.Where(m => m.RegionId == rId).OrderBy(m => m.StartTime).ToList();
+            for (int i = 0; i < regionModels.Count - 1; i++)
+            {
+                var cur = regionModels[i];
+                var next = regionModels[i + 1];
+
+                if ((next.StartTime - cur.EndTime).TotalSeconds <= 1.2 || (next.StartTime - cur.StartTime).TotalSeconds <= 2.0)
+                {
+                    if (AreImagesSimilar(cur.FilePath, next.FilePath))
+                    {
+                        cur.EndTime = next.EndTime > cur.EndTime ? next.EndTime : cur.EndTime;
+                        cur.TimeString = $"{cur.StartTime:hh\\:mm\\:ss\\.fff} \u2192 {cur.EndTime:hh\\:mm\\:ss\\.fff}";
+                        cur.DurationString = $"{(cur.EndTime - cur.StartTime).TotalSeconds:0.00}s";
+
+                        var curOcr = ocrItems.FirstOrDefault(o => o.FileName == cur.FilePath);
+                        if (curOcr != null)
+                        {
+                            curOcr.End = cur.EndTime;
+                            curOcr.Duration = cur.EndTime - cur.StartTime;
+                        }
+
+                        toRemoveModels.Add(next);
+                        var nextOcr = ocrItems.FirstOrDefault(o => o.FileName == next.FilePath);
+                        if (nextOcr != null) toRemoveOcr.Add(nextOcr);
+
+                        i++;
+                    }
+                }
+            }
+        }
+
+        foreach (var m in toRemoveModels) models.Remove(m);
+        foreach (var o in toRemoveOcr) ocrItems.Remove(o);
+    }
+
+    private static bool AreImagesSimilar(string path1, string path2)
+    {
+        try
+        {
+            if (!File.Exists(path1) || !File.Exists(path2)) return false;
+            using var bmp1 = SKBitmap.Decode(path1);
+            using var bmp2 = SKBitmap.Decode(path2);
+            if (bmp1 == null || bmp2 == null) return false;
+            if (bmp1.Width != bmp2.Width || bmp1.Height != bmp2.Height) return false;
+
+            var px1 = bmp1.Pixels;
+            var px2 = bmp2.Pixels;
+            var total = px1.Length;
+            if (total == 0) return false;
+
+            var diff = 0;
+            for (int i = 0; i < total; i++)
+            {
+                if (px1[i] != px2[i])
+                {
+                    diff++;
+                }
+            }
+
+            return ((double)diff / total) < 0.10;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    [RelayCommand]
+    public void StartEyedropper(HardsubRegionModel? region = null)
+    {
+        ActiveEyedropperRegion = region ?? SelectedRegion;
+        if (ActiveEyedropperRegion != null)
+        {
+            IsEyedropperActive = true;
+            ProgressText = $"🎯 Chế độ hút màu: Hãy nhấp chuột vào chữ trên video để lấy màu chính xác cho {ActiveEyedropperRegion.Name} ({ActiveEyedropperRegion.Actor})!";
+        }
+    }
+
+    public void OnEyedropperClicked(double px, double py)
+    {
+        if (ActiveEyedropperRegion != null && _currentFrameSkBitmap != null)
+        {
+            var x = (int)Math.Clamp(px * _currentFrameSkBitmap.Width, 0, _currentFrameSkBitmap.Width - 1);
+            var y = (int)Math.Clamp(py * _currentFrameSkBitmap.Height, 0, _currentFrameSkBitmap.Height - 1);
+            var pixel = _currentFrameSkBitmap.GetPixel(x, y);
+            var pickedColor = Color.FromRgb(pixel.Red, pixel.Green, pixel.Blue);
+            ActiveEyedropperRegion.TextColor = pickedColor;
+            ActiveEyedropperRegion.TextColorHex = $"#{pickedColor.R:X2}{pickedColor.G:X2}{pickedColor.B:X2}";
+            ProgressText = $"✓ Đã hút màu #{pickedColor.R:X2}{pickedColor.G:X2}{pickedColor.B:X2} cho {ActiveEyedropperRegion.Name}!";
+        }
+        IsEyedropperActive = false;
+        ActiveEyedropperRegion = null;
+    }
+
+    [RelayCommand]
+    public void DeleteSelectedImage()
+    {
+        if (SelectedExtractedImage == null) return;
+        var toRemove = SelectedExtractedImage;
+        ExtractedImageItems.Remove(toRemove);
+        var ocrItem = ExtractedImages.FirstOrDefault(i => i.FileName == toRemove.FilePath);
+        if (ocrItem != null)
+        {
+            ExtractedImages.Remove(ocrItem);
+        }
+
+        for (int i = 0; i < ExtractedImageItems.Count; i++)
+        {
+            ExtractedImageItems[i].Index = i + 1;
+        }
+
+        HasExtractedImages = ExtractedImageItems.Count > 0;
+        ImageBoxStatusText = HasExtractedImages
+            ? $"Tổng cộng: {ExtractedImageItems.Count} ảnh phụ đề."
+            : "Đã xóa hết ảnh.";
+    }
+
+    [RelayCommand]
+    public void RemoveSuspectedBlankImages()
+    {
+        if (ExtractedImageItems.Count == 0) return;
+        var toRemove = new List<ExtractedImageModel>();
+        foreach (var item in ExtractedImageItems)
+        {
+            if (File.Exists(item.FilePath))
+            {
+                using var bmp = SKBitmap.Decode(item.FilePath);
+                if (bmp != null)
+                {
+                    var total = bmp.Width * bmp.Height;
+                    var textPixels = 0;
+                    var px = bmp.Pixels;
+                    for (int i = 0; i < px.Length; i++)
+                    {
+                        var c = px[i];
+                        if (c.Red > 200 && c.Green > 200 && c.Blue > 200) textPixels++;
+                    }
+                    var ratio = (double)textPixels / Math.Max(1, total);
+                    if (textPixels < 25 || ratio < 0.002 || ratio > 0.85)
+                    {
+                        toRemove.Add(item);
+                    }
+                }
+            }
+        }
+
+        foreach (var item in toRemove)
+        {
+            ExtractedImageItems.Remove(item);
+            var ocrItem = ExtractedImages.FirstOrDefault(i => i.FileName == item.FilePath);
+            if (ocrItem != null) ExtractedImages.Remove(ocrItem);
+        }
+
+        for (int i = 0; i < ExtractedImageItems.Count; i++)
+        {
+            ExtractedImageItems[i].Index = i + 1;
+        }
+
+        HasExtractedImages = ExtractedImageItems.Count > 0;
+        ProgressText = $"Đã lọc và loại bỏ {toRemove.Count} ảnh trống nghi ngờ.";
+        ImageBoxStatusText = $"Còn lại: {ExtractedImageItems.Count} ảnh phụ đề.";
+    }
+
+    [RelayCommand]
+    public void LoopPlaySelectedImage()
+    {
+        if (SelectedExtractedImage == null) return;
+        PreviewPositionSeconds = Math.Max(0, SelectedExtractedImage.StartTime.TotalSeconds);
+        PlayVideo();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.0) };
+        timer.Tick += (s, e) =>
+        {
+            timer.Stop();
+            PauseVideo();
+        };
+        timer.Start();
+    }
+
+    public void LoadPersistentSettings()
+    {
+        try
+        {
+            var s = HardsubExtractorSettings.Load();
+            if (!string.IsNullOrEmpty(s.VsfPath) && File.Exists(s.VsfPath))
+            {
+                VsfPath = s.VsfPath;
+            }
+            UseCuda = s.UseCuda;
+            AutoOpenOcr = s.AutoOpenOcr;
+            FilterBinarize = s.FilterBinarize;
+            FilterThreshold = s.FilterThreshold;
+            InvertBinarizeColors = s.InvertBinarizeColors;
+            FilterBlankFrames = s.FilterBlankFrames;
+            MinTextPixelRatio = s.MinTextPixelRatio > 0 ? s.MinTextPixelRatio : 0.0015;
+            DeduplicateFrames = s.DeduplicateFrames;
+            ColorTolerance = s.ColorTolerance > 0 ? s.ColorTolerance : 55;
+            UseColorFilter = s.UseColorFilter;
+
+            if (s.Regions.Count > 0)
+            {
+                foreach (var rDto in s.Regions)
+                {
+                    var region = Regions.FirstOrDefault(r => r.Id == rDto.Id);
+                    if (region != null)
+                    {
+                        region.IsEnabled = rDto.IsEnabled;
+                        if (!string.IsNullOrWhiteSpace(rDto.Actor)) region.Actor = rDto.Actor;
+                        region.TopPercent = rDto.TopPercent;
+                        region.BottomPercent = rDto.BottomPercent;
+                        region.LeftPercent = rDto.LeftPercent;
+                        region.RightPercent = rDto.RightPercent;
+                        region.SetTextColorFromHex(rDto.TextColorHex);
+                    }
+                }
+                if (SelectedRegion != null)
+                {
+                    SyncSlidersWithSelectedRegion();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Se.LogError(ex, "Lỗi nạp cấu hình HardsubExtractor");
+        }
+    }
+
+    public void SavePersistentSettings()
+    {
+        try
+        {
+            var s = new HardsubSettingsDto
+            {
+                VsfPath = VsfPath,
+                UseCuda = UseCuda,
+                AutoOpenOcr = AutoOpenOcr,
+                FilterBinarize = FilterBinarize,
+                FilterThreshold = FilterThreshold,
+                InvertBinarizeColors = InvertBinarizeColors,
+                FilterBlankFrames = FilterBlankFrames,
+                MinTextPixelRatio = MinTextPixelRatio,
+                DeduplicateFrames = DeduplicateFrames,
+                ColorTolerance = ColorTolerance,
+                UseColorFilter = UseColorFilter,
+                Regions = Regions.Select(r => new RegionSettingsDto
+                {
+                    Id = r.Id,
+                    Name = r.Name,
+                    IsEnabled = r.IsEnabled,
+                    Actor = r.Actor,
+                    TopPercent = r.TopPercent,
+                    BottomPercent = r.BottomPercent,
+                    LeftPercent = r.LeftPercent,
+                    RightPercent = r.RightPercent,
+                    TextColorHex = r.TextColorHex,
+                }).ToList(),
+            };
+            HardsubExtractorSettings.Save(s);
+        }
+        catch (Exception ex)
+        {
+            Se.LogError(ex, "Lỗi lưu cấu hình HardsubExtractor");
         }
     }
 
@@ -1391,6 +1756,7 @@ public partial class HardsubExtractorViewModel : ObservableObject
     private void Cancel()
     {
         PauseVideo();
+        SavePersistentSettings();
         if (IsRunning)
         {
             _doAbort = true;

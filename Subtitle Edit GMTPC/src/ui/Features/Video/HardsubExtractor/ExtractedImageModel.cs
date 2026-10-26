@@ -18,6 +18,8 @@ public partial class ExtractedImageModel : ObservableObject
     [ObservableProperty] private string _regionName = string.Empty;
     [ObservableProperty] private int _regionId = 1;
     [ObservableProperty] private Color _regionColor = Colors.Cyan;
+    [ObservableProperty] private Color _textColor = Colors.White;
+    [ObservableProperty] private string _textColorHex = "#FFFFFF";
 
     public string ActorBadge => string.IsNullOrWhiteSpace(Actor) ? RegionName : Actor;
 
@@ -30,7 +32,8 @@ public partial class ExtractedImageModel : ObservableObject
         string actor = "",
         string regionName = "",
         int regionId = 1,
-        Color? regionColor = null)
+        Color? regionColor = null,
+        Color? textColor = null)
     {
         Index = index;
         FilePath = filePath;
@@ -43,5 +46,7 @@ public partial class ExtractedImageModel : ObservableObject
         RegionName = regionName;
         RegionId = regionId;
         RegionColor = regionColor ?? Colors.Cyan;
+        TextColor = textColor ?? Colors.White;
+        TextColorHex = $"#{TextColor.R:X2}{TextColor.G:X2}{TextColor.B:X2}";
     }
 }

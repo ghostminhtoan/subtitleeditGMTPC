@@ -73,6 +73,7 @@ public class HardsubExtractorWindow : Window
         Closing += delegate
         {
             vm.PauseVideo();
+            vm.SavePersistentSettings();
             UiUtil.SaveWindowPosition(this);
         };
 
@@ -120,10 +121,12 @@ public class HardsubExtractorWindow : Window
             [!VsfCropOverlayControl.ActiveRegionColorProperty] = new Binding(nameof(vm.ActiveRegionColor)),
             [!VsfCropOverlayControl.ActiveRegionNameProperty] = new Binding(nameof(vm.ActiveRegionName)),
             [!VsfCropOverlayControl.ActiveRegionIdProperty] = new Binding($"{nameof(vm.SelectedRegion)}.{nameof(HardsubRegionModel.Id)}"),
+            [!VsfCropOverlayControl.IsEyedropperActiveProperty] = new Binding(nameof(vm.IsEyedropperActive)),
         };
 
         // Clicking on any other enabled region box directly on the video canvas selects that region
         cropOverlay.RegionSelected += r => vm.SelectRegion(r);
+        cropOverlay.EyedropperClicked += (px, py) => vm.OnEyedropperClicked(px, py);
 
         var videoFramePanel = new Panel
         {
@@ -397,9 +400,70 @@ public class HardsubExtractorWindow : Window
         bottomRow.Add(actorLabel, 0, 0);
         bottomRow.Add(actorBox, 0, 1);
 
+        var colorLabel = new TextBlock
+        {
+            Text = "Màu chữ:",
+            FontSize = 9.5,
+            Foreground = EditorChrome.DimTextBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 3, 0),
+        };
+
+        var colorSwatch = new Border
+        {
+            Width = 16,
+            Height = 16,
+            CornerRadius = new CornerRadius(3),
+            BorderThickness = new Thickness(1),
+            BorderBrush = EditorChrome.LineBrush,
+            Background = new ImmutableSolidColorBrush(region.TextColor),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 3, 0),
+            Cursor = new Cursor(StandardCursorType.Hand),
+        };
+
+        var hexText = new TextBlock
+        {
+            FontSize = 9.5,
+            FontFamily = new FontFamily("Consolas, Courier New, monospace"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 4, 0),
+            [!TextBlock.TextProperty] = new Binding(nameof(region.TextColorHex)) { Source = region },
+        };
+
+        region.PropertyChanged += (s, e) =>
+        {
+            if (e.PropertyName == nameof(region.TextColor))
+            {
+                colorSwatch.Background = new ImmutableSolidColorBrush(region.TextColor);
+            }
+        };
+
+        var pickBtn = UiUtil.MakeButton("🎯 Hút");
+        pickBtn.Click += (s, e) => vm.StartEyedropper(region);
+        pickBtn.FontSize = 9;
+        pickBtn.Padding = new Thickness(4, 1);
+        ToolTip.SetTip(pickBtn, "Bật ống hút màu: Nhấp trực tiếp vào chữ trên video để lấy màu");
+
+        var chooseBtn = UiUtil.MakeButton("🎨 Đổi");
+        chooseBtn.Click += (s, e) => ShowColorPresetMenu(chooseBtn, region);
+        chooseBtn.FontSize = 9;
+        chooseBtn.Padding = new Thickness(4, 1);
+        ToolTip.SetTip(chooseBtn, "Chọn nhanh màu chữ chuẩn (Trắng, Vàng, Xanh, Đỏ...)");
+
+        colorSwatch.PointerPressed += (s, e) => ShowColorPresetMenu(colorSwatch, region);
+
+        var colorRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(0, 3, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { colorLabel, colorSwatch, hexText, pickBtn, chooseBtn },
+        };
+
         var cardContent = new StackPanel
         {
-            Children = { topRow, bottomRow },
+            Children = { topRow, bottomRow, colorRow },
         };
 
         var cardBorder = new Border
@@ -435,6 +499,39 @@ public class HardsubExtractorWindow : Window
         };
 
         return cardBorder;
+    }
+
+    private static void ShowColorPresetMenu(Control target, HardsubRegionModel region)
+    {
+        var menu = new ContextMenu();
+
+        void AddItem(string name, Color c)
+        {
+            var item = new MenuItem
+            {
+                Header = name,
+                Icon = new Border
+                {
+                    Width = 14,
+                    Height = 14,
+                    CornerRadius = new CornerRadius(2),
+                    Background = new ImmutableSolidColorBrush(c),
+                    BorderBrush = Brushes.Gray,
+                    BorderThickness = new Thickness(1),
+                },
+            };
+            item.Click += (s, e) => region.TextColor = c;
+            menu.Items.Add(item);
+        }
+
+        AddItem("⚪ Trắng (#FFFFFF - Mặc định)", Colors.White);
+        AddItem("🟡 Vàng tươi (#FFFF00)", Color.FromRgb(0xFF, 0xFF, 0x00));
+        AddItem("🟡 Vàng nghệ (#FFD700)", Color.FromRgb(0xFF, 0xD7, 0x00));
+        AddItem("🔵 Xanh lơ (#00E5FF)", Color.FromRgb(0x00, 0xE5, 0xFF));
+        AddItem("🟢 Xanh lá (#00E676)", Color.FromRgb(0x00, 0xE6, 0x76));
+        AddItem("🔴 Đỏ cam (#FF3B30)", Color.FromRgb(0xFF, 0x3B, 0x30));
+
+        menu.Open(target);
     }
 
     private static StackPanel MakePercentSlider(HardsubExtractorViewModel vm, string propertyName, string label)
@@ -600,6 +697,46 @@ public class HardsubExtractorWindow : Window
             }),
         };
 
+        var btnDelete = UiUtil.MakeButton("🗑 Xóa ảnh (Del)", vm.DeleteSelectedImageCommand)
+            .WithBindEnabled(nameof(vm.HasExtractedImages));
+        btnDelete.FontSize = 10;
+        btnDelete.Padding = new Thickness(6, 2);
+        ToolTip.SetTip(btnDelete, "Xóa khung hình đang chọn khỏi danh sách OCR (Phím tắt: Delete / Backspace)");
+
+        var btnRemoveBlank = UiUtil.MakeButton("🧹 Lọc rác", vm.RemoveSuspectedBlankImagesCommand)
+            .WithBindEnabled(nameof(vm.HasExtractedImages));
+        btnRemoveBlank.FontSize = 10;
+        btnRemoveBlank.Padding = new Thickness(6, 2);
+        ToolTip.SetTip(btnRemoveBlank, "Quét và loại bỏ tất cả ảnh trống không có chữ");
+
+        var btnLoop = UiUtil.MakeButton("▶ Lặp 2s", vm.LoopPlaySelectedImageCommand)
+            .WithBindEnabled(nameof(vm.HasExtractedImages));
+        btnLoop.FontSize = 10;
+        btnLoop.Padding = new Thickness(6, 2);
+        ToolTip.SetTip(btnLoop, "Phát 2 giây video tại khung hình này");
+
+        var imageActionsRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Margin = new Thickness(0, 3, 0, 0),
+            Children = { btnDelete, btnRemoveBlank, btnLoop },
+        };
+
+        listBox.KeyDown += (s, e) =>
+        {
+            if (e.Key == Key.Delete || e.Key == Key.Back)
+            {
+                e.Handled = true;
+                vm.DeleteSelectedImage();
+            }
+        };
+
+        listBox.DoubleTapped += (s, e) =>
+        {
+            vm.LoopPlaySelectedImage();
+        };
+
         var contentStack = new StackPanel
         {
             Spacing = 4,
@@ -608,6 +745,7 @@ public class HardsubExtractorWindow : Window
                 header,
                 previewBorder,
                 listBox,
+                imageActionsRow,
             },
         };
 
@@ -724,6 +862,23 @@ public class HardsubExtractorWindow : Window
             },
         };
 
+        var checkFilterBlank = UiUtil.MakeCheckBox("Tự động bỏ ảnh trống (< 0.15% chữ)", vm, nameof(vm.FilterBlankFrames));
+        var checkDeduplicate = UiUtil.MakeCheckBox("Khử ảnh trùng (< 1.2s)", vm, nameof(vm.DeduplicateFrames));
+        var checkColorFilter = UiUtil.MakeCheckBox("Lọc theo màu chữ", vm, nameof(vm.UseColorFilter));
+
+        var smartFilterRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                checkFilterBlank,
+                checkDeduplicate,
+                checkColorFilter,
+            },
+        };
+
         var rightStack = new StackPanel
         {
             Spacing = 3,
@@ -731,6 +886,7 @@ public class HardsubExtractorWindow : Window
             {
                 timeRow,
                 filterRow,
+                smartFilterRow,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { checkCuda, checkAutoOcr } },
             },
         };
