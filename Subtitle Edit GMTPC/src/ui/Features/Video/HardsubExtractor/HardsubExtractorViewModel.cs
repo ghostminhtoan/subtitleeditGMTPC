@@ -93,8 +93,31 @@ public partial class HardsubExtractorViewModel : ObservableObject
 
     internal HardsubExtractorWindow? Window { get; set; }
 
-    private Process? _vsfProcess;
+    private readonly List<Process> _runningProcesses = new();
+    private readonly object _processLock = new();
     private bool _doAbort;
+
+    private void KillAllRunningProcesses()
+    {
+        lock (_processLock)
+        {
+            foreach (var p in _runningProcesses)
+            {
+                try
+                {
+                    if (!p.HasExited)
+                    {
+                        p.Kill(true);
+                    }
+                }
+                catch
+                {
+                    // ignore
+                }
+            }
+            _runningProcesses.Clear();
+        }
+    }
     private string _currentOutputDir = string.Empty;
     private DispatcherTimer? _logWatcherTimer;
     private DispatcherTimer? _previewThrottleTimer;
@@ -590,7 +613,7 @@ public partial class HardsubExtractorViewModel : ObservableObject
         if (IsRunning)
         {
             _doAbort = true;
-            try { _vsfProcess?.Kill(true); } catch { /* ignore */ }
+            KillAllRunningProcesses();
             return;
         }
 
@@ -626,7 +649,7 @@ public partial class HardsubExtractorViewModel : ObservableObject
         _doAbort = false;
         ProgressValue = 0;
         ProgressPercentText = "0.0%";
-        ProgressText = $"Chuẩn bị quét {activeRegions.Count} vùng bằng VideoSubFinder...";
+        ProgressText = $"Khởi chạy quét song song {activeRegions.Count} vùng bằng VideoSubFinder...";
         LogText = string.Empty;
 
         _currentOutputDir = Path.Combine(Path.GetTempPath(), "SE_Hardsub_" + Guid.NewGuid().ToString("N"));
@@ -646,14 +669,42 @@ public partial class HardsubExtractorViewModel : ObservableObject
         var totalRegions = activeRegions.Count;
         EnsureVsfGpuConfig(VsfPath, UseCuda);
 
-        for (int rIdx = 0; rIdx < totalRegions; rIdx++)
+        // Chuẩn bị context quét song song cho từng vùng
+        var scanContexts = new List<RegionScanContext>();
+        for (int i = 0; i < totalRegions; i++)
         {
-            if (_doAbort) break;
-
-            var region = activeRegions[rIdx];
+            var region = activeRegions[i];
             var regionOutputDir = Path.Combine(_currentOutputDir, $"Region_{region.Id}");
             Directory.CreateDirectory(regionOutputDir);
+            var regionActor = string.IsNullOrWhiteSpace(region.Actor) ? region.Name : region.Actor;
 
+            scanContexts.Add(new RegionScanContext
+            {
+                Region = region,
+                OutputDir = regionOutputDir,
+                RegionActor = regionActor,
+                MaxFoundSec = beginSec,
+            });
+        }
+
+        // Tối ưu hóa số luồng CPU phân bổ cho mỗi vùng (trên máy đa nhân ví dụ 64 cores)
+        var threadsPerRegion = Math.Max(2, Environment.ProcessorCount / totalRegions);
+
+        AppendLog($"\n=======================================================\n");
+        AppendLog($">>> BẮT ĐẦU QUÉT SONG SONG {totalRegions} VÙNG TRÊN CÙNG TIMELINE VIDEO\n");
+        AppendLog($">>> Phân bổ luồng: {threadsPerRegion} CPU threads/vùng + Kích hoạt GPU CUDA & FFmpeg\n");
+        AppendLog($"=======================================================\n\n");
+
+        // Khởi động bộ theo dõi tiến độ tổng hợp song song thời gian thực
+        var searchSw = Stopwatch.StartNew();
+        StartMultiRegionProgressTracker(searchSw, beginSec, endSec, scanDurationSec, scanContexts);
+
+        // KHỞI CHẠY TẤT CẢ CÁC VÙNG SONG SONG CÙNG MỘT LÚC!
+        var scanTasks = scanContexts.Select(ctx => Task.Run(() =>
+        {
+            if (_doAbort) return;
+
+            var region = ctx.Region;
             var te = Math.Clamp(1.0 - region.TopPercent, 0.0, 1.0);
             var be = Math.Clamp(1.0 - region.BottomPercent, 0.0, 1.0);
             var le = Math.Clamp(region.LeftPercent, 0.0, 1.0);
@@ -662,8 +713,8 @@ public partial class HardsubExtractorViewModel : ObservableObject
             var args = new StringBuilder();
             args.Append("-c -r -ccti ");
             args.Append($"-i \"{VideoFileName}\" ");
-            args.Append($"-o \"{regionOutputDir}\" ");
-            args.Append("-ovffmpeg ");
+            args.Append($"-o \"{ctx.OutputDir}\" ");
+            args.Append("-ovffmpeg "); // Tăng tốc GPU Hardware Acceleration
 
             if (!string.IsNullOrWhiteSpace(BeginTime) && BeginTime != "00:00:00.000")
             {
@@ -684,24 +735,43 @@ public partial class HardsubExtractorViewModel : ObservableObject
             args.Append($"-be {be.ToString("0.###", CultureInfo.InvariantCulture)} ");
             args.Append($"-le {le.ToString("0.###", CultureInfo.InvariantCulture)} ");
             args.Append($"-re {re.ToString("0.###", CultureInfo.InvariantCulture)} ");
-            args.Append($"-nthr {NumThreads} ");
-            args.Append($"-nocrthr {NumOcrThreads}");
+            args.Append($"-nthr {threadsPerRegion} ");
+            args.Append($"-nocrthr {threadsPerRegion}");
 
-            var regionActor = string.IsNullOrWhiteSpace(region.Actor) ? region.Name : region.Actor;
-            AppendLog($"\n>>> Bắt đầu quét Vùng {region.Id} ({regionActor}) [{rIdx + 1}/{totalRegions}]:\n{VsfPath} {args}\n\n");
-            ProgressText = $"[Vùng {rIdx + 1}/{totalRegions}: {regionActor}] Đang quét khung hình phụ đề...";
+            AppendLog($"[Vùng {region.Id}: {ctx.RegionActor}] Khởi chạy tiến trình VSF...\n");
+            RunVsfProcess(VsfPath, args.ToString(), $"V{region.Id}");
+            ctx.IsFinished = true;
+            AppendLog($"[Vùng {region.Id}: {ctx.RegionActor}] Quét hoàn tất!\n");
+        })).ToArray();
 
-            var basePct = (rIdx / (double)totalRegions) * 100.0;
-            var spanPct = 100.0 / totalRegions;
+        await Task.WhenAll(scanTasks);
+        StopProgressTracker();
 
-            var searchSw = Stopwatch.StartNew();
-            StartProgressTracker(searchSw, beginSec, endSec, scanDurationSec, regionOutputDir, basePct, spanPct, rIdx + 1, totalRegions, regionActor);
-            var success = await Task.Run(() => RunVsfProcess(VsfPath, args.ToString()));
-            StopProgressTracker();
+        if (_doAbort)
+        {
+            IsRunning = false;
+            ProgressText = "Thao tác đã bị huỷ bởi người dùng.";
+            AppendLog("Quá trình quét đã dừng.\n");
+            return;
+        }
 
+        ProgressText = "Đang xử lý và binarize ảnh phụ đề đa vùng song song...";
+        ProgressValue = 90.0;
+        ProgressPercentText = "90.0%";
+
+        var allExtractedModels = new List<ExtractedImageModel>();
+        var allOcrItems = new List<ImportImageItem>();
+
+        // Thu thập và xử lý kết quả cho tất cả các vùng
+        for (int rIdx = 0; rIdx < scanContexts.Count; rIdx++)
+        {
             if (_doAbort) break;
 
-            // Load generated images for this region
+            var ctx = scanContexts[rIdx];
+            var region = ctx.Region;
+            var regionOutputDir = ctx.OutputDir;
+            var regionActor = ctx.RegionActor;
+
             var txtImagesDir = Path.Combine(regionOutputDir, "TXTImages");
             var rgbImagesDir = Path.Combine(regionOutputDir, "RGBImages");
 
@@ -728,15 +798,7 @@ public partial class HardsubExtractorViewModel : ObservableObject
                 {
                     if (_doAbort) return;
                     CleanHardsubImage(rf, cleanedDir, FilterThreshold, InvertBinarizeColors);
-                    var count = Interlocked.Increment(ref processedCount);
-
-                    Dispatcher.UIThread.Post(() =>
-                    {
-                        var binarizePct = basePct + spanPct * (0.85 + ((double)count / Math.Max(1, totalRaw)) * 0.15);
-                        ProgressValue = Math.Clamp(binarizePct, 0, 99.9);
-                        ProgressPercentText = $"{ProgressValue:0.0}%";
-                        ProgressText = $"[Vùng {rIdx + 1}/{totalRegions}: {regionActor}] Lọc sạch nền ảnh {count}/{totalRaw}...";
-                    });
+                    Interlocked.Increment(ref processedCount);
                 });
 
                 if (Directory.EnumerateFiles(cleanedDir, "*.*").Any())
@@ -762,7 +824,7 @@ public partial class HardsubExtractorViewModel : ObservableObject
                         {
                             Actor = regionActor
                         };
-                        ExtractedImages.Add(ocrItem);
+                        allOcrItems.Add(ocrItem);
 
                         Bitmap? bmp = null;
                         try
@@ -785,7 +847,7 @@ public partial class HardsubExtractorViewModel : ObservableObject
                             region.Id,
                             region.Color);
 
-                        ExtractedImageItems.Add(model);
+                        allExtractedModels.Add(model);
                     }
                     catch (Exception ex)
                     {
@@ -797,22 +859,24 @@ public partial class HardsubExtractorViewModel : ObservableObject
             }
         }
 
-        if (_doAbort)
-        {
-            IsRunning = false;
-            ProgressText = "Thao tác đã bị huỷ bởi người dùng.";
-            AppendLog("Quá trình quét đã dừng.\n");
-            return;
-        }
-
-        // Sort all extracted items chronologically across all regions
-        ExtractedImages.Sort((a, b) => a.Start.CompareTo(b.Start));
-        var sortedList = ExtractedImageItems.OrderBy(m => m.StartTime).ToList();
-        ExtractedImageItems.Clear();
+        // Sắp xếp lại toàn bộ ảnh theo thứ tự thời gian xuất hiện (chronological order)
+        allOcrItems.Sort((a, b) => a.Start.CompareTo(b.Start));
+        var sortedList = allExtractedModels.OrderBy(m => m.StartTime).ToList();
         for (int i = 0; i < sortedList.Count; i++)
         {
             sortedList[i].Index = i + 1;
-            ExtractedImageItems.Add(sortedList[i]);
+        }
+
+        ExtractedImages.Clear();
+        foreach (var item in allOcrItems)
+        {
+            ExtractedImages.Add(item);
+        }
+
+        ExtractedImageItems.Clear();
+        foreach (var m in sortedList)
+        {
+            ExtractedImageItems.Add(m);
         }
 
         IsRunning = false;
@@ -823,9 +887,9 @@ public partial class HardsubExtractorViewModel : ObservableObject
         {
             HasExtractedImages = true;
             SelectedExtractedImage = ExtractedImageItems.First();
-            ProgressText = $"Hoàn tất! Tìm thấy tổng cộng {ExtractedImageItems.Count} khung hình qua {totalRegions} vùng.";
+            ProgressText = $"Hoàn tất! Tìm thấy tổng cộng {ExtractedImageItems.Count} khung hình qua {totalRegions} vùng (quét song song).";
             ImageBoxStatusText = $"Tổng cộng: {ExtractedImageItems.Count} ảnh phụ đề đã chụp qua {totalRegions} vùng.";
-            AppendLog($"\nTHÀNH CÔNG: Đã trích xuất {ExtractedImageItems.Count} ảnh phụ đề qua {totalRegions} vùng.\n");
+            AppendLog($"\nTHÀNH CÔNG: Đã trích xuất {ExtractedImageItems.Count} ảnh phụ đề qua {totalRegions} vùng song song.\n");
 
             if (AutoOpenOcr)
             {
@@ -842,8 +906,20 @@ public partial class HardsubExtractorViewModel : ObservableObject
         }
     }
 
-    private bool RunVsfProcess(string exePath, string arguments)
+    private sealed class RegionScanContext
     {
+        public HardsubRegionModel Region { get; init; } = null!;
+        public string OutputDir { get; init; } = string.Empty;
+        public string RegionActor { get; init; } = string.Empty;
+        public double ProgressPercent { get; set; }
+        public int FoundImagesCount { get; set; }
+        public double MaxFoundSec { get; set; }
+        public bool IsFinished { get; set; }
+    }
+
+    private bool RunVsfProcess(string exePath, string arguments, string regionTag)
+    {
+        Process? process = null;
         try
         {
             var startInfo = new ProcessStartInfo
@@ -857,69 +933,59 @@ public partial class HardsubExtractorViewModel : ObservableObject
                 RedirectStandardError = true,
             };
 
-            _vsfProcess = new Process { StartInfo = startInfo };
-            _vsfProcess.OutputDataReceived += (s, e) =>
+            process = new Process { StartInfo = startInfo };
+            lock (_processLock)
+            {
+                if (_doAbort) return false;
+                _runningProcesses.Add(process);
+            }
+
+            process.OutputDataReceived += (s, e) =>
             {
                 if (!string.IsNullOrEmpty(e.Data))
                 {
-                    AppendLog(e.Data + "\n");
-                    ParseVsfProgress(e.Data);
+                    AppendLog($"[{regionTag}] {e.Data}\n");
                 }
             };
-            _vsfProcess.ErrorDataReceived += (s, e) =>
+            process.ErrorDataReceived += (s, e) =>
             {
                 if (!string.IsNullOrEmpty(e.Data))
                 {
-                    AppendLog("ERR: " + e.Data + "\n");
+                    AppendLog($"[{regionTag} ERR] {e.Data}\n");
                 }
             };
 
-            _vsfProcess.Start();
-            _vsfProcess.BeginOutputReadLine();
-            _vsfProcess.BeginErrorReadLine();
-            _vsfProcess.WaitForExit();
+            process.Start();
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            process.WaitForExit();
 
-            return _vsfProcess.ExitCode == 0;
+            return process.ExitCode == 0;
         }
         catch (Exception ex)
         {
-            AppendLog("Exception running VideoSubFinder: " + ex.Message + "\n");
+            AppendLog($"[{regionTag}] Exception running VideoSubFinder: {ex.Message}\n");
             return false;
         }
         finally
         {
-            _vsfProcess?.Dispose();
-            _vsfProcess = null;
+            if (process != null)
+            {
+                lock (_processLock)
+                {
+                    _runningProcesses.Remove(process);
+                }
+                process.Dispose();
+            }
         }
     }
 
-    private static double ParseTimeCodeToSeconds(string timeCode)
-    {
-        if (string.IsNullOrWhiteSpace(timeCode)) return 0;
-        var formatted = FormatVsfTimeCode(timeCode);
-        var parts = formatted.Split(':');
-        if (parts.Length == 4 &&
-            int.TryParse(parts[0], out var h) &&
-            int.TryParse(parts[1], out var m) &&
-            int.TryParse(parts[2], out var s) &&
-            int.TryParse(parts[3], out var ms))
-        {
-            return h * 3600.0 + m * 60.0 + s + ms / 1000.0;
-        }
-        return 0;
-    }
-
-    private void StartProgressTracker(
+    private void StartMultiRegionProgressTracker(
         Stopwatch sw,
         double beginSec,
         double endSec,
         double scanDurationSec,
-        string regionOutputDir,
-        double basePct,
-        double spanPct,
-        int regionIdx,
-        int totalRegions,
-        string regionActor)
+        List<RegionScanContext> contexts)
     {
         _logWatcherTimer = new DispatcherTimer
         {
@@ -931,68 +997,86 @@ public partial class HardsubExtractorViewModel : ObservableObject
             try
             {
                 var elapsed = sw.Elapsed;
-                var rgbDir = Path.Combine(regionOutputDir, "RGBImages");
-                var foundCount = 0;
-                var maxFoundSec = beginSec;
+                var totalPctSum = 0.0;
+                var regionSummaries = new List<string>();
 
-                if (Directory.Exists(rgbDir))
+                foreach (var ctx in contexts)
                 {
-                    try
+                    if (ctx.IsFinished)
                     {
-                        var files = Directory.GetFiles(rgbDir);
-                        foundCount = files.Length;
+                        totalPctSum += 100.0;
+                        regionSummaries.Add($"V{ctx.Region.Id}: {ctx.FoundImagesCount} ảnh");
+                        continue;
+                    }
 
-                        foreach (var f in files)
+                    var rgbDir = Path.Combine(ctx.OutputDir, "RGBImages");
+                    var foundCount = 0;
+                    var maxFoundSec = ctx.MaxFoundSec;
+
+                    if (Directory.Exists(rgbDir))
+                    {
+                        try
                         {
-                            var name = Path.GetFileNameWithoutExtension(f);
-                            var parts = name.Split("__");
-                            if (parts.Length > 0)
+                            var files = Directory.GetFiles(rgbDir);
+                            foundCount = files.Length;
+                            ctx.FoundImagesCount = foundCount;
+
+                            foreach (var f in files)
                             {
-                                var timeTokens = parts[0].Split('_');
-                                if (timeTokens.Length >= 4 &&
-                                    int.TryParse(timeTokens[0], out var h) &&
-                                    int.TryParse(timeTokens[1], out var m) &&
-                                    int.TryParse(timeTokens[2], out var s) &&
-                                    int.TryParse(timeTokens[3], out var ms))
+                                var name = Path.GetFileNameWithoutExtension(f);
+                                var parts = name.Split("__");
+                                if (parts.Length > 0)
                                 {
-                                    var tSec = h * 3600 + m * 60 + s + ms / 1000.0;
-                                    if (tSec > maxFoundSec)
+                                    var timeTokens = parts[0].Split('_');
+                                    if (timeTokens.Length >= 4 &&
+                                        int.TryParse(timeTokens[0], out var h) &&
+                                        int.TryParse(timeTokens[1], out var m) &&
+                                        int.TryParse(timeTokens[2], out var s) &&
+                                        int.TryParse(timeTokens[3], out var ms))
                                     {
-                                        maxFoundSec = tSec;
+                                        var tSec = h * 3600 + m * 60 + s + ms / 1000.0;
+                                        if (tSec > maxFoundSec)
+                                        {
+                                            maxFoundSec = tSec;
+                                        }
                                     }
                                 }
                             }
+                            ctx.MaxFoundSec = maxFoundSec;
+                        }
+                        catch
+                        {
+                            // ignore directory read error
                         }
                     }
-                    catch
+
+                    double pctFromTime = 0.0;
+                    if (scanDurationSec > 0 && maxFoundSec > beginSec)
                     {
-                        // ignore directory read error
+                        pctFromTime = Math.Clamp((maxFoundSec - beginSec) / scanDurationSec * 100.0, 0, 99.0);
                     }
+
+                    double estimatedSec = beginSec + elapsed.TotalSeconds * 2.5;
+                    double pctEstimated = Math.Clamp((estimatedSec - beginSec) / scanDurationSec * 100.0, 0, 95.0);
+
+                    double regionPct = Math.Max(pctFromTime, pctEstimated);
+                    ctx.ProgressPercent = Math.Clamp(regionPct, 0, 99.0);
+                    totalPctSum += ctx.ProgressPercent;
+
+                    var curSec = Math.Min(endSec, Math.Max(beginSec, Math.Max(maxFoundSec, estimatedSec)));
+                    var curTs = TimeSpan.FromSeconds(curSec);
+
+                    regionSummaries.Add($"V{ctx.Region.Id}: {ctx.FoundImagesCount} ảnh ({curTs:mm\\:ss})");
                 }
 
-                double pctFromTime = 0.0;
-                if (scanDurationSec > 0 && maxFoundSec > beginSec)
-                {
-                    pctFromTime = Math.Clamp((maxFoundSec - beginSec) / scanDurationSec * 100.0, 0, 99.0);
-                }
+                double overallProgress = totalPctSum / Math.Max(1, contexts.Count);
+                overallProgress = Math.Clamp(overallProgress * 0.90, 0, 90.0);
 
-                double estimatedSec = beginSec + elapsed.TotalSeconds * 2.5;
-                double pctEstimated = Math.Clamp((estimatedSec - beginSec) / scanDurationSec * 100.0, 0, 95.0);
-
-                double regionInternalPct = Math.Max(pctFromTime, pctEstimated);
-                regionInternalPct = Math.Clamp(regionInternalPct, 0, 99.0);
-
-                double overallPct = basePct + (regionInternalPct / 100.0) * spanPct * 0.85;
-                overallPct = Math.Clamp(overallPct, 0, 99.5);
-
-                ProgressValue = overallPct;
+                ProgressValue = overallProgress;
                 ProgressPercentText = $"{ProgressValue:0.0}%";
 
-                var curSec = Math.Min(endSec, Math.Max(beginSec, Math.Max(maxFoundSec, estimatedSec)));
-                var curTs = TimeSpan.FromSeconds(curSec);
-                var endTs = TimeSpan.FromSeconds(endSec);
-
-                ProgressText = $"[Vùng {regionIdx}/{totalRegions}: {regionActor}] {ProgressPercentText} ({curTs:mm\\:ss} / {endTs:mm\\:ss}) | Tìm thấy {foundCount} ảnh";
+                var summaryText = string.Join(" | ", regionSummaries);
+                ProgressText = $"[Quét song song {contexts.Count} vùng] {ProgressPercentText} | {summaryText}";
             }
             catch
             {
@@ -1053,6 +1137,22 @@ public partial class HardsubExtractorViewModel : ObservableObject
         PauseVideo();
         OkPressed = true;
         Window?.Close();
+    }
+
+    private static double ParseTimeCodeToSeconds(string timeCode)
+    {
+        if (string.IsNullOrWhiteSpace(timeCode)) return 0;
+        var formatted = FormatVsfTimeCode(timeCode);
+        var parts = formatted.Split(':');
+        if (parts.Length == 4 &&
+            int.TryParse(parts[0], out var h) &&
+            int.TryParse(parts[1], out var m) &&
+            int.TryParse(parts[2], out var s) &&
+            int.TryParse(parts[3], out var ms))
+        {
+            return h * 3600.0 + m * 60.0 + s + ms / 1000.0;
+        }
+        return 0;
     }
 
     public static string FormatVsfTimeCode(string timeCode)
@@ -1294,7 +1394,7 @@ public partial class HardsubExtractorViewModel : ObservableObject
         if (IsRunning)
         {
             _doAbort = true;
-            try { _vsfProcess?.Kill(true); } catch { /* ignore */ }
+            KillAllRunningProcesses();
         }
         Window?.Close();
     }
