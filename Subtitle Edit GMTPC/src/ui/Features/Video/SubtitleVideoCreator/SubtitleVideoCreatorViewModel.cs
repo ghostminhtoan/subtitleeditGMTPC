@@ -95,7 +95,15 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
 
         // Auto default output file name
         var initialDir = !string.IsNullOrEmpty(videoFileName) ? Path.GetDirectoryName(videoFileName) : Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
-        OutputFileName = Path.Combine(initialDir ?? string.Empty, $"Video_Sub_{DateTime.Now:yyyyMMdd_HHmmss}.mp4");
+        if (string.IsNullOrEmpty(initialDir) || !Directory.Exists(initialDir))
+        {
+            initialDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            if (string.IsNullOrEmpty(initialDir) || !Directory.Exists(initialDir))
+            {
+                initialDir = Path.GetTempPath();
+            }
+        }
+        OutputFileName = Path.Combine(initialDir, $"Video_Sub_{DateTime.Now:yyyyMMdd_HHmmss}.mp4");
 
         // Build segments
         BuildSegments(selectedParagraphs);
@@ -750,4 +758,3 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
         });
     }
 }
-

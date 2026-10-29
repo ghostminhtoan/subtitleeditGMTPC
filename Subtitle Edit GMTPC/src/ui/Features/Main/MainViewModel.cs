@@ -11680,26 +11680,24 @@ public partial class MainViewModel :
             return;
         }
 
-        var ffmpegOk = await RequireFfmpegOk();
-        if (!ffmpegOk)
+        try
         {
-            return;
-        }
-
-        List<Paragraph>? selectedParagraphs = null;
-        if (SubtitleGridSelectedItems.Count > 0)
-        {
-            var selectedItems = SubtitleGridSelectedItems.Cast<SubtitleLineViewModel>().ToList();
-            if (selectedItems.Count > 0)
+            List<Paragraph>? selectedParagraphs = null;
+            if (SubtitleGridSelectedItems.Count > 1)
             {
+                var selectedItems = SubtitleGridSelectedItems.Cast<SubtitleLineViewModel>().ToList();
                 selectedParagraphs = selectedItems.Select(x => x.Paragraph).Where(p => p != null).Select(p => p!).ToList();
             }
-        }
 
-        await ShowDialogAsync<SubtitleVideoCreatorWindow, SubtitleVideoCreatorViewModel>(vm =>
+            await ShowDialogAsync<SubtitleVideoCreatorWindow, SubtitleVideoCreatorViewModel>(vm =>
+            {
+                vm.Initialize(GetUpdateSubtitle(), selectedParagraphs, _videoFileName);
+            });
+        }
+        catch (Exception ex)
         {
-            vm.Initialize(GetUpdateSubtitle(), selectedParagraphs, _videoFileName);
-        });
+            await MessageBox.Show(Window, "Lỗi mở Subtitle to Video Creator", ex.ToString(), MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     [RelayCommand]
