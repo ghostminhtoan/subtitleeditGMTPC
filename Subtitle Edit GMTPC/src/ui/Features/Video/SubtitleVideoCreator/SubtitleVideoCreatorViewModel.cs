@@ -48,7 +48,7 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
     [ObservableProperty] private VideoEncodingItem _selectedVideoEncoding;
 
     [ObservableProperty] private ObservableCollection<string> _videoPresets = [];
-    [ObservableProperty] private string _selectedVideoPreset;
+    [ObservableProperty] private string _selectedVideoPreset = string.Empty;
 
     [ObservableProperty] private ObservableCollection<string> _videoCrfs = [];
     [ObservableProperty] private string _selectedVideoCrf;
@@ -107,7 +107,8 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
     public int TargetWidth => SelectedPreset?.IsCustom == true ? CustomWidth : (SelectedPreset?.Width ?? 1920);
     public int TargetHeight => SelectedPreset?.IsCustom == true ? CustomHeight : (SelectedPreset?.Height ?? 1080);
 
-    private Process? _ffmpegProcess;
+    private readonly object _processLock = new();
+    private readonly List<Process> _activeProcesses = new();
     private CancellationTokenSource? _cts;
     private readonly Stopwatch _stopwatch = new();
 
@@ -121,8 +122,7 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
         VideoEncodings = new ObservableCollection<VideoEncodingItem>(VideoEncodingItem.VideoEncodings);
         _selectedVideoEncoding = VideoEncodings.FirstOrDefault(x => x.Codec == "h264_nvenc") ?? VideoEncodings[0];
 
-        VideoPresets = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"];
-        _selectedVideoPreset = "medium";
+        RefreshVideoPresets(_selectedVideoEncoding.Codec);
 
         VideoCrfs = ["14 (Chất lượng rất cao)", "18 (Chất lượng cao)", "23 (Mặc định - Chuẩn)", "28 (Nén nhẹ)"];
         _selectedVideoCrf = VideoCrfs[2];
@@ -199,6 +199,7 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
     partial void OnCustomWidthChanged(int value) => OnPropertyChanged(nameof(VideoConfigSummaryText));
     partial void OnCustomHeightChanged(int value) => OnPropertyChanged(nameof(VideoConfigSummaryText));
     partial void OnFrameRateChanged(int value) => OnPropertyChanged(nameof(VideoConfigSummaryText));
+
     partial void OnSelectedVideoEncodingChanged(VideoEncodingItem value)
     {
         if (value != null)
@@ -211,9 +212,14 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
                 VideoPixelFormats.Add(item);
             }
             SelectedVideoPixelFormat = VideoPixelFormats.FirstOrDefault(x => x.Codec == "yuv420p" || x.Codec == "nv12") ?? (VideoPixelFormats.Count > 0 ? VideoPixelFormats[0] : null);
+
+            // Auto refresh presets for NVENC vs CPU x264
+            RefreshVideoPresets(value.Codec);
+
             OnPropertyChanged(nameof(VideoConfigSummaryText));
         }
     }
+
     partial void OnSelectedVideoPresetChanged(string value) => OnPropertyChanged(nameof(VideoConfigSummaryText));
 
     partial void OnSelectedVideoExtensionChanged(string value)
@@ -227,6 +233,82 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
     partial void OnSelectedSegmentChanged(SubtitleVideoCreatorSegment? value)
     {
         UpdatePreview(value);
+    }
+
+    private void RefreshVideoPresets(string codec)
+    {
+        VideoPresets.Clear();
+        if (VideoPresetOptions.IsNvenc(codec))
+        {
+            // Preset chuẩn FFmpeg 7/8/9 cho NVENC
+            VideoPresets.Add("p1 (Nhanh nhất - Tối ưu GPU)");
+            VideoPresets.Add("p2 (Rất nhanh)");
+            VideoPresets.Add("p3 (Nhanh)");
+            VideoPresets.Add("p4 (Mặc định - Cân bằng)");
+            VideoPresets.Add("p5 (Chất lượng tốt)");
+            VideoPresets.Add("p6 (Rất tốt)");
+            VideoPresets.Add("p7 (Chất lượng cao nhất)");
+            VideoPresets.Add("fast");
+            VideoPresets.Add("medium");
+            VideoPresets.Add("slow");
+            SelectedVideoPreset = VideoPresets[3]; // p4
+        }
+        else
+        {
+            // CPU x264/x265
+            VideoPresets.Add("ultrafast");
+            VideoPresets.Add("superfast");
+            VideoPresets.Add("veryfast");
+            VideoPresets.Add("faster");
+            VideoPresets.Add("fast");
+            VideoPresets.Add("medium");
+            VideoPresets.Add("slow");
+            VideoPresets.Add("slower");
+            VideoPresets.Add("veryslow");
+            SelectedVideoPreset = "medium";
+        }
+    }
+
+    private static string NormalizePreset(string? rawPreset, string codec)
+    {
+        if (string.IsNullOrWhiteSpace(rawPreset))
+        {
+            return VideoPresetOptions.IsNvenc(codec) ? "p4" : "medium";
+        }
+
+        var p = rawPreset.Split(' ')[0].Trim().ToLowerInvariant();
+
+        if (VideoPresetOptions.IsNvenc(codec))
+        {
+            // Map x264 names to NVENC names so FFmpeg 9.0 never rejects the preset
+            return p switch
+            {
+                "ultrafast" or "superfast" or "veryfast" or "p1" => "p1",
+                "faster" or "p2" => "p2",
+                "p3" => "p3",
+                "fast" => "fast",
+                "medium" or "p4" => "p4",
+                "slow" or "p5" => "p5",
+                "slower" or "p6" => "p6",
+                "veryslow" or "p7" => "p7",
+                _ => "p4",
+            };
+        }
+        else
+        {
+            // Map NVENC names back to x264 names
+            return p switch
+            {
+                "p1" => "ultrafast",
+                "p2" => "superfast",
+                "p3" => "faster",
+                "p4" => "medium",
+                "p5" => "slow",
+                "p6" => "slower",
+                "p7" => "veryslow",
+                _ => p,
+            };
+        }
     }
 
     private void UpdatePreview(SubtitleVideoCreatorSegment? segment)
@@ -525,7 +607,7 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
         IsRendering = true;
         RenderFinished = false;
         ProgressPercent = 0;
-        ProgressStatus = "Đang khởi tạo render pipeline...";
+        ProgressStatus = "Đang khởi tạo render pipeline GPU...";
         _stopwatch.Restart();
         _cts = new CancellationTokenSource();
 
@@ -552,8 +634,10 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
         finally
         {
             IsRendering = false;
-            _ffmpegProcess?.Dispose();
-            _ffmpegProcess = null;
+            lock (_processLock)
+            {
+                _activeProcesses.Clear();
+            }
         }
     }
 
@@ -564,16 +648,23 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
 
         ProgressStatus = "Đang dừng tiến trình...";
         _cts?.Cancel();
-        try
+        lock (_processLock)
         {
-            if (_ffmpegProcess != null && !_ffmpegProcess.HasExited)
+            foreach (var process in _activeProcesses.ToList())
             {
-                _ffmpegProcess.Kill(true);
+                try
+                {
+                    if (!process.HasExited)
+                    {
+                        process.Kill(true);
+                    }
+                }
+                catch
+                {
+                    // Ignore
+                }
             }
-        }
-        catch
-        {
-            // Ignore
+            _activeProcesses.Clear();
         }
     }
 
@@ -637,15 +728,18 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
 
             // Video codec & options from Image 2
             var vcodec = SelectedVideoEncoding?.Codec ?? "libx264";
-            var preset = SelectedVideoPreset ?? "medium";
+            var preset = NormalizePreset(SelectedVideoPreset, vcodec);
             var pixFmt = SelectedVideoPixelFormat?.Codec?.Trim();
             if (string.IsNullOrWhiteSpace(pixFmt) || pixFmt == PixelFormatItem.Blank)
             {
                 pixFmt = "yuv420p";
             }
 
+            var isNvenc = VideoPresetOptions.IsNvenc(vcodec);
             var crfNumber = ExtractCrf(SelectedVideoCrf);
-            var crfParam = vcodec.Contains("nvenc") ? $"-cq {crfNumber}" : $"-crf {crfNumber}";
+
+            // Rate control: NVENC uses -rc:v vbr -cq:v {cq} -b:v 0 for maximum quality & GPU utilization
+            var crfParam = isNvenc ? $"-rc:v vbr -cq:v {crfNumber} -b:v 0" : $"-crf {crfNumber}";
 
             // Target size calculation (if enabled)
             string targetSizeParams = string.Empty;
@@ -671,7 +765,7 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
 
             if (singleImageForAll)
             {
-                UpdateStatus("Đang render video 1 ảnh nền duy nhất...", 10);
+                UpdateStatus($"Đang render video 1 ảnh nền duy nhất bằng {(isNvenc ? "GPU NVIDIA NVENC" : "CPU")}...", 10);
 
                 var filter = SubtitleVideoEffectItem.BuildFfmpegFilter(Segments[0].Effect, targetWidth, targetHeight, totalSecs, FrameRate);
                 var fullFilter = $"{filter},ass='{escapedAss}'";
@@ -680,19 +774,28 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
             }
             else
             {
-                UpdateStatus($"Đang render {Segments.Count} phân cảnh video...", 10);
+                UpdateStatus($"Bắt đầu render song song {Segments.Count} phân cảnh bằng {(isNvenc ? "GPU NVIDIA NVENC" : "CPU")}...", 10);
 
-                var segmentFiles = new List<string>();
+                var segmentFiles = new string[Segments.Count];
                 for (int i = 0; i < Segments.Count; i++)
+                {
+                    segmentFiles[i] = Path.Combine(tempDir, $"seg_{i:D4}.mp4");
+                }
+
+                // Parallel rendering across multiple segments to max out GPU NVENC hardware pipeline
+                var parallelOptions = new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 2, 4),
+                    CancellationToken = ct,
+                };
+
+                int completedCount = 0;
+                Parallel.For(0, Segments.Count, parallelOptions, i =>
                 {
                     ct.ThrowIfCancellationRequested();
 
                     var seg = Segments[i];
-                    var segOut = Path.Combine(tempDir, $"seg_{i:D4}.mp4");
-                    segmentFiles.Add(segOut);
-
-                    var currentProgress = 10 + (double)i / Segments.Count * 70;
-                    UpdateStatus($"Đang render phân đoạn {i + 1}/{Segments.Count} ({seg.DurationSeconds:F1}s)...", currentProgress);
+                    var segOut = segmentFiles[i];
 
                     var mediaPath = seg.MediaFilePath;
                     if (string.IsNullOrEmpty(mediaPath) || !File.Exists(mediaPath))
@@ -703,7 +806,11 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
 
                     var segFilter = SubtitleVideoEffectItem.BuildFfmpegFilter(seg.Effect, targetWidth, targetHeight, seg.DurationSeconds, FrameRate);
                     RenderSingleSegmentFfmpeg(ffmpeg, mediaPath, segOut, segFilter, seg.DurationSeconds, vcodec, preset, crfParam, pixFmt, videoTagParam, ct);
-                }
+
+                    var done = Interlocked.Increment(ref completedCount);
+                    var currentProgress = 10 + (double)done / Segments.Count * 70;
+                    UpdateStatus($"Đang render song song {(isNvenc ? "GPU" : "CPU")} phân đoạn {done}/{Segments.Count}...", currentProgress);
+                });
 
                 // Concat segments
                 UpdateStatus("Đang nối liền các phân cảnh...", 82);
@@ -719,7 +826,7 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
                 RunFfmpegCommand(ffmpeg, $"-y -f concat -safe 0 -i \"{concatListPath}\" -c copy \"{tempConcatPath}\"", ct);
 
                 // Final Pass: Merge Audio & Burn Subtitles
-                UpdateStatus("Đang hòa trộn âm thanh và burn-in phụ đề...", 88);
+                UpdateStatus($"Đang hòa trộn âm thanh và burn-in phụ đề bằng {(isNvenc ? "GPU NVIDIA" : "CPU")}...", 88);
 
                 var audioConfig = BuildAudioArguments(totalSecs);
                 var finalArgs = $"-y -i \"{tempConcatPath}\" {audioConfig.Inputs} -vf \"ass='{escapedAss}'\" {audioConfig.MapsAndEncoders} -c:v {vcodec} -preset {preset} {crfParam} -pix_fmt {pixFmt}{videoTagParam} \"{OutputFileName}\"";
@@ -755,11 +862,12 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
     {
         var ext = Path.GetExtension(mediaPath).ToLowerInvariant();
         var isVideo = ext is ".mp4" or ".mov" or ".mkv" or ".webm";
+        var hwaccelParam = (isVideo && VideoPresetOptions.IsNvenc(vcodec)) ? "-hwaccel cuda " : string.Empty;
 
         string args;
         if (isVideo)
         {
-            args = $"-y -t {duration.ToString(CultureInfo.InvariantCulture)} -i \"{mediaPath}\" -vf \"{filter}\" -an -c:v {vcodec} -preset {preset} {crfParam} -pix_fmt {pixFmt}{videoTagParam} -r {FrameRate} \"{outputPath}\"";
+            args = $"-y {hwaccelParam}-t {duration.ToString(CultureInfo.InvariantCulture)} -i \"{mediaPath}\" -vf \"{filter}\" -an -c:v {vcodec} -preset {preset} {crfParam} -pix_fmt {pixFmt}{videoTagParam} -r {FrameRate} \"{outputPath}\"";
         }
         else
         {
@@ -828,38 +936,57 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
         };
 
         using var process = new Process { StartInfo = psi };
-        _ffmpegProcess = process;
-
-        process.Start();
-        process.BeginErrorReadLine();
-        process.BeginOutputReadLine();
-
-        while (!process.WaitForExit(200))
+        lock (_processLock)
         {
-            if (ct.IsCancellationRequested)
-            {
-                try
-                {
-                    process.Kill(true);
-                }
-                catch
-                {
-                    // Ignore
-                }
-                ct.ThrowIfCancellationRequested();
-            }
+            _activeProcesses.Add(process);
         }
 
-        if (process.ExitCode != 0)
+        var stderr = new StringBuilder();
+        process.ErrorDataReceived += (_, e) =>
         {
-            if (args.Contains("h264_nvenc"))
+            if (!string.IsNullOrEmpty(e.Data))
             {
-                var fallbackArgs = args.Replace("h264_nvenc", "libx264");
-                RunFfmpegCommand(ffmpeg, fallbackArgs, ct);
-                return;
+                stderr.AppendLine(e.Data);
+            }
+        };
+
+        try
+        {
+            process.Start();
+            process.BeginErrorReadLine();
+
+            while (!process.WaitForExit(100))
+            {
+                if (ct.IsCancellationRequested)
+                {
+                    try
+                    {
+                        process.Kill(true);
+                    }
+                    catch
+                    {
+                        // Ignore
+                    }
+                    ct.ThrowIfCancellationRequested();
+                }
             }
 
-            throw new InvalidOperationException($"FFmpeg báo lỗi (Exit code {process.ExitCode}).");
+            if (process.ExitCode != 0)
+            {
+                var errSnippet = stderr.ToString();
+                if (errSnippet.Length > 400)
+                {
+                    errSnippet = errSnippet.Substring(errSnippet.Length - 400);
+                }
+                throw new InvalidOperationException($"FFmpeg báo lỗi (Exit code {process.ExitCode}):\n{errSnippet.Trim()}");
+            }
+        }
+        finally
+        {
+            lock (_processLock)
+            {
+                _activeProcesses.Remove(process);
+            }
         }
     }
 
