@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 
 namespace Nikse.SubtitleEdit.Features.Video.SubtitleVideoCreator;
 
@@ -83,4 +83,3 @@ public class SubtitleVideoResolutionPreset
         ];
     }
 }
-

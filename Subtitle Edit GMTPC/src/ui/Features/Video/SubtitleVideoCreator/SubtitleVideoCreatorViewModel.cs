@@ -1,4 +1,4 @@
-using Avalonia.Controls;
+﻿using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.SubtitleFormats;
+using Nikse.SubtitleEdit.Features.Video.BurnIn;
 using Nikse.SubtitleEdit.Logic.Media;
 using System;
 using System.Collections.Generic;
@@ -28,39 +29,70 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
     [ObservableProperty] private ObservableCollection<SubtitleVideoCreatorSegment> _segments = [];
     [ObservableProperty] private SubtitleVideoCreatorSegment? _selectedSegment;
 
+    // Audio Source
     [ObservableProperty] private string _audioFileName = string.Empty;
     [ObservableProperty] private bool _hasAudio;
     [ObservableProperty] private string _audioStatusText = "Chưa chọn file âm thanh (sẽ tạo âm thanh im lặng)";
 
     [ObservableProperty] private string _outputFileName = string.Empty;
 
-    // Resolutions
+    // Resolution Presets
     [ObservableProperty] private ObservableCollection<SubtitleVideoResolutionPreset> _presets = [];
     [ObservableProperty] private SubtitleVideoResolutionPreset _selectedPreset;
     [ObservableProperty] private int _customWidth = 1920;
     [ObservableProperty] private int _customHeight = 1080;
     [ObservableProperty] private bool _isCustomResolution;
 
-    // Video encoding
+    // Video Output Options (Ảnh 2)
+    [ObservableProperty] private ObservableCollection<VideoEncodingItem> _videoEncodings = [];
+    [ObservableProperty] private VideoEncodingItem _selectedVideoEncoding;
+
+    [ObservableProperty] private ObservableCollection<string> _videoPresets = [];
+    [ObservableProperty] private string _selectedVideoPreset;
+
+    [ObservableProperty] private ObservableCollection<string> _videoCrfs = [];
+    [ObservableProperty] private string _selectedVideoCrf;
+
+    [ObservableProperty] private ObservableCollection<PixelFormatItem> _videoPixelFormats = [];
+    [ObservableProperty] private PixelFormatItem? _selectedVideoPixelFormat;
+
+    [ObservableProperty] private ObservableCollection<string> _videoExtensions = [];
+    [ObservableProperty] private string _selectedVideoExtension;
+
     [ObservableProperty] private int _frameRate = 30;
     public List<int> AvailableFrameRates { get; } = [24, 25, 30, 60];
 
-    [ObservableProperty] private bool _useGpuAcceleration = true;
-    [ObservableProperty] private string _encoderText = "H.264 (NVIDIA NVENC / CPU libx264)";
+    // Audio Output Options (Ảnh 2)
+    [ObservableProperty] private ObservableCollection<string> _audioEncodings = [];
+    [ObservableProperty] private string _selectedAudioEncoding;
 
-    // Effects
+    [ObservableProperty] private ObservableCollection<string> _audioSampleRates = [];
+    [ObservableProperty] private string _selectedAudioSampleRate;
+
+    [ObservableProperty] private ObservableCollection<string> _audioBitRates = [];
+    [ObservableProperty] private string _selectedAudioBitRate;
+
+    [ObservableProperty] private bool _audioIsStereo = true;
+
+    // Target Size Options (Ảnh 2)
+    [ObservableProperty] private bool _useTargetFileSize;
+    [ObservableProperty] private int _targetFileSizeMb = 100;
+    [ObservableProperty] private bool _matchSourceVideoSize;
+
+    // Global Effect
     [ObservableProperty] private ObservableCollection<SubtitleVideoEffectItem> _availableEffects = [];
     [ObservableProperty] private SubtitleVideoEffectItem _selectedGlobalEffect;
 
-    // Preview & Status
+    // Preview
     [ObservableProperty] private Bitmap? _previewBitmap;
+    [ObservableProperty] private bool _hasNoPreviewBitmap = true;
     [ObservableProperty] private string _previewSubtitleText = string.Empty;
     [ObservableProperty] private string _previewSegmentTime = string.Empty;
 
     [ObservableProperty] private TimeSpan _totalDuration = TimeSpan.Zero;
     [ObservableProperty] private int _totalSubtitleCount;
 
-    // Progress
+    // Progress & Status
     [ObservableProperty] private bool _isRendering;
     [ObservableProperty] private double _progressPercent;
     [ObservableProperty] private string _progressStatus = "Sẵn sàng tạo video";
@@ -68,15 +100,50 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
     [ObservableProperty] private bool _renderFinished;
     [ObservableProperty] private string _finishedVideoPath = string.Empty;
 
+    // Quick Summary for Tab 1
+    public string VideoConfigSummaryText =>
+        $"{SelectedPreset?.AspectRatio ?? "16:9"} ({TargetWidth}x{TargetHeight}) | {SelectedVideoEncoding?.Name ?? "H.264"} | {FrameRate} FPS | Preset: {SelectedVideoPreset}";
+
+    public int TargetWidth => SelectedPreset?.IsCustom == true ? CustomWidth : (SelectedPreset?.Width ?? 1920);
+    public int TargetHeight => SelectedPreset?.IsCustom == true ? CustomHeight : (SelectedPreset?.Height ?? 1080);
+
     private Process? _ffmpegProcess;
     private CancellationTokenSource? _cts;
     private readonly Stopwatch _stopwatch = new();
 
     public SubtitleVideoCreatorViewModel()
     {
+        // 1. Resolution Presets
         Presets = new ObservableCollection<SubtitleVideoResolutionPreset>(SubtitleVideoResolutionPreset.List());
         _selectedPreset = Presets[0];
 
+        // 2. Video Output Options (Ảnh 2)
+        VideoEncodings = new ObservableCollection<VideoEncodingItem>(VideoEncodingItem.VideoEncodings);
+        _selectedVideoEncoding = VideoEncodings.FirstOrDefault(x => x.Codec == "h264_nvenc") ?? VideoEncodings[0];
+
+        VideoPresets = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"];
+        _selectedVideoPreset = "medium";
+
+        VideoCrfs = ["14 (Chất lượng rất cao)", "18 (Chất lượng cao)", "23 (Mặc định - Chuẩn)", "28 (Nén nhẹ)"];
+        _selectedVideoCrf = VideoCrfs[2];
+
+        VideoPixelFormats = new ObservableCollection<PixelFormatItem>(PixelFormatItem.GetPixelFormats(null));
+        _selectedVideoPixelFormat = VideoPixelFormats.FirstOrDefault(x => x.Codec == "yuv420p") ?? (VideoPixelFormats.Count > 0 ? VideoPixelFormats[0] : null);
+
+        VideoExtensions = [".mp4", ".mkv"];
+        _selectedVideoExtension = VideoExtensions[0];
+
+        // 3. Audio Output Options (Ảnh 2)
+        AudioEncodings = ["aac (Chuẩn MP4/Web)", "copy (Giữ nguyên)", "mp3", "pcm_s16le (WAV)", "none (Tắt âm)"];
+        _selectedAudioEncoding = AudioEncodings[0];
+
+        AudioSampleRates = ["44100 Hz", "48000 Hz (Chuẩn Video/TV)", "96000 Hz"];
+        _selectedAudioSampleRate = AudioSampleRates[1];
+
+        AudioBitRates = ["64k", "96k", "128k (Tiêu chuẩn)", "192k (Chất lượng cao)", "256k", "320k (Cực cao)"];
+        _selectedAudioBitRate = AudioBitRates[3];
+
+        // 4. Effects
         AvailableEffects = new ObservableCollection<SubtitleVideoEffectItem>(SubtitleVideoEffectItem.List());
         _selectedGlobalEffect = AvailableEffects[0];
     }
@@ -103,7 +170,7 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
                 initialDir = Path.GetTempPath();
             }
         }
-        OutputFileName = Path.Combine(initialDir, $"Video_Sub_{DateTime.Now:yyyyMMdd_HHmmss}.mp4");
+        OutputFileName = Path.Combine(initialDir, $"Video_Sub_{DateTime.Now:yyyyMMdd_HHmmss}{SelectedVideoExtension}");
 
         // Build segments
         BuildSegments(selectedParagraphs);
@@ -125,6 +192,35 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
                 CustomWidth = value.Width;
                 CustomHeight = value.Height;
             }
+            OnPropertyChanged(nameof(VideoConfigSummaryText));
+        }
+    }
+
+    partial void OnCustomWidthChanged(int value) => OnPropertyChanged(nameof(VideoConfigSummaryText));
+    partial void OnCustomHeightChanged(int value) => OnPropertyChanged(nameof(VideoConfigSummaryText));
+    partial void OnFrameRateChanged(int value) => OnPropertyChanged(nameof(VideoConfigSummaryText));
+    partial void OnSelectedVideoEncodingChanged(VideoEncodingItem value)
+    {
+        if (value != null)
+        {
+            // Auto refresh pixel formats
+            var items = PixelFormatItem.GetPixelFormats(value.Codec);
+            VideoPixelFormats.Clear();
+            foreach (var item in items)
+            {
+                VideoPixelFormats.Add(item);
+            }
+            SelectedVideoPixelFormat = VideoPixelFormats.FirstOrDefault(x => x.Codec == "yuv420p" || x.Codec == "nv12") ?? (VideoPixelFormats.Count > 0 ? VideoPixelFormats[0] : null);
+            OnPropertyChanged(nameof(VideoConfigSummaryText));
+        }
+    }
+    partial void OnSelectedVideoPresetChanged(string value) => OnPropertyChanged(nameof(VideoConfigSummaryText));
+
+    partial void OnSelectedVideoExtensionChanged(string value)
+    {
+        if (!string.IsNullOrEmpty(OutputFileName) && !string.IsNullOrEmpty(value))
+        {
+            OutputFileName = Path.ChangeExtension(OutputFileName, value);
         }
     }
 
@@ -139,11 +235,12 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
         {
             PreviewSubtitleText = string.Empty;
             PreviewSegmentTime = string.Empty;
+            HasNoPreviewBitmap = true;
             return;
         }
 
         PreviewSubtitleText = segment.SubtitleText;
-        PreviewSegmentTime = $"{segment.TimeRangeText} | Hiệu ứng: {segment.Effect}";
+        PreviewSegmentTime = $"{segment.TimeRangeText}  |  Hiệu ứng: {segment.Effect}";
 
         if (!string.IsNullOrEmpty(segment.MediaFilePath) && File.Exists(segment.MediaFilePath))
         {
@@ -152,10 +249,11 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
                 var old = PreviewBitmap;
                 PreviewBitmap = new Bitmap(segment.MediaFilePath);
                 old?.Dispose();
+                HasNoPreviewBitmap = false;
             }
             catch
             {
-                // Ignore preview bitmap error
+                HasNoPreviewBitmap = true;
             }
         }
         else
@@ -163,6 +261,7 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
             var old = PreviewBitmap;
             PreviewBitmap = null;
             old?.Dispose();
+            HasNoPreviewBitmap = true;
         }
     }
 
@@ -170,7 +269,7 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
     {
         Segments.Clear();
 
-        var paragraphs = (selectedParagraphs != null && selectedParagraphs.Count > 0)
+        var paragraphs = (selectedParagraphs != null && selectedParagraphs.Count > 1)
             ? selectedParagraphs
             : Subtitle?.Paragraphs.ToList() ?? [];
 
@@ -181,13 +280,10 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
             return;
         }
 
-        // Determine total duration
         var minStart = paragraphs.Min(p => p.StartTime.TotalMilliseconds);
         var maxEnd = paragraphs.Max(p => p.EndTime.TotalMilliseconds);
         TotalDuration = TimeSpan.FromMilliseconds(Math.Max(1000, maxEnd - minStart));
 
-        // Group into segments (default: 1-3 lines per segment or each line as a segment)
-        // Creating 1 segment per 1-2 lines provides a balanced starting storyboard
         int groupSize = paragraphs.Count > 30 ? 3 : (paragraphs.Count > 15 ? 2 : 1);
         int segIndex = 1;
 
@@ -239,12 +335,12 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
 
         var options = new FilePickerOpenOptions
         {
-            Title = "Chọn file Âm thanh nền (Audio / Video)",
+            Title = "Chọn file âm thanh nguồn (Audio / Video)",
             AllowMultiple = false,
             FileTypeFilter =
             [
-                new("Audio & Video Files") { Patterns = ["*.mp3", "*.wav", "*.m4a", "*.aac", "*.flac", "*.ogg", "*.mp4", "*.mkv"] },
-                new("All Files") { Patterns = ["*.*"] },
+                new("Tệp Âm thanh & Video") { Patterns = ["*.mp3", "*.wav", "*.m4a", "*.aac", "*.flac", "*.ogg", "*.mp4", "*.mkv"] },
+                new("Tất cả tệp") { Patterns = ["*.*"] },
             ],
         };
 
@@ -273,13 +369,13 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
 
         var options = new FilePickerSaveOptions
         {
-            Title = "Lưu file Video đầu ra",
-            DefaultExtension = "mp4",
+            Title = "Lưu file Video kết quả",
+            DefaultExtension = SelectedVideoExtension?.TrimStart('.') ?? "mp4",
             SuggestedFileName = Path.GetFileName(OutputFileName),
             FileTypeChoices =
             [
-                new("MP4 Video (*.mp4)") { Patterns = ["*.mp4"] },
-                new("MKV Video (*.mkv)") { Patterns = ["*.mkv"] },
+                new("Tệp Video MP4 (*.mp4)") { Patterns = ["*.mp4"] },
+                new("Tệp Video MKV (*.mkv)") { Patterns = ["*.mkv"] },
             ],
         };
 
@@ -302,8 +398,8 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
             AllowMultiple = false,
             FileTypeFilter =
             [
-                new("Image & Video Files") { Patterns = ["*.jpg", "*.jpeg", "*.png", "*.webp", "*.bmp", "*.mp4", "*.mov", "*.mkv"] },
-                new("All Files") { Patterns = ["*.*"] },
+                new("Tệp Ảnh & Video") { Patterns = ["*.jpg", "*.jpeg", "*.png", "*.webp", "*.bmp", "*.mp4", "*.mov", "*.mkv"] },
+                new("Tất cả tệp") { Patterns = ["*.*"] },
             ],
         };
 
@@ -323,12 +419,12 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
 
         var options = new FilePickerOpenOptions
         {
-            Title = "Chọn 1 ảnh duy nhất để áp dụng làm nền cho TOÀN BỘ phụ đề",
+            Title = "Chọn 1 ảnh duy nhất để làm nền cho toàn bộ phụ đề",
             AllowMultiple = false,
             FileTypeFilter =
             [
-                new("Image Files") { Patterns = ["*.jpg", "*.jpeg", "*.png", "*.webp", "*.bmp"] },
-                new("All Files") { Patterns = ["*.*"] },
+                new("Tệp Hình ảnh") { Patterns = ["*.jpg", "*.jpeg", "*.png", "*.webp", "*.bmp"] },
+                new("Tất cả tệp") { Patterns = ["*.*"] },
             ],
         };
 
@@ -359,7 +455,7 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
         var folder = folders.FirstOrDefault()?.Path.LocalPath;
         if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return;
 
-        var supportedExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".webp", "*.bmp" };
+        var supportedExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".webp", ".bmp" };
         var imageFiles = Directory.GetFiles(folder)
             .Where(f => supportedExts.Contains(Path.GetExtension(f)))
             .OrderBy(f => f)
@@ -371,7 +467,6 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
             return;
         }
 
-        // Distribute evenly
         for (int i = 0; i < Segments.Count; i++)
         {
             int imgIdx = (int)Math.Floor((double)i / Segments.Count * imageFiles.Count);
@@ -420,8 +515,8 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
             return;
         }
 
-        int targetWidth = SelectedPreset.IsCustom ? CustomWidth : SelectedPreset.Width;
-        int targetHeight = SelectedPreset.IsCustom ? CustomHeight : SelectedPreset.Height;
+        int targetWidth = TargetWidth;
+        int targetHeight = TargetHeight;
 
         // Ensure even dimensions
         if (targetWidth % 2 != 0) targetWidth++;
@@ -478,7 +573,7 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
         }
         catch
         {
-            // Ignore kill process errors
+            // Ignore
         }
     }
 
@@ -538,13 +633,35 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
             var assContent = assFormat.ToText(Subtitle ?? new Subtitle(), string.Empty);
             File.WriteAllText(tempAssPath, assContent, Encoding.UTF8);
 
-            // Escape path for FFmpeg filter
             var escapedAss = tempAssPath.Replace("\\", "/").Replace(":", "\\:");
 
-            // Determine video encoder
-            var vcodec = UseGpuAcceleration ? "h264_nvenc" : "libx264";
+            // Video codec & options from Image 2
+            var vcodec = SelectedVideoEncoding?.Codec ?? "libx264";
+            var preset = SelectedVideoPreset ?? "medium";
+            var pixFmt = SelectedVideoPixelFormat?.Codec?.Trim();
+            if (string.IsNullOrWhiteSpace(pixFmt) || pixFmt == PixelFormatItem.Blank)
+            {
+                pixFmt = "yuv420p";
+            }
 
-            // Check if all segments share the exact same media file and effect
+            var crfNumber = ExtractCrf(SelectedVideoCrf);
+            var crfParam = vcodec.Contains("nvenc") ? $"-cq {crfNumber}" : $"-crf {crfNumber}";
+
+            // Target size calculation (if enabled)
+            string targetSizeParams = string.Empty;
+            if (UseTargetFileSize && TargetFileSizeMb > 0 && TotalDuration.TotalSeconds > 0)
+            {
+                long totalBits = (long)TargetFileSizeMb * 8 * 1024 * 1024;
+                long audioBitrateKbps = ExtractAudioBitrate(SelectedAudioBitRate);
+                long audioBits = audioBitrateKbps * 1024 * (long)TotalDuration.TotalSeconds;
+                long videoBits = Math.Max(100 * 1024, totalBits - audioBits);
+                long videoBitrateKbps = videoBits / (long)TotalDuration.TotalSeconds / 1024;
+                targetSizeParams = $"-b:v {videoBitrateKbps}k -maxrate {videoBitrateKbps * 1.5:F0}k -bufsize {videoBitrateKbps * 2:F0}k";
+                crfParam = targetSizeParams;
+            }
+
+            var videoTagParam = (vcodec == "libx265" || vcodec.StartsWith("hevc_", StringComparison.Ordinal)) ? " -tag:v hvc1" : string.Empty;
+
             var firstMedia = Segments[0].MediaFilePath;
             bool singleImageForAll = !string.IsNullOrEmpty(firstMedia) &&
                                      File.Exists(firstMedia) &&
@@ -554,17 +671,15 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
 
             if (singleImageForAll)
             {
-                // Fast 1-Pass Render for Single Image
-                UpdateStatus("Đang render video 1 ảnh nền duy nhất (tối ưu tốc độ)...", 10);
+                UpdateStatus("Đang render video 1 ảnh nền duy nhất...", 10);
 
                 var filter = SubtitleVideoEffectItem.BuildFfmpegFilter(Segments[0].Effect, targetWidth, targetHeight, totalSecs, FrameRate);
                 var fullFilter = $"{filter},ass='{escapedAss}'";
 
-                RunSinglePassFfmpeg(ffmpeg, firstMedia, OutputFileName, fullFilter, totalSecs, vcodec, ct);
+                RunSinglePassFfmpeg(ffmpeg, firstMedia, OutputFileName, fullFilter, totalSecs, vcodec, preset, crfParam, pixFmt, videoTagParam, ct);
             }
             else
             {
-                // Multi-Segment Modular Render
                 UpdateStatus($"Đang render {Segments.Count} phân cảnh video...", 10);
 
                 var segmentFiles = new List<string>();
@@ -579,7 +694,6 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
                     var currentProgress = 10 + (double)i / Segments.Count * 70;
                     UpdateStatus($"Đang render phân đoạn {i + 1}/{Segments.Count} ({seg.DurationSeconds:F1}s)...", currentProgress);
 
-                    // If segment has no media, create solid dark background
                     var mediaPath = seg.MediaFilePath;
                     if (string.IsNullOrEmpty(mediaPath) || !File.Exists(mediaPath))
                     {
@@ -588,7 +702,7 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
                     }
 
                     var segFilter = SubtitleVideoEffectItem.BuildFfmpegFilter(seg.Effect, targetWidth, targetHeight, seg.DurationSeconds, FrameRate);
-                    RenderSingleSegmentFfmpeg(ffmpeg, mediaPath, segOut, segFilter, seg.DurationSeconds, vcodec, ct);
+                    RenderSingleSegmentFfmpeg(ffmpeg, mediaPath, segOut, segFilter, seg.DurationSeconds, vcodec, preset, crfParam, pixFmt, videoTagParam, ct);
                 }
 
                 // Concat segments
@@ -605,28 +719,16 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
                 RunFfmpegCommand(ffmpeg, $"-y -f concat -safe 0 -i \"{concatListPath}\" -c copy \"{tempConcatPath}\"", ct);
 
                 // Final Pass: Merge Audio & Burn Subtitles
-                UpdateStatus("Đang hòa trộn âm thanh và burn-in phụ đề vào video hoàn chỉnh...", 88);
+                UpdateStatus("Đang hòa trộn âm thanh và burn-in phụ đề...", 88);
 
-                string audioInput;
-                string audioMap;
-                if (HasAudio && !string.IsNullOrEmpty(AudioFileName) && File.Exists(AudioFileName))
-                {
-                    audioInput = $"-i \"{AudioFileName}\"";
-                    audioMap = "-map 0:v -map 1:a -c:a aac -b:a 192k -shortest";
-                }
-                else
-                {
-                    audioInput = $"-f lavfi -i anullsrc=channel_layout=stereo:sample_rate=44100 -t {totalSecs.ToString(CultureInfo.InvariantCulture)}";
-                    audioMap = "-map 0:v -map 1:a -c:a aac -b:a 128k -shortest";
-                }
+                var audioConfig = BuildAudioArguments(totalSecs);
+                var finalArgs = $"-y -i \"{tempConcatPath}\" {audioConfig.Inputs} -vf \"ass='{escapedAss}'\" {audioConfig.MapsAndEncoders} -c:v {vcodec} -preset {preset} {crfParam} -pix_fmt {pixFmt}{videoTagParam} \"{OutputFileName}\"";
 
-                var finalArgs = $"-y -i \"{tempConcatPath}\" {audioInput} -vf \"ass='{escapedAss}'\" {audioMap} -c:v {vcodec} -preset fast -pix_fmt yuv420p \"{OutputFileName}\"";
                 RunFfmpegCommand(ffmpeg, finalArgs, ct);
             }
         }
         finally
         {
-            // Clean up temp dir
             try
             {
                 if (Directory.Exists(tempDir))
@@ -636,32 +738,20 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
             }
             catch
             {
-                // Ignore temp delete errors
+                // Ignore
             }
         }
     }
 
-    private void RunSinglePassFfmpeg(string ffmpeg, string imagePath, string outputPath, string filter, double duration, string vcodec, CancellationToken ct)
+    private void RunSinglePassFfmpeg(string ffmpeg, string imagePath, string outputPath, string filter, double duration, string vcodec, string preset, string crfParam, string pixFmt, string videoTagParam, CancellationToken ct)
     {
-        string audioInput;
-        string audioMap;
-        if (HasAudio && !string.IsNullOrEmpty(AudioFileName) && File.Exists(AudioFileName))
-        {
-            audioInput = $"-i \"{AudioFileName}\"";
-            audioMap = "-map 0:v -map 1:a -c:a aac -b:a 192k -shortest";
-        }
-        else
-        {
-            audioInput = $"-f lavfi -i anullsrc=channel_layout=stereo:sample_rate=44100 -t {duration.ToString(CultureInfo.InvariantCulture)}";
-            audioMap = "-map 0:v -map 1:a -c:a aac -b:a 128k -shortest";
-        }
-
-        var args = $"-y -loop 1 -t {duration.ToString(CultureInfo.InvariantCulture)} -i \"{imagePath}\" {audioInput} -filter_complex \"[0:v]{filter}[vout]\" -map \"[vout]\" {audioMap} -c:v {vcodec} -preset fast -pix_fmt yuv420p \"{outputPath}\"";
+        var audioConfig = BuildAudioArguments(duration);
+        var args = $"-y -loop 1 -t {duration.ToString(CultureInfo.InvariantCulture)} -i \"{imagePath}\" {audioConfig.Inputs} -filter_complex \"[0:v]{filter}[vout]\" -map \"[vout]\" {audioConfig.MapsAndEncoders} -c:v {vcodec} -preset {preset} {crfParam} -pix_fmt {pixFmt}{videoTagParam} \"{outputPath}\"";
 
         RunFfmpegCommand(ffmpeg, args, ct);
     }
 
-    private void RenderSingleSegmentFfmpeg(string ffmpeg, string mediaPath, string outputPath, string filter, double duration, string vcodec, CancellationToken ct)
+    private void RenderSingleSegmentFfmpeg(string ffmpeg, string mediaPath, string outputPath, string filter, double duration, string vcodec, string preset, string crfParam, string pixFmt, string videoTagParam, CancellationToken ct)
     {
         var ext = Path.GetExtension(mediaPath).ToLowerInvariant();
         var isVideo = ext is ".mp4" or ".mov" or ".mkv" or ".webm";
@@ -669,14 +759,58 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
         string args;
         if (isVideo)
         {
-            args = $"-y -t {duration.ToString(CultureInfo.InvariantCulture)} -i \"{mediaPath}\" -vf \"{filter}\" -an -c:v {vcodec} -preset fast -pix_fmt yuv420p -r {FrameRate} \"{outputPath}\"";
+            args = $"-y -t {duration.ToString(CultureInfo.InvariantCulture)} -i \"{mediaPath}\" -vf \"{filter}\" -an -c:v {vcodec} -preset {preset} {crfParam} -pix_fmt {pixFmt}{videoTagParam} -r {FrameRate} \"{outputPath}\"";
         }
         else
         {
-            args = $"-y -loop 1 -t {duration.ToString(CultureInfo.InvariantCulture)} -i \"{mediaPath}\" -filter_complex \"[0:v]{filter}[vout]\" -map \"[vout]\" -an -c:v {vcodec} -preset fast -pix_fmt yuv420p -r {FrameRate} \"{outputPath}\"";
+            args = $"-y -loop 1 -t {duration.ToString(CultureInfo.InvariantCulture)} -i \"{mediaPath}\" -filter_complex \"[0:v]{filter}[vout]\" -map \"[vout]\" -an -c:v {vcodec} -preset {preset} {crfParam} -pix_fmt {pixFmt}{videoTagParam} -r {FrameRate} \"{outputPath}\"";
         }
 
         RunFfmpegCommand(ffmpeg, args, ct);
+    }
+
+    private (string Inputs, string MapsAndEncoders) BuildAudioArguments(double duration)
+    {
+        var enc = SelectedAudioEncoding ?? "aac";
+        if (enc.StartsWith("none", StringComparison.OrdinalIgnoreCase))
+        {
+            return (string.Empty, "-an");
+        }
+
+        var sampleRate = SelectedAudioSampleRate?.Replace("Hz", string.Empty).Trim().Split(' ')[0] ?? "48000";
+        var bitRate = SelectedAudioBitRate?.Split(' ')[0] ?? "192k";
+        var stereo = AudioIsStereo ? " -ac 2" : string.Empty;
+
+        if (HasAudio && !string.IsNullOrEmpty(AudioFileName) && File.Exists(AudioFileName))
+        {
+            var audioInput = $"-i \"{AudioFileName}\"";
+            if (enc.StartsWith("copy", StringComparison.OrdinalIgnoreCase))
+            {
+                return (audioInput, "-map 0:v -map 1:a -c:a copy -shortest");
+            }
+            var acodec = enc.StartsWith("mp3", StringComparison.OrdinalIgnoreCase) ? "libmp3lame" : (enc.StartsWith("pcm", StringComparison.OrdinalIgnoreCase) ? "pcm_s16le" : "aac");
+            return (audioInput, $"-map 0:v -map 1:a -c:a {acodec} -ar {sampleRate} -b:a {bitRate}{stereo} -shortest");
+        }
+        else
+        {
+            // Silent audio
+            var audioInput = $"-f lavfi -i anullsrc=channel_layout=stereo:sample_rate={sampleRate} -t {duration.ToString(CultureInfo.InvariantCulture)}";
+            return (audioInput, $"-map 0:v -map 1:a -c:a aac -b:a {bitRate}{stereo} -shortest");
+        }
+    }
+
+    private static int ExtractCrf(string? crfText)
+    {
+        if (string.IsNullOrEmpty(crfText)) return 23;
+        var parts = crfText.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return int.TryParse(parts[0], out var val) ? val : 23;
+    }
+
+    private static long ExtractAudioBitrate(string? bitRateText)
+    {
+        if (string.IsNullOrEmpty(bitRateText)) return 192;
+        var digits = new string(bitRateText.TakeWhile(char.IsDigit).ToArray());
+        return long.TryParse(digits, out var val) ? val : 192;
     }
 
     private void RunFfmpegCommand(string ffmpeg, string args, CancellationToken ct)
@@ -695,14 +829,6 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
 
         using var process = new Process { StartInfo = psi };
         _ffmpegProcess = process;
-
-        process.ErrorDataReceived += (s, e) =>
-        {
-            if (!string.IsNullOrEmpty(e.Data))
-            {
-                // Can parse frame rate or time for progress if needed
-            }
-        };
 
         process.Start();
         process.BeginErrorReadLine();
@@ -726,7 +852,6 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
 
         if (process.ExitCode != 0)
         {
-            // If fallback from nvenc to libx264 is needed
             if (args.Contains("h264_nvenc"))
             {
                 var fallbackArgs = args.Replace("h264_nvenc", "libx264");

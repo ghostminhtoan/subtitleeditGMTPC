@@ -1,4 +1,4 @@
-using Avalonia.Media.Imaging;
+﻿using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using System;
 using System.IO;
@@ -58,4 +58,3 @@ public partial class SubtitleVideoCreatorSegment : ObservableObject
         }
     }
 }
-

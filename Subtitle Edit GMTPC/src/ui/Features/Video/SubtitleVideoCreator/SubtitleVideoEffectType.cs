@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 
 namespace Nikse.SubtitleEdit.Features.Video.SubtitleVideoCreator;
@@ -98,26 +98,25 @@ public class SubtitleVideoEffectItem
                 $"scale={width * 2}:{height * 2},zoompan=z='if(lte(zoom,1.0),1.25,max(1.001,zoom-0.0015))':d={totalFrames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps={fps},setsar=1",
 
             SubtitleVideoEffectType.KenBurnsPanLeft =>
-                $"scale={width * 2}:{height * 2},zoompan=z=1.2:x='if(lte(on,1),0,x+1)':y='(ih-ih/zoom)/2':d={totalFrames}:s={width}x{height}:fps={fps},setsar=1",
+                $"scale={width * 2}:{height * 2},zoompan=z='1.15':d={totalFrames}:x='if(lte(on,1),(iw-iw/zoom)/2,max(0,x-1))':y='(ih-ih/zoom)/2':s={width}x{height}:fps={fps},setsar=1",
 
             SubtitleVideoEffectType.KenBurnsPanRight =>
-                $"scale={width * 2}:{height * 2},zoompan=z=1.2:x='if(lte(on,1),(iw-iw/zoom),x-1)':y='(ih-ih/zoom)/2':d={totalFrames}:s={width}x{height}:fps={fps},setsar=1",
+                $"scale={width * 2}:{height * 2},zoompan=z='1.15':d={totalFrames}:x='if(lte(on,1),(iw-iw/zoom)/2,min(iw-iw/zoom,x+1))':y='(ih-ih/zoom)/2':s={width}x{height}:fps={fps},setsar=1",
 
             SubtitleVideoEffectType.BlurredBackground =>
-                $"split[bg][fg];[bg]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},boxblur=25:5[blurred];[fg]scale={width}:{height}:force_original_aspect_ratio=decrease[scaled];[blurred][scaled]overlay=(W-w)/2:(H-h)/2,setsar=1",
+                $"split[bg][fg];[bg]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},boxblur=20:5[bgblur];[fg]scale={width}:{height}:force_original_aspect_ratio=decrease[fgscaled];[bgblur][fgscaled]overlay=(W-w)/2:(H-h)/2,setsar=1",
 
             SubtitleVideoEffectType.Vignette =>
-                $"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,vignette=PI/4,setsar=1",
+                $"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,vignette=PI/5,setsar=1",
 
             SubtitleVideoEffectType.Grayscale =>
                 $"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,hue=s=0,setsar=1",
 
             SubtitleVideoEffectType.VintageWarm =>
-                $"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,colorbalance=rs=0.15:gs=0.05:bs=-0.1,setsar=1",
+                $"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,colorbalance=rs=0.15:gs=0.05:bs=-0.15,setsar=1",
 
             _ =>
                 $"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1",
         };
     }
 }
-
