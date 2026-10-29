@@ -851,6 +851,11 @@ public static class InitMenu
                 },
                 new MenuItem
                 {
+                    Header = "Tạo video từ phụ đề & ảnh/video (Subtitle to Video Creator)...",
+                    Command = vm.ShowSubtitleVideoCreatorCommand,
+                },
+                new MenuItem
+                {
                     Header = l.GenerateTransparent,
                     Command = vm.ShowVideoTransparentSubtitlesCommand,
                 },

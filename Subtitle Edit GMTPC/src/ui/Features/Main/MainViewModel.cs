@@ -183,6 +183,7 @@ using Nikse.SubtitleEdit.Features.Video.SpeechToText;
 using Nikse.SubtitleEdit.Features.Video.SpeechToText.OpenAiCompatible;
 using Nikse.SubtitleEdit.Features.Video.VideoOcr;
 using Nikse.SubtitleEdit.Features.Video.HardsubExtractor;
+using Nikse.SubtitleEdit.Features.Video.SubtitleVideoCreator;
 using Nikse.SubtitleEdit.Features.Video.TextToSpeech;
 using Nikse.SubtitleEdit.Features.Video.TextToSpeech.ActorVoices;
 using Nikse.SubtitleEdit.Features.Video.TextToSpeech.AutoCast;
@@ -11669,6 +11670,36 @@ public partial class MainViewModel :
         PlayVideo(vp);
 
         return true;
+    }
+
+    [RelayCommand]
+    private async Task ShowSubtitleVideoCreator()
+    {
+        if (Window == null)
+        {
+            return;
+        }
+
+        var ffmpegOk = await RequireFfmpegOk();
+        if (!ffmpegOk)
+        {
+            return;
+        }
+
+        List<Paragraph>? selectedParagraphs = null;
+        if (SubtitleGridSelectedItems.Count > 0)
+        {
+            var selectedItems = SubtitleGridSelectedItems.Cast<SubtitleLineViewModel>().ToList();
+            if (selectedItems.Count > 0)
+            {
+                selectedParagraphs = selectedItems.Select(x => x.Paragraph).Where(p => p != null).Select(p => p!).ToList();
+            }
+        }
+
+        await ShowDialogAsync<SubtitleVideoCreatorWindow, SubtitleVideoCreatorViewModel>(vm =>
+        {
+            vm.Initialize(GetUpdateSubtitle(), selectedParagraphs, _videoFileName);
+        });
     }
 
     [RelayCommand]
