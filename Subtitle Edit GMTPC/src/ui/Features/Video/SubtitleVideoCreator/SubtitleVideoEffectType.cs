@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Nikse.SubtitleEdit.Logic.Config;
+using System;
 using System.Collections.Generic;
 
 namespace Nikse.SubtitleEdit.Features.Video.SubtitleVideoCreator;
@@ -20,67 +21,58 @@ public class SubtitleVideoEffectItem
 {
     public SubtitleVideoEffectType Type { get; set; }
     public string Name { get; set; } = string.Empty;
-    public string Description { get; set; } = string.Empty;
 
     public override string ToString() => Name;
 
     public static List<SubtitleVideoEffectItem> List()
     {
+        var l = Se.Language.Video.SubtitleVideoCreator;
         return
         [
             new SubtitleVideoEffectItem
             {
                 Type = SubtitleVideoEffectType.None,
-                Name = "Giữ nguyên (None / Fit)",
-                Description = "Hiển thị ảnh tĩnh chuẩn kích thước, tự động căn giữa khung hình"
+                Name = l.EffectNone,
             },
             new SubtitleVideoEffectItem
             {
                 Type = SubtitleVideoEffectType.KenBurnsZoomIn,
-                Name = "Ken Burns: Phóng to (Zoom In)",
-                Description = "Phóng to nhẹ nhàng từ từ 1.0x -> 1.25x vào tâm ảnh theo nhịp câu thoại"
+                Name = l.EffectZoomIn,
             },
             new SubtitleVideoEffectItem
             {
                 Type = SubtitleVideoEffectType.KenBurnsZoomOut,
-                Name = "Ken Burns: Thu nhỏ (Zoom Out)",
-                Description = "Thu nhỏ nhẹ nhàng từ 1.25x về 1.0x tạo chiều sâu không gian"
+                Name = l.EffectZoomOut,
             },
             new SubtitleVideoEffectItem
             {
                 Type = SubtitleVideoEffectType.KenBurnsPanLeft,
-                Name = "Ken Burns: Trượt Trái sang Phải",
-                Description = "Góc nhìn trượt ngang từ từ từ trái sang phải"
+                Name = l.EffectPanLeft,
             },
             new SubtitleVideoEffectItem
             {
                 Type = SubtitleVideoEffectType.KenBurnsPanRight,
-                Name = "Ken Burns: Trượt Phải sang Trái",
-                Description = "Góc nhìn trượt ngang từ từ từ phải sang trái"
+                Name = l.EffectPanRight,
             },
             new SubtitleVideoEffectItem
             {
                 Type = SubtitleVideoEffectType.BlurredBackground,
-                Name = "Mờ nền (Blurred Background 9:16 / 16:9)",
-                Description = "Ảnh phóng to làm mờ phía sau, ảnh gốc sắc nét ở giữa (chuẩn TikTok/Shorts)"
+                Name = l.EffectBlurredBackground,
             },
             new SubtitleVideoEffectItem
             {
                 Type = SubtitleVideoEffectType.Vignette,
-                Name = "Làm tối 4 góc (Vignette)",
-                Description = "Làm tối nhẹ 4 góc ảnh nghệ thuật, tạo tương phản làm nổi bật chữ phụ đề"
+                Name = l.EffectVignette,
             },
             new SubtitleVideoEffectItem
             {
                 Type = SubtitleVideoEffectType.Grayscale,
-                Name = "Đen trắng điện ảnh (Black & White)",
-                Description = "Chuyển ảnh sang tông trắng đen cổ điển, phóng sự lịch sử"
+                Name = l.EffectGrayscale,
             },
             new SubtitleVideoEffectItem
             {
                 Type = SubtitleVideoEffectType.VintageWarm,
-                Name = "Tông ấm hoài niệm (Vintage Warm)",
-                Description = "Màu ấm phim cổ điển, tăng sắc vàng cam lãng mạn"
+                Name = l.EffectVintageWarm,
             },
         ];
     }

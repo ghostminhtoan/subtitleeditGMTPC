@@ -1,5 +1,6 @@
 ﻿using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Nikse.SubtitleEdit.Logic.Config;
 using System;
 using System.IO;
 
@@ -15,7 +16,7 @@ public partial class SubtitleVideoCreatorSegment : ObservableObject
     [ObservableProperty] private TimeSpan _endTime;
     [ObservableProperty] private TimeSpan _duration;
     [ObservableProperty] private string _mediaFilePath = string.Empty;
-    [ObservableProperty] private string _mediaFileName = "(Chưa chọn ảnh/video)";
+    [ObservableProperty] private string _mediaFileName = Se.Language.Video.SubtitleVideoCreator.NoMediaSelected;
     [ObservableProperty] private SubtitleVideoEffectType _effect = SubtitleVideoEffectType.None;
     [ObservableProperty] private string _subtitleText = string.Empty;
     [ObservableProperty] private Bitmap? _thumbnail;
@@ -28,7 +29,7 @@ public partial class SubtitleVideoCreatorSegment : ObservableObject
     public void SetMedia(string filePath)
     {
         MediaFilePath = filePath;
-        MediaFileName = string.IsNullOrEmpty(filePath) ? "(Chưa chọn ảnh/video)" : Path.GetFileName(filePath);
+        MediaFileName = string.IsNullOrEmpty(filePath) ? Se.Language.Video.SubtitleVideoCreator.NoMediaSelected : Path.GetFileName(filePath);
         HasMedia = !string.IsNullOrEmpty(filePath) && File.Exists(filePath);
 
         LoadThumbnail();

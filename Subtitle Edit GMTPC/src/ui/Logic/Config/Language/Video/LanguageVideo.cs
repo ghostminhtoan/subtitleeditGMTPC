@@ -12,6 +12,7 @@ public class LanguageVideo
     public LanguageChapters Chapters { get; set; } = new();
     public LanguageVideoOcr VideoOcr { get; set; } = new();
     public LanguageBackgroundMusic BackgroundMusic { get; set; } = new();
+    public LanguageSubtitleVideoCreator SubtitleVideoCreator { get; set; } = new();
     public string GoToVideoPosition { get; set; }
     public string GoToVideoPositionDotDotDot { get; set; }
     public string GenerateBlankVideoDotDotDot { get; set; }

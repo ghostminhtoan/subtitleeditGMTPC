@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using Nikse.SubtitleEdit.Logic.Config;
+using System.Collections.Generic;
 
 namespace Nikse.SubtitleEdit.Features.Video.SubtitleVideoCreator;
 
@@ -14,6 +15,7 @@ public class SubtitleVideoResolutionPreset
 
     public static List<SubtitleVideoResolutionPreset> List()
     {
+        var l = Se.Language.Video.SubtitleVideoCreator;
         return
         [
             new SubtitleVideoResolutionPreset
@@ -26,7 +28,7 @@ public class SubtitleVideoResolutionPreset
             },
             new SubtitleVideoResolutionPreset
             {
-                Name = "16:9 Landscape - HD (1280x720) [Nhẹ / Nhanh]",
+                Name = "16:9 Landscape - HD (1280x720)",
                 Width = 1280,
                 Height = 720,
                 AspectRatio = "16:9",
@@ -34,7 +36,7 @@ public class SubtitleVideoResolutionPreset
             },
             new SubtitleVideoResolutionPreset
             {
-                Name = "16:9 Landscape - 4K Ultra HD (3840x2160) [Siêu nét]",
+                Name = "16:9 Landscape - 4K Ultra HD (3840x2160)",
                 Width = 3840,
                 Height = 2160,
                 AspectRatio = "16:9",
@@ -58,7 +60,7 @@ public class SubtitleVideoResolutionPreset
             },
             new SubtitleVideoResolutionPreset
             {
-                Name = "1:1 Square (1080x1080) [Instagram, Facebook Feed]",
+                Name = "1:1 Square (1080x1080) [Instagram, Facebook]",
                 Width = 1080,
                 Height = 1080,
                 AspectRatio = "1:1",
@@ -66,7 +68,7 @@ public class SubtitleVideoResolutionPreset
             },
             new SubtitleVideoResolutionPreset
             {
-                Name = "4:5 Portrait (1080x1350) [Instagram, Facebook Post]",
+                Name = "4:5 Portrait (1080x1350) [Instagram, Facebook]",
                 Width = 1080,
                 Height = 1350,
                 AspectRatio = "4:5",
@@ -74,7 +76,7 @@ public class SubtitleVideoResolutionPreset
             },
             new SubtitleVideoResolutionPreset
             {
-                Name = "Tùy chỉnh (Custom Width x Height)...",
+                Name = l.CustomResolution,
                 Width = 1920,
                 Height = 1080,
                 AspectRatio = "Custom",

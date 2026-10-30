@@ -111,6 +111,7 @@ public class LanguageMainMenu
     public string SmpteTiming { get; set; }
     public string WaveformToolbar { get; set; }
     public string GenerateBurnIn { get; set; }
+    public string SubtitleToVideoCreator { get; set; }
     public string GenerateTransparent { get; set; }
     public string GenerateImportShotChanges { get; set; }
     public string ListShotChanges { get; set; }
@@ -265,6 +266,7 @@ public class LanguageMainMenu
         SmpteTiming = "SMPTE timing (non-integer frame rate)";
         WaveformToolbar = "Waveform toolbar";
         GenerateBurnIn = "Generate video with _burned-in subtitles...";
+        SubtitleToVideoCreator = "Create video from _subtitles and media (Subtitle to Video Creator)...";
         GenerateTransparent = "_Generate transparent video with subtitles...";
 
         Synchronization = "S_ynchronization";

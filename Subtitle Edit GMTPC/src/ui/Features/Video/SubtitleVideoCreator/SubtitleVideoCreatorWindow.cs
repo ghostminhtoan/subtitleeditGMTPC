@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Nikse.SubtitleEdit.Features.Video.BurnIn;
 using Nikse.SubtitleEdit.Logic;
+using Nikse.SubtitleEdit.Logic.Config;
 using Nikse.SubtitleEdit.Logic.ValueConverters;
 using System;
 
@@ -17,7 +18,8 @@ public class SubtitleVideoCreatorWindow : Window
 {
     public SubtitleVideoCreatorWindow(SubtitleVideoCreatorViewModel vm)
     {
-        Title = "Tạo video từ phụ đề & ảnh/video (Subtitle to Video Creator Studio)";
+        var l = Se.Language.Video.SubtitleVideoCreator;
+        Title = l.Title;
         Width = 980;
         Height = 600;
         MinWidth = 800;
@@ -37,13 +39,13 @@ public class SubtitleVideoCreatorWindow : Window
 
         var tabStoryboard = new TabItem
         {
-            Header = "🎬 Phân cảnh & Biên tập (Storyboard)",
+            Header = l.TabStoryboard,
             Content = MakeStoryboardTab(vm, tabControl),
         };
 
         var tabOptions = new TabItem
         {
-            Header = "⚙ Tùy chọn Xuất Video & Âm thanh (Video & Audio Options)",
+            Header = l.TabOptions,
             Content = MakeOptionsTab(vm),
         };
 
@@ -90,21 +92,23 @@ public class SubtitleVideoCreatorWindow : Window
 
     private static Control MakeTopBar(SubtitleVideoCreatorViewModel vm)
     {
+        var l = Se.Language.Video.SubtitleVideoCreator;
+
         // 1. Audio selection row
-        var audioLabel = UiUtil.MakeLabel("🎵 Âm thanh:");
+        var audioLabel = UiUtil.MakeLabel(l.AudioSource);
         audioLabel.FontWeight = FontWeight.SemiBold;
         audioLabel.VerticalAlignment = VerticalAlignment.Center;
 
         var audioTextBox = UiUtil.MakeTextBox(double.NaN, vm, nameof(vm.AudioFileName));
         audioTextBox.IsReadOnly = true;
         audioTextBox.HorizontalAlignment = HorizontalAlignment.Stretch;
-        audioTextBox.PlaceholderText = "Chọn file nhạc .mp3, .wav, .m4a hoặc video để lấy tiếng...";
+        audioTextBox.PlaceholderText = l.AudioPlaceholder;
 
-        var audioBrowseBtn = UiUtil.MakeButton("Chọn audio...", vm.BrowseAudioCommand);
+        var audioBrowseBtn = UiUtil.MakeButton(l.BrowseAudio, vm.BrowseAudioCommand);
         audioBrowseBtn.Padding = new Thickness(8, 3);
         audioBrowseBtn.FontSize = 11.5;
 
-        var audioClearBtn = UiUtil.MakeButton("✕ Xóa", vm.ClearAudioCommand);
+        var audioClearBtn = UiUtil.MakeButton(l.ClearAudio, vm.ClearAudioCommand);
         audioClearBtn.Padding = new Thickness(6, 3);
         audioClearBtn.FontSize = 11.5;
 
@@ -137,21 +141,21 @@ public class SubtitleVideoCreatorWindow : Window
         audioRow.Add(audioStatusText, 0, 4);
 
         // 2. Batch Media & Global Effect Tools
-        var batchLabel = UiUtil.MakeLabel("⚡ Thao tác nhanh:");
+        var batchLabel = UiUtil.MakeLabel(l.QuickActions);
         batchLabel.FontWeight = FontWeight.SemiBold;
         batchLabel.VerticalAlignment = VerticalAlignment.Center;
 
-        var applySingleImageBtn = UiUtil.MakeButton("🖼 Gán 1 ảnh cho toàn bộ", vm.ApplySingleImageToAllCommand);
+        var applySingleImageBtn = UiUtil.MakeButton(l.ApplySingleImageToAll, vm.ApplySingleImageToAllCommand);
         applySingleImageBtn.Padding = new Thickness(8, 3);
         applySingleImageBtn.FontSize = 11.5;
-        ToolTip.SetTip(applySingleImageBtn, "Chọn 1 ảnh nền duy nhất để làm nền video cho tất cả các câu phụ đề (dạng lyric / podcast)");
+        ToolTip.SetTip(applySingleImageBtn, l.ApplySingleImageTooltip);
 
-        var autoDistributeBtn = UiUtil.MakeButton("📁 Tự động chia đều thư mục ảnh", vm.AutoDistributeImagesFromFolderCommand);
+        var autoDistributeBtn = UiUtil.MakeButton(l.AutoDistributeImages, vm.AutoDistributeImagesFromFolderCommand);
         autoDistributeBtn.Padding = new Thickness(8, 3);
         autoDistributeBtn.FontSize = 11.5;
-        ToolTip.SetTip(autoDistributeBtn, "Chọn 1 thư mục chứa nhiều ảnh, app sẽ tự động phân bổ đều các ảnh vào các phân cảnh phụ đề");
+        ToolTip.SetTip(autoDistributeBtn, l.AutoDistributeImagesTooltip);
 
-        var effectLabel = UiUtil.MakeLabel("Hiệu ứng chung:");
+        var effectLabel = UiUtil.MakeLabel(l.DefaultEffect);
         effectLabel.VerticalAlignment = VerticalAlignment.Center;
         effectLabel.Margin = new Thickness(6, 0, 0, 0);
 
@@ -163,7 +167,7 @@ public class SubtitleVideoCreatorWindow : Window
             [!SelectingItemsControl.SelectedItemProperty] = new Binding(nameof(vm.SelectedGlobalEffect)) { Mode = BindingMode.TwoWay },
         };
 
-        var applyEffectBtn = UiUtil.MakeButton("✨ Áp dụng", vm.ApplyGlobalEffectToAllCommand);
+        var applyEffectBtn = UiUtil.MakeButton(l.ApplyEffect, vm.ApplyGlobalEffectToAllCommand);
         applyEffectBtn.Padding = new Thickness(8, 3);
         applyEffectBtn.FontSize = 11.5;
 
@@ -212,6 +216,8 @@ public class SubtitleVideoCreatorWindow : Window
 
     private static Control MakePreviewAndSummaryPanel(SubtitleVideoCreatorViewModel vm, TabControl tabControl)
     {
+        var l = Se.Language.Video.SubtitleVideoCreator;
+
         // 1. Preview Container
         var previewImage = new Image
         {
@@ -223,7 +229,7 @@ public class SubtitleVideoCreatorWindow : Window
 
         var placeholderText = new TextBlock
         {
-            Text = "📷 Chưa gán ảnh nền",
+            Text = l.NoPreviewImage,
             Foreground = EditorChrome.DimTextBrush,
             FontSize = 13,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -280,7 +286,7 @@ public class SubtitleVideoCreatorWindow : Window
         };
 
         // 2. Video Quick Summary & Jump to Tab 2
-        var summaryHeader = UiUtil.MakeLabel("⚙ Cấu hình Video đang chọn:");
+        var summaryHeader = UiUtil.MakeLabel(l.CurrentConfig);
         summaryHeader.FontWeight = FontWeight.SemiBold;
         summaryHeader.FontSize = 11.5;
 
@@ -292,7 +298,7 @@ public class SubtitleVideoCreatorWindow : Window
             [!TextBlock.TextProperty] = new Binding(nameof(vm.VideoConfigSummaryText)),
         };
 
-        var openSettingsBtn = UiUtil.MakeButton("⚙ Tùy chọn Xuất Video & Âm thanh chi tiết >>", null);
+        var openSettingsBtn = UiUtil.MakeButton(l.DetailedSettingsPrompt, null);
         openSettingsBtn.Padding = new Thickness(8, 4);
         openSettingsBtn.FontSize = 11;
         openSettingsBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -323,7 +329,8 @@ public class SubtitleVideoCreatorWindow : Window
 
     private static Control MakeStoryboardPanel(SubtitleVideoCreatorViewModel vm)
     {
-        var headerText = UiUtil.MakeLabel("🎬 Danh sách phân cảnh (Storyboard Subtitle Segments):");
+        var l = Se.Language.Video.SubtitleVideoCreator;
+        var headerText = UiUtil.MakeLabel(l.StoryboardSegments);
         headerText.FontWeight = FontWeight.SemiBold;
         headerText.FontSize = 11.5;
         headerText.Margin = new Thickness(0, 0, 0, 4);
@@ -361,14 +368,14 @@ public class SubtitleVideoCreatorWindow : Window
                 {
                     Text = $"{seg.SubtitleRangeText} | {seg.TimeRangeText}",
                     FontWeight = FontWeight.Bold,
-                    Foreground = new SolidColorBrush(Color.FromRgb(0, 122, 237)), // Đậm nét trên cả Light và Dark Theme
+                    Foreground = new SolidColorBrush(Color.FromRgb(0, 122, 237)),
                     FontSize = 11.5,
                 };
 
                 var subText = new TextBlock
                 {
                     Text = seg.SubtitleText,
-                    Foreground = EditorChrome.StrongTextBrush, // FIX TRIỆT ĐỂ LỖI TRÙNG MÀU NỀN TRÊN LIGHT THEME!
+                    Foreground = EditorChrome.StrongTextBrush,
                     FontWeight = FontWeight.Medium,
                     TextTrimming = TextTrimming.CharacterEllipsis,
                     MaxLines = 2,
@@ -379,7 +386,7 @@ public class SubtitleVideoCreatorWindow : Window
 
                 var mediaNameText = new TextBlock
                 {
-                    Text = $"Nền: {seg.MediaFileName}",
+                    Text = string.Format(l.BackgroundX, seg.MediaFileName),
                     Foreground = EditorChrome.DimTextBrush,
                     FontSize = 10.5,
                     TextTrimming = TextTrimming.CharacterEllipsis,
@@ -394,7 +401,7 @@ public class SubtitleVideoCreatorWindow : Window
                 };
 
                 // 3. Right Action Buttons
-                var chooseMediaBtn = UiUtil.MakeButton("📁 Chọn ảnh...", vm.ChooseMediaForSelectedSegmentCommand);
+                var chooseMediaBtn = UiUtil.MakeButton(l.ChooseImage, vm.ChooseMediaForSelectedSegmentCommand);
                 chooseMediaBtn.Padding = new Thickness(6, 2);
                 chooseMediaBtn.FontSize = 10.5;
 
@@ -526,7 +533,7 @@ public class SubtitleVideoCreatorWindow : Window
 
         var resolutionPanel = new StackPanel { Spacing = 4, Children = { presetCombo, customRow } };
 
-        // 2. 3D Row (ảnh 2)
+        // 2. 3D Row
         var mode3D = new ComboBox
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -559,7 +566,7 @@ public class SubtitleVideoCreatorWindow : Window
             [!SelectingItemsControl.SelectedItemProperty] = new Binding(nameof(vm.SelectedVideoCrf)) { Mode = BindingMode.TwoWay },
         };
 
-        // 6. Pixel Format & Extension (ảnh 2)
+        // 6. Pixel Format & Extension
         var pixelFormatCombo = new ComboBox
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -597,15 +604,15 @@ public class SubtitleVideoCreatorWindow : Window
         };
 
         var rows = new StackPanel { Spacing = 6 };
-        rows.Children.Add(MakePropertyRow("Resolution", resolutionPanel));
+        rows.Children.Add(MakePropertyRow(Se.Language.General.Resolution, resolutionPanel));
         rows.Children.Add(MakePropertyRow("3D", mode3D));
-        rows.Children.Add(MakePropertyRow("Encoding", encoderCombo));
-        rows.Children.Add(MakePropertyRow("Preset", presetSubCombo));
-        rows.Children.Add(MakePropertyRow("CRF", crfCombo));
-        rows.Children.Add(MakePropertyRow("Pixel format", formatRow));
+        rows.Children.Add(MakePropertyRow(Se.Language.General.Encoding, encoderCombo));
+        rows.Children.Add(MakePropertyRow(Se.Language.General.Preset, presetSubCombo));
+        rows.Children.Add(MakePropertyRow(Se.Language.Video.BurnIn.Crf, crfCombo));
+        rows.Children.Add(MakePropertyRow(Se.Language.Video.BurnIn.PixelFormat, formatRow));
         rows.Children.Add(MakePropertyRow("FPS", fpsCombo));
 
-        return EditorChrome.MakeEditorSection("VIDEO OUTPUT", rows, first: true);
+        return EditorChrome.MakeEditorSection(Se.Language.Video.BurnIn.VideoOutput, rows, first: true);
     }
 
     private static Border MakeAudioSection(SubtitleVideoCreatorViewModel vm)
@@ -631,21 +638,21 @@ public class SubtitleVideoCreatorWindow : Window
             [!SelectingItemsControl.SelectedItemProperty] = new Binding(nameof(vm.SelectedAudioBitRate)) { Mode = BindingMode.TwoWay },
         };
 
-        var stereoRow = EditorChrome.MakeToggleRow(nameof(vm.AudioIsStereo), "Stereo");
+        var stereoRow = EditorChrome.MakeToggleRow(nameof(vm.AudioIsStereo), Se.Language.General.Stereo);
 
         var rows = new StackPanel { Spacing = 6 };
-        rows.Children.Add(MakePropertyRow("Encoding", encoderCombo));
-        rows.Children.Add(MakePropertyRow("Sample rate", sampleRateCombo));
-        rows.Children.Add(MakePropertyRow("Bit rate", bitRateCombo));
+        rows.Children.Add(MakePropertyRow(Se.Language.General.Encoding, encoderCombo));
+        rows.Children.Add(MakePropertyRow(Se.Language.Video.BurnIn.SampleRate, sampleRateCombo));
+        rows.Children.Add(MakePropertyRow(Se.Language.Video.BurnIn.BitRate, bitRateCombo));
         rows.Children.Add(stereoRow);
 
-        return EditorChrome.MakeEditorSection("AUDIO", rows, first: true);
+        return EditorChrome.MakeEditorSection(Se.Language.General.Audio, rows, first: true);
     }
 
     private static Border MakeTargetSizeSection(SubtitleVideoCreatorViewModel vm)
     {
-        var useToggle = EditorChrome.MakeToggleRow(nameof(vm.UseTargetFileSize), "Target file size (requires 2 pass encoding)");
-        var matchSourceToggle = EditorChrome.MakeToggleRow(nameof(vm.MatchSourceVideoSize), "Match source video size");
+        var useToggle = EditorChrome.MakeToggleRow(nameof(vm.UseTargetFileSize), Se.Language.Video.BurnIn.TargetFileSize);
+        var matchSourceToggle = EditorChrome.MakeToggleRow(nameof(vm.MatchSourceVideoSize), Se.Language.Video.BurnIn.MatchSourceVideoSize);
 
         var megabytes = EditorChrome.MakeField(nameof(vm.TargetFileSizeMb), 1, 100_000, 110, "MB");
         megabytes.HorizontalAlignment = HorizontalAlignment.Left;
@@ -653,7 +660,7 @@ public class SubtitleVideoCreatorWindow : Window
 
         var hintText = new TextBlock
         {
-            Text = "Khi bật dung lượng mục tiêu, bitrate video sẽ tự động tính toán chính xác để vừa vặn dung lượng yêu cầu.",
+            Text = Se.Language.Video.SubtitleVideoCreator.TargetSizeHint,
             Foreground = EditorChrome.DimTextBrush,
             FontSize = 11,
             TextWrapping = TextWrapping.Wrap,
@@ -666,7 +673,7 @@ public class SubtitleVideoCreatorWindow : Window
         rows.Children.Add(megabytes);
         rows.Children.Add(hintText);
 
-        return EditorChrome.MakeEditorSection("TARGET SIZE", rows, first: true);
+        return EditorChrome.MakeEditorSection(Se.Language.Video.BurnIn.TargetSize, rows, first: true);
     }
 
     private static Grid MakePropertyRow(string label, Control content)
@@ -690,8 +697,10 @@ public class SubtitleVideoCreatorWindow : Window
 
     private static Control MakeBottomBar(SubtitleVideoCreatorViewModel vm)
     {
+        var l = Se.Language.Video.SubtitleVideoCreator;
+
         // 1. Output file selection row
-        var outLabel = UiUtil.MakeLabel("📁 File đầu ra:");
+        var outLabel = UiUtil.MakeLabel(l.OutputFile);
         outLabel.FontWeight = FontWeight.SemiBold;
         outLabel.VerticalAlignment = VerticalAlignment.Center;
 
@@ -699,7 +708,7 @@ public class SubtitleVideoCreatorWindow : Window
         outTextBox.IsReadOnly = true;
         outTextBox.HorizontalAlignment = HorizontalAlignment.Stretch;
 
-        var outBrowseBtn = UiUtil.MakeButton("Đổi đường dẫn...", vm.BrowseOutputCommand);
+        var outBrowseBtn = UiUtil.MakeButton(l.ChangeOutput, vm.BrowseOutputCommand);
         outBrowseBtn.Padding = new Thickness(8, 4);
         outBrowseBtn.FontSize = 11.5;
 
@@ -751,26 +760,27 @@ public class SubtitleVideoCreatorWindow : Window
         };
 
         // 3. Action Buttons
-        var startRenderBtn = UiUtil.MakeButton("🚀 Bắt đầu tạo Video", vm.StartRenderCommand);
+        var startRenderBtn = UiUtil.MakeButton(l.StartVideoCreation, vm.StartRenderCommand);
         startRenderBtn.FontWeight = FontWeight.Bold;
         startRenderBtn.Padding = new Thickness(14, 5);
         startRenderBtn.Background = new SolidColorBrush(Color.FromRgb(30, 140, 70));
         startRenderBtn.Foreground = Brushes.White;
         startRenderBtn.Bind(Control.IsEnabledProperty, new Binding(nameof(vm.IsRendering)) { Converter = InverseBooleanConverter.Instance });
 
-        var cancelBtn = UiUtil.MakeButton("⏹ Hủy bỏ", vm.CancelRenderCommand);
+        var cancelBtn = UiUtil.MakeButton(l.Cancel, vm.CancelRenderCommand);
         cancelBtn.Padding = new Thickness(12, 5);
         cancelBtn.Bind(Control.IsEnabledProperty, new Binding(nameof(vm.IsRendering)));
 
-        var openFolderBtn = UiUtil.MakeButton("📂 Mở thư mục", vm.OpenOutputFolderCommand);
+        var openFolderBtn = UiUtil.MakeButton(l.OpenFolder, vm.OpenOutputFolderCommand);
         openFolderBtn.Padding = new Thickness(10, 5);
         openFolderBtn.Bind(Visual.IsVisibleProperty, new Binding(nameof(vm.RenderFinished)));
 
-        var playVideoBtn = UiUtil.MakeButton("▶ Phát video", vm.PlayOutputVideoCommand);
+        var playVideoBtn = UiUtil.MakeButton(l.PlayVideo, vm.PlayOutputVideoCommand);
         playVideoBtn.Padding = new Thickness(10, 5);
         playVideoBtn.Bind(Visual.IsVisibleProperty, new Binding(nameof(vm.RenderFinished)));
 
         var closeBtn = UiUtil.MakeButtonDone(null);
+        closeBtn.Content = Se.Language.General.Done;
         closeBtn.Click += (s, e) => (TopLevel.GetTopLevel(s as Control) as Window)?.Close();
         closeBtn.Padding = new Thickness(12, 5);
 
