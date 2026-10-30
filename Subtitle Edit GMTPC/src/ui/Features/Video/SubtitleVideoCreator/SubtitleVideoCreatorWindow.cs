@@ -112,15 +112,7 @@ public class SubtitleVideoCreatorWindow : Window
         audioClearBtn.Padding = new Thickness(6, 3);
         audioClearBtn.FontSize = 11.5;
 
-        var audioStatusText = new TextBlock
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            Foreground = EditorChrome.DimTextBrush,
-            FontSize = 11,
-            Margin = new Thickness(6, 0, 0, 0),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            [!TextBlock.TextProperty] = new Binding(nameof(vm.AudioStatusText)),
-        };
+        audioTextBox[!ToolTip.TipProperty] = new Binding(nameof(vm.AudioStatusText));
 
         var audioRow = new Grid
         {
@@ -131,14 +123,12 @@ public class SubtitleVideoCreatorWindow : Window
                 new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
                 new ColumnDefinition { Width = GridLength.Auto },
                 new ColumnDefinition { Width = GridLength.Auto },
-                new ColumnDefinition { Width = GridLength.Auto },
             },
         };
         audioRow.Add(audioLabel, 0, 0);
         audioRow.Add(audioTextBox, 0, 1);
         audioRow.Add(audioBrowseBtn, 0, 2);
         audioRow.Add(audioClearBtn, 0, 3);
-        audioRow.Add(audioStatusText, 0, 4);
 
         // 2. Batch Media & Global Effect Tools
         var batchLabel = UiUtil.MakeLabel(l.QuickActions);

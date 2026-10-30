@@ -724,12 +724,11 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
         {
             // 1. Generate Subtitle ASS File
             UpdateStatus(l.ExportingAssSubtitles, 5);
-            var tempAssPath = Path.Combine(tempDir, "subtitles.ass");
+            var tempAssFileName = "subtitles.ass";
+            var tempAssPath = Path.Combine(tempDir, tempAssFileName);
             var assFormat = new AdvancedSubStationAlpha();
             var assContent = assFormat.ToText(Subtitle ?? new Subtitle(), string.Empty);
-            File.WriteAllText(tempAssPath, assContent, Encoding.UTF8);
-
-            var escapedAss = tempAssPath.Replace("\\", "/").Replace(":", "\\:");
+            File.WriteAllText(tempAssPath, assContent, new UTF8Encoding(false));
 
             // Video codec & options
             var vcodec = SelectedVideoEncoding?.Codec ?? "libx264";
@@ -744,7 +743,7 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
             var encoderName = isNvenc ? "GPU NVIDIA NVENC" : "CPU";
             var crfNumber = ExtractCrf(SelectedVideoCrf);
 
-            var crfParam = isNvenc ? $"-rc:v vbr -cq:v {crfNumber} -b:v 0" : $"-crf {crfNumber}";
+            var crfParam = isNvenc ? $"-cq {crfNumber}" : $"-crf {crfNumber}";
 
             // Target size calculation (if enabled)
             string targetSizeParams = string.Empty;
@@ -773,9 +772,9 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
                 UpdateStatus(string.Format(l.RenderingSingleImageX, encoderName), 10);
 
                 var filter = SubtitleVideoEffectItem.BuildFfmpegFilter(Segments[0].Effect, targetWidth, targetHeight, totalSecs, FrameRate);
-                var fullFilter = $"{filter},ass='{escapedAss}'";
+                var fullFilter = $"{filter},ass={tempAssFileName}";
 
-                RunSinglePassFfmpeg(ffmpeg, firstMedia, OutputFileName, fullFilter, totalSecs, vcodec, preset, crfParam, pixFmt, videoTagParam, ct);
+                RunSinglePassFfmpeg(ffmpeg, firstMedia, OutputFileName, fullFilter, totalSecs, vcodec, preset, crfParam, pixFmt, videoTagParam, tempDir, ct);
             }
             else
             {
@@ -824,18 +823,20 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
                 {
                     concatContent.AppendLine($"file '{segFile.Replace("\\", "/")}'");
                 }
-                File.WriteAllText(concatListPath, concatContent.ToString(), Encoding.UTF8);
+                File.WriteAllText(concatListPath, concatContent.ToString(), new UTF8Encoding(false));
 
                 var tempConcatPath = Path.Combine(tempDir, "concatenated.mp4");
-                RunFfmpegCommand(ffmpeg, $"-y -f concat -safe 0 -i \"{concatListPath}\" -c copy \"{tempConcatPath}\"", ct);
+                RunFfmpegCommand(ffmpeg, $"-y -f concat -safe 0 -i \"{concatListPath}\" -c copy \"{tempConcatPath}\"", ct, tempDir);
 
                 // Final Pass: Merge Audio & Burn Subtitles
                 UpdateStatus(string.Format(l.MuxingAudioAndBurnInX, encoderName), 88);
 
                 var audioConfig = BuildAudioArguments(totalSecs);
-                var finalArgs = $"-y -i \"{tempConcatPath}\" {audioConfig.Inputs} -vf \"ass='{escapedAss}'\" {audioConfig.MapsAndEncoders} -c:v {vcodec} -preset {preset} {crfParam} -pix_fmt {pixFmt}{videoTagParam} \"{OutputFileName}\"";
+                var audioMap = string.IsNullOrEmpty(audioConfig.MapAudio) ? string.Empty : $" {audioConfig.MapAudio}";
+                var audioEnc = string.IsNullOrEmpty(audioConfig.AudioEncoders) ? string.Empty : $" {audioConfig.AudioEncoders}";
+                var finalArgs = $"-y -i \"{tempConcatPath}\" {audioConfig.Inputs} -filter_complex \"[0:v]ass={tempAssFileName}[vout]\" -map \"[vout]\"{audioMap}{audioEnc} -c:v {vcodec} -preset {preset} {crfParam} -pix_fmt {pixFmt}{videoTagParam} \"{OutputFileName}\"";
 
-                RunFfmpegCommand(ffmpeg, finalArgs, ct);
+                RunFfmpegCommand(ffmpeg, finalArgs, ct, tempDir);
             }
         }
         finally
@@ -854,12 +855,14 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
         }
     }
 
-    private void RunSinglePassFfmpeg(string ffmpeg, string imagePath, string outputPath, string filter, double duration, string vcodec, string preset, string crfParam, string pixFmt, string videoTagParam, CancellationToken ct)
+    private void RunSinglePassFfmpeg(string ffmpeg, string imagePath, string outputPath, string filter, double duration, string vcodec, string preset, string crfParam, string pixFmt, string videoTagParam, string tempDir, CancellationToken ct)
     {
         var audioConfig = BuildAudioArguments(duration);
-        var args = $"-y -loop 1 -t {duration.ToString(CultureInfo.InvariantCulture)} -i \"{imagePath}\" {audioConfig.Inputs} -filter_complex \"[0:v]{filter}[vout]\" -map \"[vout]\" {audioConfig.MapsAndEncoders} -c:v {vcodec} -preset {preset} {crfParam} -pix_fmt {pixFmt}{videoTagParam} \"{outputPath}\"";
+        var audioMap = string.IsNullOrEmpty(audioConfig.MapAudio) ? string.Empty : $" {audioConfig.MapAudio}";
+        var audioEnc = string.IsNullOrEmpty(audioConfig.AudioEncoders) ? string.Empty : $" {audioConfig.AudioEncoders}";
+        var args = $"-y -loop 1 -t {duration.ToString(CultureInfo.InvariantCulture)} -i \"{imagePath}\" {audioConfig.Inputs} -filter_complex \"[0:v]{filter}[vout]\" -map \"[vout]\"{audioMap}{audioEnc} -c:v {vcodec} -preset {preset} {crfParam} -pix_fmt {pixFmt}{videoTagParam} \"{outputPath}\"";
 
-        RunFfmpegCommand(ffmpeg, args, ct);
+        RunFfmpegCommand(ffmpeg, args, ct, tempDir);
     }
 
     private void RenderSingleSegmentFfmpeg(string ffmpeg, string mediaPath, string outputPath, string filter, double duration, string vcodec, string preset, string crfParam, string pixFmt, string videoTagParam, CancellationToken ct)
@@ -881,12 +884,12 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
         RunFfmpegCommand(ffmpeg, args, ct);
     }
 
-    private (string Inputs, string MapsAndEncoders) BuildAudioArguments(double duration)
+    private (string Inputs, string MapAudio, string AudioEncoders) BuildAudioArguments(double duration)
     {
         var enc = SelectedAudioEncoding ?? "aac";
         if (enc.StartsWith("none", StringComparison.OrdinalIgnoreCase))
         {
-            return (string.Empty, "-an");
+            return (string.Empty, string.Empty, "-an");
         }
 
         var sampleRate = SelectedAudioSampleRate?.Replace("Hz", string.Empty).Trim().Split(' ')[0] ?? "48000";
@@ -898,15 +901,15 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
             var audioInput = $"-i \"{AudioFileName}\"";
             if (enc.StartsWith("copy", StringComparison.OrdinalIgnoreCase))
             {
-                return (audioInput, "-map 0:v -map 1:a -c:a copy -shortest");
+                return (audioInput, "-map 1:a", "-c:a copy -shortest");
             }
             var acodec = enc.StartsWith("mp3", StringComparison.OrdinalIgnoreCase) ? "libmp3lame" : (enc.StartsWith("pcm", StringComparison.OrdinalIgnoreCase) ? "pcm_s16le" : "aac");
-            return (audioInput, $"-map 0:v -map 1:a -c:a {acodec} -ar {sampleRate} -b:a {bitRate}{stereo} -shortest");
+            return (audioInput, "-map 1:a", $"-c:a {acodec} -ar {sampleRate} -b:a {bitRate}{stereo} -shortest");
         }
         else
         {
             var audioInput = $"-f lavfi -i anullsrc=channel_layout=stereo:sample_rate={sampleRate} -t {duration.ToString(CultureInfo.InvariantCulture)}";
-            return (audioInput, $"-map 0:v -map 1:a -c:a aac -b:a {bitRate}{stereo} -shortest");
+            return (audioInput, "-map 1:a", $"-c:a aac -b:a {bitRate}{stereo} -shortest");
         }
     }
 
@@ -924,7 +927,7 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
         return long.TryParse(digits, out var val) ? val : 192;
     }
 
-    private void RunFfmpegCommand(string ffmpeg, string args, CancellationToken ct)
+    private void RunFfmpegCommand(string ffmpeg, string args, CancellationToken ct, string? workingDirectory = null)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -937,6 +940,11 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
             RedirectStandardError = true,
             RedirectStandardOutput = true,
         };
+
+        if (!string.IsNullOrEmpty(workingDirectory) && Directory.Exists(workingDirectory))
+        {
+            psi.WorkingDirectory = workingDirectory;
+        }
 
         using var process = new Process { StartInfo = psi };
         lock (_processLock)
