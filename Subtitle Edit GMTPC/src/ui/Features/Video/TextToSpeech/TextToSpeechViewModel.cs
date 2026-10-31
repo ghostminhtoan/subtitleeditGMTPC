@@ -118,6 +118,7 @@ public partial class TextToSpeechViewModel : ObservableObject
 
     // Set by the window; re-evaluates the install-status dots in the engine and model combos.
     public Action? RefreshDownloadDots { get; set; }
+    public Action<string>? OnAudioMergedAndSaved { get; set; }
 
     // The OmniVoice TTS voice-design keyword picker - one combo box per mutually exclusive
     // group. omnivoice-tts' --instruct only accepts these keyword values.
@@ -3193,6 +3194,7 @@ public partial class TextToSpeechViewModel : ObservableObject
 
         File.Move(mergedAudioFileName, audioFileName, true);
         Se.WriteToolsLog($"TTS merge done: wrote \"{audioFileName}\"");
+        OnAudioMergedAndSaved?.Invoke(audioFileName);
 
         if (DoAddBackgroundMusic)
         {

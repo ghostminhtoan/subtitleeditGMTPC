@@ -110,22 +110,6 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
     public ObservableCollection<SubtitleVideoCreatorSegment> SelectedSegments { get; } = [];
 
     // Text to Speech
-    [ObservableProperty] private ObservableCollection<ITtsEngine> _ttsEngines = [];
-    [ObservableProperty] private ITtsEngine? _selectedTtsEngine;
-    [ObservableProperty] private ObservableCollection<Voice> _ttsVoices = [];
-    [ObservableProperty] private Voice? _selectedTtsVoice;
-    [ObservableProperty] private ObservableCollection<string> _ttsLanguages = [];
-    [ObservableProperty] private string? _selectedTtsLanguage;
-    [ObservableProperty] private ObservableCollection<string> _ttsSpeeds = [];
-    [ObservableProperty] private string _selectedTtsSpeed = "0%";
-    [ObservableProperty] private ObservableCollection<string> _ttsPitches = [];
-    [ObservableProperty] private string _selectedTtsPitch = "0Hz";
-    [ObservableProperty] private bool _isTtsGenerating;
-    [ObservableProperty] private double _ttsProgressValue;
-    [ObservableProperty] private string _ttsProgressStatus = string.Empty;
-    [ObservableProperty] private bool _ttsAutoApplyToVideo = true;
-
-    private List<Voice> _allTtsVoices = [];
     private readonly IWindowService? _windowService;
     private readonly ITtsDownloadService? _ttsDownloadService;
 
@@ -141,10 +125,16 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
     private CancellationTokenSource? _cts;
     private readonly Stopwatch _stopwatch = new();
 
-    public SubtitleVideoCreatorViewModel(IWindowService? windowService = null, ITtsDownloadService? ttsDownloadService = null)
+    public TextToSpeechViewModel? TtsVm { get; }
+
+    public SubtitleVideoCreatorViewModel(
+        IWindowService? windowService = null,
+        ITtsDownloadService? ttsDownloadService = null,
+        TextToSpeechViewModel? ttsViewModel = null)
     {
         _windowService = windowService;
         _ttsDownloadService = ttsDownloadService;
+        TtsVm = ttsViewModel;
         var l = Se.Language.Video.SubtitleVideoCreator;
         AudioStatusText = l.NoAudioSelected;
         ProgressStatus = l.ReadyToCreateVideo;
@@ -182,7 +172,6 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
         AvailableEffects = new ObservableCollection<SubtitleVideoEffectItem>(SubtitleVideoEffectItem.List());
         _selectedGlobalEffect = AvailableEffects[0];
 
-        InitTtsOptions();
     }
 
     public void Initialize(Subtitle? subtitle, List<Paragraph>? selectedParagraphs, string? videoFileName)
@@ -209,6 +198,16 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
             }
         }
         OutputFileName = Path.Combine(initialDir, $"Video_Sub_{DateTime.Now:yyyyMMdd_HHmmss}{SelectedVideoExtension}");
+
+        // Initialize full TTS engine
+        if (TtsVm != null && Subtitle != null)
+        {
+            TtsVm.Initialize(Subtitle, null, videoFileName ?? string.Empty, null, Path.GetTempPath());
+            TtsVm.OnAudioMergedAndSaved = audioPath =>
+            {
+                SetAudioFromTts(audioPath);
+            };
+        }
 
         // Build segments
         BuildSegments(selectedParagraphs);
@@ -1108,240 +1107,12 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
         });
     }
 
-    private void InitTtsOptions()
+    public void SetAudioFromTts(string audioFilePath)
     {
-        TtsSpeeds = ["-50%", "-30%", "-20%", "-10%", "0%", "+10%", "+20%", "+30%", "+50%"];
-        SelectedTtsSpeed = TtsSpeeds[4];
-
-        TtsPitches = ["-50Hz", "-20Hz", "-10Hz", "0Hz", "+10Hz", "+20Hz", "+50Hz"];
-        SelectedTtsPitch = TtsPitches[3];
-
-        try
-        {
-            var engines = _ttsDownloadService != null
-                ? TtsEngineCatalog.CreateAll(_ttsDownloadService)
-                : [new EdgeTts(), new KokoroTtsCpp()];
-
-            TtsEngines = new ObservableCollection<ITtsEngine>(engines);
-            SelectedTtsEngine = TtsEngines.FirstOrDefault(e => e.Name.Equals("EdgeTts", StringComparison.OrdinalIgnoreCase)) ?? TtsEngines.FirstOrDefault();
-        }
-        catch
-        {
-            TtsEngines = [new EdgeTts()];
-            SelectedTtsEngine = TtsEngines[0];
-        }
-    }
-
-    partial void OnSelectedTtsEngineChanged(ITtsEngine? value)
-    {
-        if (value != null)
-        {
-            _ = LoadTtsVoicesAsync(value);
-        }
-    }
-
-    partial void OnSelectedTtsLanguageChanged(string? value)
-    {
-        FilterTtsVoices();
-    }
-
-    private async Task LoadTtsVoicesAsync(ITtsEngine engine)
-    {
-        try
-        {
-            var voices = await engine.GetVoices(string.Empty);
-            _allTtsVoices = voices?.ToList() ?? [];
-
-            var langSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var v in _allTtsVoices)
-            {
-                var parts = v.Name.Split('-');
-                if (parts.Length >= 2)
-                {
-                    langSet.Add($"{parts[0]}-{parts[1]}");
-                }
-            }
-
-            var langList = new List<string> { "All languages" };
-            langList.AddRange(langSet.OrderBy(x => x));
-
-            Dispatcher.UIThread.Post(() =>
-            {
-                TtsLanguages.Clear();
-                foreach (var l in langList) TtsLanguages.Add(l);
-
-                SelectedTtsLanguage = TtsLanguages.FirstOrDefault(l => l.StartsWith("vi-", StringComparison.OrdinalIgnoreCase))
-                    ?? TtsLanguages.FirstOrDefault(l => l.StartsWith("en-", StringComparison.OrdinalIgnoreCase))
-                    ?? TtsLanguages[0];
-
-                FilterTtsVoices();
-            });
-        }
-        catch (Exception ex)
-        {
-            SeLogger.Error(ex, "LoadTtsVoicesAsync failed");
-        }
-    }
-
-    private void FilterTtsVoices()
-    {
-        TtsVoices.Clear();
-        var filterLang = SelectedTtsLanguage;
-        var filtered = (string.IsNullOrEmpty(filterLang) || filterLang == "All languages")
-            ? _allTtsVoices
-            : _allTtsVoices.Where(v => v.Name.StartsWith(filterLang, StringComparison.OrdinalIgnoreCase)).ToList();
-
-        foreach (var v in filtered)
-        {
-            TtsVoices.Add(v);
-        }
-
-        SelectedTtsVoice = TtsVoices.FirstOrDefault();
-    }
-
-    [RelayCommand]
-    private async Task TestTtsVoice()
-    {
-        if (SelectedTtsEngine == null || SelectedTtsVoice == null) return;
-        var sampleText = Segments.FirstOrDefault()?.SubtitleText;
-        if (string.IsNullOrWhiteSpace(sampleText))
-        {
-            sampleText = "Xin chào, đây là giọng đọc thử nghiệm Text to Speech.";
-        }
-
-        try
-        {
-            TtsProgressStatus = "Testing voice...";
-            var tempDir = Path.Combine(Path.GetTempPath(), "SE_TtsTest");
-            Directory.CreateDirectory(tempDir);
-            var res = await SelectedTtsEngine.Speak(sampleText, tempDir, SelectedTtsVoice, null, null, null, CancellationToken.None);
-            if (!string.IsNullOrEmpty(res.FileName) && File.Exists(res.FileName))
-            {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = res.FileName,
-                    UseShellExecute = true,
-                });
-                TtsProgressStatus = $"Playing sample: {SelectedTtsVoice.Name}";
-            }
-        }
-        catch (Exception ex)
-        {
-            TtsProgressStatus = $"Test voice failed: {ex.Message}";
-        }
-    }
-
-    [RelayCommand]
-    private async Task GenerateTtsForVideo()
-    {
-        if (IsTtsGenerating || SelectedTtsEngine == null || SelectedTtsVoice == null) return;
-        var paras = Subtitle?.Paragraphs.ToList() ?? [];
-        if (paras.Count == 0)
-        {
-            TtsProgressStatus = "No subtitle lines to speak.";
-            return;
-        }
-
-        var ffmpeg = FfmpegHelper.GetFfmpegLocation();
-        if (string.IsNullOrEmpty(ffmpeg) || !File.Exists(ffmpeg))
-        {
-            TtsProgressStatus = Se.Language.Video.SubtitleVideoCreator.FfmpegNotFound;
-            return;
-        }
-
-        IsTtsGenerating = true;
-        TtsProgressValue = 0;
-        var l = Se.Language.Video.SubtitleVideoCreator;
-        var tempDir = Path.Combine(Path.GetTempPath(), $"SE_TTS_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDir);
-
-        try
-        {
-            var audioFiles = new (Paragraph p, string path)[paras.Count];
-            for (int i = 0; i < paras.Count; i++)
-            {
-                var p = paras[i];
-                TtsProgressStatus = string.Format(l.TtsGeneratingProgressX, i + 1, paras.Count);
-                TtsProgressValue = (double)i / paras.Count * 70;
-
-                var text = HtmlUtil.RemoveHtmlTags(p.Text, true);
-                if (string.IsNullOrWhiteSpace(text)) continue;
-
-                var res = await SelectedTtsEngine.Speak(text, tempDir, SelectedTtsVoice, null, null, null, CancellationToken.None);
-                if (!string.IsNullOrEmpty(res.FileName) && File.Exists(res.FileName))
-                {
-                    audioFiles[i] = (p, res.FileName);
-                }
-            }
-
-            TtsProgressStatus = "Merging and aligning TTS audio track...";
-            TtsProgressValue = 80;
-
-            var validClips = audioFiles.Where(x => !string.IsNullOrEmpty(x.path) && File.Exists(x.path)).ToList();
-            if (validClips.Count == 0)
-            {
-                TtsProgressStatus = "No audio clips were generated.";
-                return;
-            }
-
-            var totalSecs = (float)Math.Max(1.0, TotalDuration.TotalSeconds);
-            var silenceBase = Path.Combine(tempDir, "base_silence.wav");
-            var procSilence = FfmpegGenerator.GenerateEmptyAudio(silenceBase, totalSecs);
-            await procSilence.StartAndWaitAsync(CancellationToken.None);
-
-            var currentTrack = silenceBase;
-            for (int i = 0; i < validClips.Count; i++)
-            {
-                var clip = validClips[i];
-                var nextTrack = Path.Combine(tempDir, $"merged_{i}.wav");
-                var procMerge = FfmpegGenerator.MergeAudioTracks(currentTrack, clip.path, nextTrack, (float)clip.p.StartTime.TotalSeconds, true);
-                await procMerge.StartAndWaitAsync(CancellationToken.None);
-                if (File.Exists(nextTrack))
-                {
-                    currentTrack = nextTrack;
-                }
-                TtsProgressValue = 80 + (double)i / validClips.Count * 18;
-            }
-
-            var outDir = !string.IsNullOrEmpty(OutputFileName) ? Path.GetDirectoryName(OutputFileName) : Path.GetTempPath();
-            if (string.IsNullOrEmpty(outDir) || !Directory.Exists(outDir)) outDir = Path.GetTempPath();
-            var finalAudioFile = Path.Combine(outDir, $"TTS_Audio_{DateTime.Now:yyyyMMdd_HHmmss}.wav");
-            File.Copy(currentTrack, finalAudioFile, true);
-
-            if (TtsAutoApplyToVideo)
-            {
-                AudioFileName = finalAudioFile;
-                HasAudio = true;
-                AudioStatusText = string.Format("TTS ({0}): {1}", SelectedTtsVoice.Name, Path.GetFileName(finalAudioFile));
-            }
-
-            TtsProgressValue = 100;
-            TtsProgressStatus = string.Format(l.TtsGeneratedSuccessX, validClips.Count);
-        }
-        catch (Exception ex)
-        {
-            TtsProgressStatus = $"TTS Error: {ex.Message}";
-        }
-        finally
-        {
-            IsTtsGenerating = false;
-        }
-    }
-
-    [RelayCommand]
-    private async Task OpenFullTtsTool()
-    {
-        if (Window == null || _windowService == null) return;
-        try
-        {
-            var result = await _windowService.ShowDialogAsync<TextToSpeechWindow, TextToSpeechViewModel>(Window, vm =>
-            {
-                vm.Initialize(Subtitle ?? new Subtitle(), string.Empty, null, string.Empty);
-            });
-        }
-        catch (Exception ex)
-        {
-            SeLogger.Error(ex, "OpenFullTtsTool failed");
-        }
+        if (string.IsNullOrWhiteSpace(audioFilePath) || !File.Exists(audioFilePath)) return;
+        AudioFileName = audioFilePath;
+        HasAudio = true;
+        var voiceName = TtsVm?.SelectedVoice?.DisplayName ?? TtsVm?.SelectedVoice?.Name ?? "AI";
+        AudioStatusText = string.Format("TTS ({0}): {1}", voiceName, Path.GetFileName(audioFilePath));
     }
 }
