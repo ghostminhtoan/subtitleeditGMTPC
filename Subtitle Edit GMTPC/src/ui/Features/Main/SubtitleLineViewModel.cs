@@ -89,6 +89,9 @@ public partial class SubtitleLineViewModel : ObservableObject
     private string _actor;
 
     [ObservableProperty]
+    private string _media;
+
+    [ObservableProperty]
     private int _layer;
 
     [ObservableProperty]
@@ -236,6 +239,7 @@ public partial class SubtitleLineViewModel : ObservableObject
         MarginV = string.Empty;
         Style = string.Empty;
         Actor = string.Empty;
+        Media = string.Empty;
         Layer = 0;
         Id = Guid.NewGuid();
     }
@@ -257,6 +261,7 @@ public partial class SubtitleLineViewModel : ObservableObject
         _duration = p.EndTime - p.StartTime;
         _style = p.Style;
         _actor = p.Actor;
+        _media = p.Media;
         _layer = p.Layer;
         _number = p.Number;
         Language = p.Language;
@@ -297,6 +302,7 @@ public partial class SubtitleLineViewModel : ObservableObject
         Forced = paragraph.Forced;
         Style = paragraph.Style;
         Actor = paragraph.Actor;
+        Media = paragraph.Media ?? string.Empty;
         Layer = paragraph.Layer;
         Number = paragraph.Number;
         StartTime = TimeSpan.FromMilliseconds(paragraph.StartTime.TotalMilliseconds);
@@ -324,6 +330,7 @@ public partial class SubtitleLineViewModel : ObservableObject
         {
             Number = Number,
             Actor = Actor,
+            Media = Media,
             Style = Style,
             Language = Language,
             Region = Region,
@@ -1261,6 +1268,7 @@ public partial class SubtitleLineViewModel : ObservableObject
         Paragraph = p;
         Text = p.Text;
         Actor = p.Actor;
+        Media = p.Media ?? string.Empty;
         Style = p.Style;
         Layer = p.Layer;
         Extra = p.Extra;
@@ -1294,6 +1302,7 @@ public partial class SubtitleLineViewModel : ObservableObject
         }
         Text = src.Text;
         Actor = src.Actor;
+        Media = src.Media;
         Style = src.Style;
         Layer = src.Layer;
         Extra = src.Extra;

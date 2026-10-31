@@ -893,7 +893,8 @@
     "transcriptionProgressServerFormat": "Máy chủ: {0}",
     "transcriptionProgressModelFormat": "Mô hình: {0}",
     "transcriptionProgressReceivedSegmentsFormat": "Phân đoạn đã nhận ({0})",
-    "transcriptionProgressModelAuto": "(tự động)"
+    "transcriptionProgressModelAuto": "(tự động)",
+    "media": "Media"
   },
   "main": {
     "menu": {
@@ -3305,7 +3306,22 @@
       "customResolution": "Tùy chỉnh (Custom Width x Height)...",
       "effectLabel": "Hiệu ứng: {0}",
       "targetSizeHint": "Khi bật dung lượng mục tiêu, bitrate video sẽ tự động tính toán chính xác để vừa vặn dung lượng yêu cầu.",
-      "canceling": "Đang dừng tiến trình..."
+      "canceling": "Đang dừng tiến trình...",
+      "tabTextToSpeech": "Giọng đọc AI (Text to Speech)",
+      "ttsEngine": "Bộ máy TTS (Engine):",
+      "ttsVoice": "Giọng đọc (Voice):",
+      "ttsLanguage": "Ngôn ngữ:",
+      "ttsSpeed": "Tốc độ đọc:",
+      "ttsPitch": "Cao độ giọng:",
+      "ttsTestVoice": "Nghe thử giọng",
+      "ttsGenerateForVideo": "Tạo giọng đọc & Áp dụng vào Video",
+      "ttsOpenFullTool": "Mở công cụ Text to Speech đầy đủ...",
+      "ttsGeneratingProgressX": "Đang tạo giọng đọc câu {0}/{1}...",
+      "ttsGeneratedSuccessX": "Đã tạo giọng đọc và gán vào video thành công ({0} câu)!",
+      "ttsAutoApply": "Tự động gán file âm thanh TTS vào video thành phẩm (Audio track)",
+      "mediaLabel": "Media: {0}",
+      "mediaAppliedX": "Đã gán '{0}' cho {1} phân cảnh cùng nhóm media '{2}'.",
+      "selectedCountX": "Đã chọn {0}"
     }
   },
   "waveform": {

@@ -21,6 +21,10 @@ public partial class SubtitleVideoCreatorSegment : ObservableObject
     [ObservableProperty] private string _subtitleText = string.Empty;
     [ObservableProperty] private Bitmap? _thumbnail;
     [ObservableProperty] private bool _hasMedia;
+    [ObservableProperty] private string _mediaName = string.Empty;
+    [ObservableProperty] private bool _isSelected;
+
+    public bool HasMediaName => !string.IsNullOrWhiteSpace(MediaName);
 
     public double DurationSeconds => Math.Max(0.1, Duration.TotalSeconds);
 

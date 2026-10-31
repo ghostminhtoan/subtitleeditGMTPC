@@ -1,4 +1,4 @@
-using Avalonia.Media;
+﻿using Avalonia.Media;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Common.TextLengthCalculator;
 using Nikse.SubtitleEdit.Core.Enums;
@@ -236,6 +236,7 @@ public class SeGeneral
     public bool ShowColumnWpm { get; set; }
     public bool ShowColumnPixelWidth { get; set; }
     public bool ShowColumnLayer { get; set; }
+    public bool ShowColumnMedia { get; set; }
 
     /// <summary>
     /// The forced-narrative column (#14322). Off by default - only dubbing/localization
@@ -391,6 +392,7 @@ public class SeGeneral
         ShowColumnGap = false;
         ShowColumnDuration = true;
         ShowColumnTeletext = true;
+        ShowColumnMedia = false;
         TeletextAlignmentPreview = true;
     }
 

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Windows.Input;
 using Avalonia;
@@ -638,6 +638,22 @@ public static partial class InitListViewAndEditBox
                 new Binding(nameof(vm.IsFormatWebVtt)) { Source = vm, Mode = BindingMode.OneWay },
                 new Binding(nameof(vm.ShowColumnActor)) { Source = vm, Mode = BindingMode.OneWay },
             }
+        });
+
+        var mediaColumn = new SeTableViewColumn
+        {
+            Header = Se.Language.General.Media,
+            Tag = SubtitleGridColumnKeys.Media,
+            Binding = new Binding(nameof(SubtitleLineViewModel.Media)) { Mode = BindingMode.TwoWay },
+            Width = new GridLength(120),
+            CellTheme = UiUtil.TableViewCellTheme,
+            HeaderTheme = UiUtil.TableViewColumnHeaderTheme,
+        };
+        columnManager.Add(mediaColumn);
+        mediaColumn.Bind(SeTableViewColumn.IsVisibleProperty, new Binding(nameof(vm.ShowColumnMedia))
+        {
+            Source = vm,
+            Mode = BindingMode.OneWay,
         });
 
         var cpsColumn = new SeTableViewColumn
@@ -2392,6 +2408,7 @@ public static partial class InitListViewAndEditBox
         public const string ShotIn = "ShotIn";
         public const string ShotOut = "ShotOut";
         public const string Actor = "Actor";
+        public const string Media = "Media";
         public const string WebVttVoice = "WebVttVoice";
         public const string Cps = "Cps";
         public const string Wpm = "Wpm";

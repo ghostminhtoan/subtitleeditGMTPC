@@ -62,6 +62,21 @@ public class LanguageSubtitleVideoCreator
     public string EffectGrayscale { get; set; }
     public string EffectVintageWarm { get; set; }
     public string CustomResolution { get; set; }
+    public string TabTextToSpeech { get; set; }
+    public string TtsEngine { get; set; }
+    public string TtsVoice { get; set; }
+    public string TtsLanguage { get; set; }
+    public string TtsSpeed { get; set; }
+    public string TtsPitch { get; set; }
+    public string TtsTestVoice { get; set; }
+    public string TtsGenerateForVideo { get; set; }
+    public string TtsOpenFullTool { get; set; }
+    public string TtsGeneratingProgressX { get; set; }
+    public string TtsGeneratedSuccessX { get; set; }
+    public string TtsAutoApply { get; set; }
+    public string MediaLabel { get; set; }
+    public string MediaAppliedX { get; set; }
+    public string SelectedCountX { get; set; }
 
     public LanguageSubtitleVideoCreator()
     {
@@ -125,5 +140,20 @@ public class LanguageSubtitleVideoCreator
         EffectGrayscale = "Black & White";
         EffectVintageWarm = "Vintage Warm";
         CustomResolution = "Custom (Width x Height)...";
+        TabTextToSpeech = "Text to Speech (TTS)";
+        TtsEngine = "TTS Engine:";
+        TtsVoice = "Voice:";
+        TtsLanguage = "Language:";
+        TtsSpeed = "Speed / Rate:";
+        TtsPitch = "Pitch:";
+        TtsTestVoice = "Test Voice";
+        TtsGenerateForVideo = "Generate Speech & Set as Video Audio";
+        TtsOpenFullTool = "Open Full Text-to-Speech Tool...";
+        TtsGeneratingProgressX = "Synthesizing TTS line {0}/{1}...";
+        TtsGeneratedSuccessX = "TTS audio generated and applied ({0} lines)!";
+        TtsAutoApply = "Auto apply generated TTS audio to video";
+        MediaLabel = "Media: {0}";
+        MediaAppliedX = "Applied '{0}' to {1} segments with media '{2}'.";
+        SelectedCountX = "{0} selected";
     }
 }

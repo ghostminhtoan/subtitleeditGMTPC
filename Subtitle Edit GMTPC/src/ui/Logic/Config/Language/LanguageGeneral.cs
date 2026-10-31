@@ -6,6 +6,7 @@ public class LanguageGeneral
 {
     public string Abort { get; set; }
     public string Actor { get; set; }
+    public string Media { get; set; }
     public string Actors { get; set; }
     public string SetActorDotDotDot { get; set; }
     public string ActorPickerTitle { get; set; }
@@ -905,6 +906,7 @@ public class LanguageGeneral
     {
         Abort = "Abort";
         Actor = "Actor";
+        Media = "Media";
         Actors = "Actors";
         SetActorDotDotDot = "Set actor...";
         ActorPickerTitle = "Set actor";

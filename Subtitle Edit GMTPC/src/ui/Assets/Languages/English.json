@@ -899,7 +899,8 @@
     "detail": "Detail",
     "fixOcrErrors": "Fix OCR errors",
     "runningOcrXY": "Running OCR... {0}/{1}",
-    "llamaCppDownloadEnginePrompt": "llama.cpp requires the llama-server engine to be downloaded. Download now?"
+    "llamaCppDownloadEnginePrompt": "llama.cpp requires the llama-server engine to be downloaded. Download now?",
+    "media": "Media"
   },
   "main": {
     "menu": {
@@ -3355,7 +3356,22 @@
       "customResolution": "Custom (Width x Height)...",
       "effectLabel": "Effect: {0}",
       "targetSizeHint": "When target file size is enabled, video bitrate is calculated automatically to match the requested size.",
-      "canceling": "Canceling..."
+      "canceling": "Canceling...",
+      "tabTextToSpeech": "Text to Speech (TTS)",
+      "ttsEngine": "TTS Engine:",
+      "ttsVoice": "Voice:",
+      "ttsLanguage": "Language:",
+      "ttsSpeed": "Speed / Rate:",
+      "ttsPitch": "Pitch:",
+      "ttsTestVoice": "Test Voice",
+      "ttsGenerateForVideo": "Generate Speech & Set as Video Audio",
+      "ttsOpenFullTool": "Open Full Text-to-Speech Tool...",
+      "ttsGeneratingProgressX": "Synthesizing TTS line {0}/{1}...",
+      "ttsGeneratedSuccessX": "TTS audio generated and applied ({0} lines)!",
+      "ttsAutoApply": "Auto apply generated TTS audio to video",
+      "mediaLabel": "Media: {0}",
+      "mediaAppliedX": "Applied '{0}' to {1} segments with media '{2}'.",
+      "selectedCountX": "{0} selected"
     }
   },
   "waveform": {

@@ -10,6 +10,9 @@ using Nikse.SubtitleEdit.Features.Video.BurnIn;
 using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.Config;
 using Nikse.SubtitleEdit.Logic.ValueConverters;
+using Nikse.SubtitleEdit.Features.Video.TextToSpeech;
+using Nikse.SubtitleEdit.Features.Video.TextToSpeech.Engines;
+using Nikse.SubtitleEdit.Features.Video.TextToSpeech.Voices;
 using System;
 
 namespace Nikse.SubtitleEdit.Features.Video.SubtitleVideoCreator;
@@ -49,8 +52,15 @@ public class SubtitleVideoCreatorWindow : Window
             Content = MakeOptionsTab(vm),
         };
 
+        var tabTts = new TabItem
+        {
+            Header = l.TabTextToSpeech,
+            Content = MakeTextToSpeechTab(vm),
+        };
+
         tabControl.Items.Add(tabStoryboard);
         tabControl.Items.Add(tabOptions);
+        tabControl.Items.Add(tabTts);
 
         var bottomBar = MakeBottomBar(vm);
 
@@ -328,6 +338,7 @@ public class SubtitleVideoCreatorWindow : Window
         var listBox = new ListBox
         {
             Background = Brushes.Transparent,
+            SelectionMode = SelectionMode.Multiple,
             [!ItemsControl.ItemsSourceProperty] = new Binding(nameof(vm.Segments)),
             [!SelectingItemsControl.SelectedItemProperty] = new Binding(nameof(vm.SelectedSegment)) { Mode = BindingMode.TwoWay },
             ItemTemplate = new FuncDataTemplate<SubtitleVideoCreatorSegment>((seg, _) =>
@@ -353,7 +364,13 @@ public class SubtitleVideoCreatorWindow : Window
                     Child = thumbImage,
                 };
 
-                // 2. Middle Text (Range, Subtitle text, Media name)
+                // 2. Middle Text (Range, Media Tag, Subtitle text, Media name)
+                var badgePanel = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                };
+
                 var rangeBadge = new TextBlock
                 {
                     Text = $"{seg.SubtitleRangeText} | {seg.TimeRangeText}",
@@ -361,6 +378,27 @@ public class SubtitleVideoCreatorWindow : Window
                     Foreground = new SolidColorBrush(Color.FromRgb(0, 122, 237)),
                     FontSize = 11.5,
                 };
+                badgePanel.Children.Add(rangeBadge);
+
+                if (!string.IsNullOrWhiteSpace(seg.MediaName))
+                {
+                    var mediaTag = new Border
+                    {
+                        Background = new SolidColorBrush(Color.FromArgb(40, 0, 150, 255)),
+                        BorderBrush = new SolidColorBrush(Color.FromArgb(120, 0, 150, 255)),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(3),
+                        Padding = new Thickness(4, 1),
+                        Child = new TextBlock
+                        {
+                            Text = $"Media: {seg.MediaName}",
+                            Foreground = new SolidColorBrush(Color.FromRgb(80, 190, 255)),
+                            FontSize = 10,
+                            FontWeight = FontWeight.SemiBold,
+                        },
+                    };
+                    badgePanel.Children.Add(mediaTag);
+                }
 
                 var subText = new TextBlock
                 {
@@ -387,7 +425,7 @@ public class SubtitleVideoCreatorWindow : Window
                     Orientation = Orientation.Vertical,
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(6, 0),
-                    Children = { rangeBadge, subText, mediaNameText },
+                    Children = { badgePanel, subText, mediaNameText },
                 };
 
                 // 3. Right Action Buttons
@@ -440,6 +478,10 @@ public class SubtitleVideoCreatorWindow : Window
             }),
         };
 
+        ScrollViewer.SetVerticalScrollBarVisibility(listBox, ScrollBarVisibility.Auto);
+        ScrollViewer.SetHorizontalScrollBarVisibility(listBox, ScrollBarVisibility.Disabled);
+        listBox.SelectionChanged += (_, _) => vm.SyncSelectedSegments(listBox.SelectedItems);
+
         var scrollBorder = new Border
         {
             Background = EditorChrome.PanelBrush,
@@ -450,18 +492,193 @@ public class SubtitleVideoCreatorWindow : Window
             Child = listBox,
         };
 
-        return new Grid
+        var panelGrid = new Grid
         {
             RowDefinitions =
             {
                 new RowDefinition { Height = GridLength.Auto },
                 new RowDefinition { Height = new GridLength(1, GridUnitType.Star) },
             },
+        };
+        panelGrid.Add(headerText, 0, 0);
+        panelGrid.Add(scrollBorder, 1, 0);
+        return panelGrid;
+    }
+
+    private static Control MakeTextToSpeechTab(SubtitleVideoCreatorViewModel vm)
+    {
+        var l = Se.Language.Video.SubtitleVideoCreator;
+
+        // Left Column: Voice Configuration
+        var engineLabel = UiUtil.MakeLabel(l.TtsEngine);
+        engineLabel.FontWeight = FontWeight.SemiBold;
+        var engineCombo = new ComboBox
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemsSource = vm.TtsEngines,
+            [!SelectingItemsControl.SelectedItemProperty] = new Binding(nameof(vm.SelectedTtsEngine)) { Mode = BindingMode.TwoWay },
+            ItemTemplate = new FuncDataTemplate<ITtsEngine>((item, _) => new TextBlock { Text = item?.Name ?? string.Empty }),
+        };
+
+        var langLabel = UiUtil.MakeLabel(l.TtsLanguage);
+        langLabel.FontWeight = FontWeight.SemiBold;
+        var langCombo = new ComboBox
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemsSource = vm.TtsLanguages,
+            [!SelectingItemsControl.SelectedItemProperty] = new Binding(nameof(vm.SelectedTtsLanguage)) { Mode = BindingMode.TwoWay },
+        };
+
+        var voiceLabel = UiUtil.MakeLabel(l.TtsVoice);
+        voiceLabel.FontWeight = FontWeight.SemiBold;
+        var voiceCombo = new ComboBox
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemsSource = vm.TtsVoices,
+            [!SelectingItemsControl.SelectedItemProperty] = new Binding(nameof(vm.SelectedTtsVoice)) { Mode = BindingMode.TwoWay },
+            ItemTemplate = new FuncDataTemplate<Voice>((item, _) => new TextBlock { Text = item?.Name ?? string.Empty }),
+        };
+
+        var speedLabel = UiUtil.MakeLabel(l.TtsSpeed);
+        speedLabel.FontWeight = FontWeight.SemiBold;
+        var speedCombo = new ComboBox
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemsSource = vm.TtsSpeeds,
+            [!SelectingItemsControl.SelectedItemProperty] = new Binding(nameof(vm.SelectedTtsSpeed)) { Mode = BindingMode.TwoWay },
+        };
+
+        var pitchLabel = UiUtil.MakeLabel(l.TtsPitch);
+        pitchLabel.FontWeight = FontWeight.SemiBold;
+        var pitchCombo = new ComboBox
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemsSource = vm.TtsPitches,
+            [!SelectingItemsControl.SelectedItemProperty] = new Binding(nameof(vm.SelectedTtsPitch)) { Mode = BindingMode.TwoWay },
+        };
+
+        var testVoiceBtn = UiUtil.MakeButton(l.TtsTestVoice, vm.TestTtsVoiceCommand);
+        testVoiceBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
+        testVoiceBtn.Padding = new Thickness(10, 5);
+
+        var openFullToolBtn = UiUtil.MakeButton(l.TtsOpenFullTool, vm.OpenFullTtsToolCommand);
+        openFullToolBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
+        openFullToolBtn.Padding = new Thickness(10, 5);
+
+        var leftStack = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            Spacing = 6,
             Children =
             {
-                headerText,
-                scrollBorder,
+                engineLabel, engineCombo,
+                langLabel, langCombo,
+                voiceLabel, voiceCombo,
+                speedLabel, speedCombo,
+                pitchLabel, pitchCombo,
+                testVoiceBtn,
+                openFullToolBtn,
             },
+        };
+
+        var leftBorder = new Border
+        {
+            Background = EditorChrome.PanelBrush,
+            BorderBrush = EditorChrome.LineBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(12),
+            Child = leftStack,
+        };
+
+        // Right Column: Generation & Application to Video
+        var autoApplyCheck = new CheckBox
+        {
+            Content = l.TtsAutoApply,
+            [!ToggleButton.IsCheckedProperty] = new Binding(nameof(vm.TtsAutoApplyToVideo)) { Mode = BindingMode.TwoWay },
+            FontWeight = FontWeight.SemiBold,
+        };
+
+        var infoBlock = new TextBlock
+        {
+            Text = "TTS sẽ tự động tổng hợp giọng đọc AI cho toàn bộ danh sách phụ đề hiện tại, căn khớp chính xác theo mốc thời gian từng câu (khoảng lặng tự động giữ nguyên) và gán làm âm thanh nền video.",
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = EditorChrome.DimTextBrush,
+            FontSize = 11.5,
+            Margin = new Thickness(0, 4, 0, 8),
+        };
+
+        var generateBtn = UiUtil.MakeButton(l.TtsGenerateForVideo, vm.GenerateTtsForVideoCommand);
+        generateBtn.FontWeight = FontWeight.Bold;
+        generateBtn.FontSize = 12.5;
+        generateBtn.Padding = new Thickness(16, 8);
+        generateBtn.Background = new SolidColorBrush(Color.FromRgb(0, 122, 237));
+        generateBtn.Foreground = Brushes.White;
+        generateBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
+        generateBtn.Bind(Control.IsEnabledProperty, new Binding(nameof(vm.IsTtsGenerating)) { Converter = InverseBooleanConverter.Instance });
+
+        var ttsProgressBar = new ProgressBar
+        {
+            Height = 14,
+            Minimum = 0,
+            Maximum = 100,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(0, 10, 0, 4),
+            [!ProgressBar.ValueProperty] = new Binding(nameof(vm.TtsProgressValue)),
+        };
+
+        var ttsStatusText = new TextBlock
+        {
+            Foreground = EditorChrome.AccentBrush,
+            FontWeight = FontWeight.SemiBold,
+            FontSize = 11.5,
+            TextWrapping = TextWrapping.Wrap,
+            [!TextBlock.TextProperty] = new Binding(nameof(vm.TtsProgressStatus)),
+        };
+
+        var rightStack = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            Spacing = 8,
+            Children =
+            {
+                autoApplyCheck,
+                infoBlock,
+                generateBtn,
+                ttsProgressBar,
+                ttsStatusText,
+            },
+        };
+
+        var rightBorder = new Border
+        {
+            Background = EditorChrome.PanelBrush,
+            BorderBrush = EditorChrome.LineBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(12),
+            Child = rightStack,
+        };
+
+        var grid = new Grid
+        {
+            ColumnSpacing = 12,
+            ColumnDefinitions =
+            {
+                new ColumnDefinition(new GridLength(1.1, GridUnitType.Star)),
+                new ColumnDefinition(new GridLength(1.3, GridUnitType.Star)),
+            },
+            Margin = new Thickness(10, 8),
+        };
+
+        grid.Add(leftBorder, 0, 0);
+        grid.Add(rightBorder, 0, 1);
+
+        return new ScrollViewer
+        {
+            Content = grid,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
     }
 

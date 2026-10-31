@@ -27,6 +27,7 @@ namespace Nikse.SubtitleEdit.Core.Common
         public bool IsComment { get; set; }
 
         public string Actor { get; set; }
+        public string Media { get; set; } = string.Empty;
         public string Region { get; set; }
 
         public string MarginL { get; set; }
@@ -113,6 +114,7 @@ namespace Nikse.SubtitleEdit.Core.Common
             Extra = paragraph.Extra;
             IsComment = paragraph.IsComment;
             Actor = paragraph.Actor;
+            Media = paragraph.Media ?? string.Empty;
             Region = paragraph.Region;
             MarginL = paragraph.MarginL;
             MarginR = paragraph.MarginR;

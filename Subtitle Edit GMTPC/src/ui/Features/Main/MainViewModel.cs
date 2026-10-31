@@ -357,6 +357,7 @@ public partial class MainViewModel :
     [NotifyPropertyChangedFor(nameof(IsTeletextColumnVisible))]
     private bool _showColumnTeletext;
     [ObservableProperty] private bool _showColumnActor;
+    [ObservableProperty] private bool _showColumnMedia;
     [ObservableProperty] private bool _showColumnStyle;
     [ObservableProperty] private bool _showColumnCps;
     [ObservableProperty] private bool _showColumnWpm;
@@ -1162,6 +1163,7 @@ public partial class MainViewModel :
         ShowColumnShotIn = Se.Settings.General.ShowColumnShotIn;
         ShowColumnShotOut = Se.Settings.General.ShowColumnShotOut;
         ShowColumnActor = Se.Settings.General.ShowColumnActor;
+        ShowColumnMedia = Se.Settings.General.ShowColumnMedia;
         ShowColumnStyle = Se.Settings.General.ShowColumnStyle;
         ShowColumnCps = Se.Settings.General.ShowColumnCps;
         ShowColumnWpm = Se.Settings.General.ShowColumnWpm;
@@ -11673,7 +11675,7 @@ public partial class MainViewModel :
     }
 
     [RelayCommand]
-    private async Task ShowSubtitleVideoCreator()
+    private void ShowSubtitleVideoCreator()
     {
         if (Window == null)
         {
@@ -11689,14 +11691,14 @@ public partial class MainViewModel :
                 selectedParagraphs = selectedItems.Select(x => x.Paragraph).Where(p => p != null).Select(p => p!).ToList();
             }
 
-            await ShowDialogAsync<SubtitleVideoCreatorWindow, SubtitleVideoCreatorViewModel>(vm =>
+            _windowService.ShowWindow<SubtitleVideoCreatorWindow, SubtitleVideoCreatorViewModel>(Window, (window, vm) =>
             {
                 vm.Initialize(GetUpdateSubtitle(), selectedParagraphs, _videoFileName);
             });
         }
         catch (Exception ex)
         {
-            await MessageBox.Show(Window, "Lỗi mở Subtitle to Video Creator", ex.ToString(), MessageBoxButtons.OK, MessageBoxIcon.Error);
+            SeLogger.Error(ex, "Lỗi mở Subtitle to Video Creator");
         }
     }
 
@@ -15720,6 +15722,7 @@ public partial class MainViewModel :
         ShowColumnShotIn = general.ShowColumnShotIn;
         ShowColumnShotOut = general.ShowColumnShotOut;
         ShowColumnActor = general.ShowColumnActor;
+        ShowColumnMedia = general.ShowColumnMedia;
         ShowColumnStyle = general.ShowColumnStyle;
         ShowColumnCps = general.ShowColumnCps;
         ShowColumnWpm = general.ShowColumnWpm;
@@ -16484,6 +16487,14 @@ public partial class MainViewModel :
     }
 
     [RelayCommand]
+    private void ToggleShowColumnMedia()
+    {
+        Se.Settings.General.ShowColumnMedia = !Se.Settings.General.ShowColumnMedia;
+        ShowColumnMedia = Se.Settings.General.ShowColumnMedia;
+        AutoFitColumns();
+    }
+
+    [RelayCommand]
     private void ToggleShowColumnStyle()
     {
         Se.Settings.General.ShowColumnStyle = !Se.Settings.General.ShowColumnStyle;
@@ -16569,6 +16580,7 @@ public partial class MainViewModel :
             new(Se.Language.General.ShotIn, true, ShowColumnShotIn, InitListViewAndEditBox.SubtitleGridColumnKeys.ShotIn) { DefaultIsVisible = defaults.ShowColumnShotIn },
             new(Se.Language.General.ShotOut, true, ShowColumnShotOut, InitListViewAndEditBox.SubtitleGridColumnKeys.ShotOut) { DefaultIsVisible = defaults.ShowColumnShotOut },
             new(Se.Language.General.Actor, true, ShowColumnActor, InitListViewAndEditBox.SubtitleGridColumnKeys.Actor, InitListViewAndEditBox.SubtitleGridColumnKeys.WebVttVoice) { DefaultIsVisible = defaults.ShowColumnActor },
+            new(Se.Language.General.Media, true, ShowColumnMedia, InitListViewAndEditBox.SubtitleGridColumnKeys.Media) { DefaultIsVisible = defaults.ShowColumnMedia },
             new(Se.Language.General.Cps, true, ShowColumnCps, InitListViewAndEditBox.SubtitleGridColumnKeys.Cps) { DefaultIsVisible = defaults.ShowColumnCps },
             new(Se.Language.General.Wpm, true, ShowColumnWpm, InitListViewAndEditBox.SubtitleGridColumnKeys.Wpm) { DefaultIsVisible = defaults.ShowColumnWpm },
             new(Se.Language.General.PixelWidth, true, ShowColumnPixelWidth, InitListViewAndEditBox.SubtitleGridColumnKeys.PixelWidth) { DefaultIsVisible = defaults.ShowColumnPixelWidth },
@@ -16655,6 +16667,10 @@ public partial class MainViewModel :
             case InitListViewAndEditBox.SubtitleGridColumnKeys.Actor:
                 Se.Settings.General.ShowColumnActor = isVisible;
                 ShowColumnActor = isVisible;
+                break;
+            case InitListViewAndEditBox.SubtitleGridColumnKeys.Media:
+                Se.Settings.General.ShowColumnMedia = isVisible;
+                ShowColumnMedia = isVisible;
                 break;
             case InitListViewAndEditBox.SubtitleGridColumnKeys.Cps:
                 Se.Settings.General.ShowColumnCps = isVisible;
@@ -29903,6 +29919,7 @@ public partial class MainViewModel :
             Se.Settings.General.ShowColumnShotIn = ShowColumnShotIn;
             Se.Settings.General.ShowColumnShotOut = ShowColumnShotOut;
             Se.Settings.General.ShowColumnActor = ShowColumnActor;
+            Se.Settings.General.ShowColumnMedia = ShowColumnMedia;
             Se.Settings.General.ShowColumnStyle = ShowColumnStyle;
             Se.Settings.General.ShowColumnCps = ShowColumnCps;
             Se.Settings.General.ShowColumnWpm = ShowColumnWpm;
