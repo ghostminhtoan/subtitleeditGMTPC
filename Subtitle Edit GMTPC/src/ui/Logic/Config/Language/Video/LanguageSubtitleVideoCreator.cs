@@ -74,6 +74,16 @@ public class LanguageSubtitleVideoCreator
     public string TtsGeneratingProgressX { get; set; }
     public string TtsGeneratedSuccessX { get; set; }
     public string TtsAutoApply { get; set; }
+    public string AudioSourceMode { get; set; }
+    public string AudioSourceModeFile { get; set; }
+    public string AudioSourceModeTts { get; set; }
+    public string AudioSourceModeMute { get; set; }
+    public string ConfigureTtsPrompt { get; set; }
+    public string GenerateTtsNow { get; set; }
+    public string TtsAudioReady { get; set; }
+    public string GeneratingTtsForVideo { get; set; }
+    public string ApplyTtsToVideo { get; set; }
+    public string GenerateAndApplyToVideo { get; set; }
     public string MediaLabel { get; set; }
     public string MediaAppliedX { get; set; }
     public string SelectedCountX { get; set; }
@@ -152,6 +162,16 @@ public class LanguageSubtitleVideoCreator
         TtsGeneratingProgressX = "Synthesizing TTS line {0}/{1}...";
         TtsGeneratedSuccessX = "TTS audio generated and applied ({0} lines)!";
         TtsAutoApply = "Auto apply generated TTS audio to video";
+        AudioSourceMode = "Audio source:";
+        AudioSourceModeFile = "Audio file (Music/Recording)";
+        AudioSourceModeTts = "AI Voiceover (Text to Speech)";
+        AudioSourceModeMute = "No audio (Silent)";
+        ConfigureTtsPrompt = "Configure Voice (TTS) >>";
+        GenerateTtsNow = "Pre-generate TTS Audio";
+        TtsAudioReady = "TTS voiceover ready: {0}";
+        GeneratingTtsForVideo = "Synthesizing AI voiceover from subtitles...";
+        ApplyTtsToVideo = "Apply Voiceover to Video";
+        GenerateAndApplyToVideo = "Generate & Apply to Video";
         MediaLabel = "Media: {0}";
         MediaAppliedX = "Applied '{0}' to {1} segments with media '{2}'.";
         SelectedCountX = "{0} selected";

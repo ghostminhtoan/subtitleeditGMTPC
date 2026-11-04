@@ -3371,7 +3371,17 @@
       "ttsAutoApply": "Auto apply generated TTS audio to video",
       "mediaLabel": "Media: {0}",
       "mediaAppliedX": "Applied '{0}' to {1} segments with media '{2}'.",
-      "selectedCountX": "{0} selected"
+      "selectedCountX": "{0} selected",
+      "audioSourceMode": "Audio source:",
+      "audioSourceModeFile": "Audio file (Music/Recording)",
+      "audioSourceModeTts": "AI Voiceover (Text to Speech)",
+      "audioSourceModeMute": "No audio (Silent)",
+      "configureTtsPrompt": "Configure Voice (TTS) >>",
+      "generateTtsNow": "Pre-generate TTS Audio",
+      "ttsAudioReady": "TTS voiceover ready: {0}",
+      "generatingTtsForVideo": "Synthesizing AI voiceover from subtitles...",
+      "applyTtsToVideo": "Apply Voiceover to Video",
+      "generateAndApplyToVideo": "Generate & Apply to Video"
     }
   },
   "waveform": {

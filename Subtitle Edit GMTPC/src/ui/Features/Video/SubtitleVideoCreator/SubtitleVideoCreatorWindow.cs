@@ -82,7 +82,7 @@ public class SubtitleVideoCreatorWindow : Window
 
     private static Control MakeStoryboardTab(SubtitleVideoCreatorViewModel vm, TabControl tabControl)
     {
-        var topBar = MakeTopBar(vm);
+        var topBar = MakeTopBar(vm, tabControl);
         var centerGrid = MakeCenterGrid(vm, tabControl);
 
         var layout = new Grid
@@ -100,15 +100,29 @@ public class SubtitleVideoCreatorWindow : Window
         return layout;
     }
 
-    private static Control MakeTopBar(SubtitleVideoCreatorViewModel vm)
+    private static Control MakeTopBar(SubtitleVideoCreatorViewModel vm, TabControl tabControl)
     {
         var l = Se.Language.Video.SubtitleVideoCreator;
 
-        // 1. Audio selection row
-        var audioLabel = UiUtil.MakeLabel(l.AudioSource);
+        // 1. Audio Source Selector Row
+        var audioLabel = UiUtil.MakeLabel(l.AudioSourceMode);
         audioLabel.FontWeight = FontWeight.SemiBold;
         audioLabel.VerticalAlignment = VerticalAlignment.Center;
 
+        var audioModeCombo = new ComboBox
+        {
+            Width = 235,
+            FontSize = 11.5,
+            ItemsSource = new[]
+            {
+                l.AudioSourceModeFile,
+                l.AudioSourceModeTts,
+                l.AudioSourceModeMute,
+            },
+            [!SelectingItemsControl.SelectedIndexProperty] = new Binding(nameof(vm.SelectedAudioSourceMode)) { Mode = BindingMode.TwoWay },
+        };
+
+        // Panel for File Audio Mode (Mode 0)
         var audioTextBox = UiUtil.MakeTextBox(double.NaN, vm, nameof(vm.AudioFileName));
         audioTextBox.IsReadOnly = true;
         audioTextBox.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -124,21 +138,93 @@ public class SubtitleVideoCreatorWindow : Window
 
         audioTextBox[!ToolTip.TipProperty] = new Binding(nameof(vm.AudioStatusText));
 
-        var audioRow = new Grid
+        var fileAudioPanel = new Grid
         {
             ColumnSpacing = 6,
             ColumnDefinitions =
             {
-                new ColumnDefinition { Width = GridLength.Auto },
                 new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
                 new ColumnDefinition { Width = GridLength.Auto },
                 new ColumnDefinition { Width = GridLength.Auto },
             },
         };
+        fileAudioPanel.Add(audioTextBox, 0, 0);
+        fileAudioPanel.Add(audioBrowseBtn, 0, 1);
+        fileAudioPanel.Add(audioClearBtn, 0, 2);
+
+        // Panel for TTS Audio Mode (Mode 1)
+        var ttsVoiceSummaryText = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = EditorChrome.AccentBrush,
+            FontSize = 12,
+            Margin = new Thickness(4, 0),
+            [!TextBlock.TextProperty] = new Binding(nameof(vm.TtsVoiceSummaryText)),
+        };
+
+        var configTtsBtn = UiUtil.MakeButton(l.ConfigureTtsPrompt, null);
+        configTtsBtn.Padding = new Thickness(8, 3);
+        configTtsBtn.FontSize = 11.5;
+        configTtsBtn.Click += (_, _) =>
+        {
+            tabControl.SelectedIndex = 2; // Jump to TTS Tab
+        };
+
+        var preGenTtsBtn = UiUtil.MakeButton(l.GenerateTtsNow, vm.PreGenerateTtsAudioCommand);
+        preGenTtsBtn.Padding = new Thickness(8, 3);
+        preGenTtsBtn.FontSize = 11.5;
+
+        var ttsAudioPanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { ttsVoiceSummaryText, configTtsBtn, preGenTtsBtn },
+        };
+
+        // Panel for Mute Mode (Mode 2)
+        var muteText = new TextBlock
+        {
+            Text = $"({l.AudioSourceModeMute})",
+            Foreground = EditorChrome.DimTextBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            FontSize = 11.5,
+            Margin = new Thickness(4, 0),
+        };
+
+        var dynamicAudioContainer = new Grid();
+        dynamicAudioContainer.Children.Add(fileAudioPanel);
+        dynamicAudioContainer.Children.Add(ttsAudioPanel);
+        dynamicAudioContainer.Children.Add(muteText);
+
+        void UpdateAudioContainerVisibility(int mode)
+        {
+            fileAudioPanel.IsVisible = (mode == 0);
+            ttsAudioPanel.IsVisible = (mode == 1);
+            muteText.IsVisible = (mode == 2);
+        }
+
+        UpdateAudioContainerVisibility(vm.SelectedAudioSourceMode);
+        audioModeCombo.SelectionChanged += (_, _) =>
+        {
+            UpdateAudioContainerVisibility(audioModeCombo.SelectedIndex);
+            vm.UpdateTtsVoiceSummary();
+        };
+
+        var audioRow = new Grid
+        {
+            ColumnSpacing = 8,
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = GridLength.Auto },
+                new ColumnDefinition { Width = GridLength.Auto },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+            },
+        };
         audioRow.Add(audioLabel, 0, 0);
-        audioRow.Add(audioTextBox, 0, 1);
-        audioRow.Add(audioBrowseBtn, 0, 2);
-        audioRow.Add(audioClearBtn, 0, 3);
+        audioRow.Add(audioModeCombo, 0, 1);
+        audioRow.Add(dynamicAudioContainer, 0, 2);
 
         // 2. Batch Media & Global Effect Tools
         var batchLabel = UiUtil.MakeLabel(l.QuickActions);

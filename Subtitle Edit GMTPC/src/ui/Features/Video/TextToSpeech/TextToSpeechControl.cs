@@ -212,13 +212,29 @@ public class TextToSpeechControl : UserControl
 
         if (_isEmbedded)
         {
-            var buttonApply = UiUtil.MakeButton(Se.Language.General.Apply, null)
+            var l = Se.Language.Video.SubtitleVideoCreator;
+            var buttonApply = UiUtil.MakeButton(l.ApplyTtsToVideo, null)
                 .WithIconLeft("fa-solid fa-arrow-left")
                 .WithBindIsEnabled("!" + nameof(vm.IsGenerating));
             buttonApply.Click += (_, _) => _onDoneOrApply?.Invoke();
 
+            var buttonGenerateAndApply = UiUtil.MakeButton(l.GenerateAndApplyToVideo, null)
+                .WithIconLeft(IconNames.Waveform)
+                .WithBindIsEnabled("!" + nameof(vm.IsGenerating));
+            EditorChrome.AsPrimary(buttonGenerateAndApply);
+            buttonGenerateAndApply.Click += async (_, _) =>
+            {
+                var tempWav = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"TTS_VideoAudio_{DateTime.Now:yyyyMMdd_HHmmss}.wav");
+                var res = await vm.GenerateAudioForVideoCreatorAsync(tempWav, System.Threading.CancellationToken.None);
+                if (!string.IsNullOrEmpty(res) && System.IO.File.Exists(res))
+                {
+                    _onDoneOrApply?.Invoke();
+                }
+            };
+
             buttons.Children.Add(buttonCancel);
             buttons.Children.Add(buttonApply);
+            buttons.Children.Add(buttonGenerateAndApply);
             buttons.Children.Add(buttonGenerate);
         }
         else

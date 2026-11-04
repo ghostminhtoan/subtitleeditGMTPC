@@ -39,6 +39,9 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
     [ObservableProperty] private string _audioFileName = string.Empty;
     [ObservableProperty] private bool _hasAudio;
     [ObservableProperty] private string _audioStatusText = string.Empty;
+    [ObservableProperty] private int _selectedAudioSourceMode = 1; // 0: File, 1: TTS AI Voice, 2: Mute
+    [ObservableProperty] private string _ttsVoiceSummaryText = "🎙️ Text to Speech (TTS)";
+    [ObservableProperty] private bool _isGeneratingTtsAudio;
 
     [ObservableProperty] private string _outputFileName = string.Empty;
 
@@ -207,6 +210,7 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
             {
                 SetAudioFromTts(audioPath);
             };
+            UpdateTtsVoiceSummary();
         }
 
         // Build segments
@@ -703,7 +707,7 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
 
         try
         {
-            await Task.Run(() => RunRenderPipeline(ffmpeg, targetWidth, targetHeight, _cts.Token), _cts.Token);
+            await RunRenderPipelineAsync(ffmpeg, targetWidth, targetHeight, _cts.Token);
             _stopwatch.Stop();
             ProgressPercent = 100;
             ProgressStatus = string.Format(l.CompletedSuccessfullyX, _stopwatch.Elapsed.ToString("mm\\:ss"));
@@ -800,7 +804,7 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
         }
     }
 
-    private void RunRenderPipeline(string ffmpeg, int targetWidth, int targetHeight, CancellationToken ct)
+    private async Task RunRenderPipelineAsync(string ffmpeg, int targetWidth, int targetHeight, CancellationToken ct)
     {
         var tempDir = Path.Combine(Path.GetTempPath(), $"SE_VideoCreator_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
@@ -808,6 +812,36 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
 
         try
         {
+            // 0. Auto-generate TTS voiceover if mode is TTS
+            if (SelectedAudioSourceMode == 1)
+            {
+                if (string.IsNullOrEmpty(AudioFileName) || !File.Exists(AudioFileName))
+                {
+                    UpdateStatus(l.GeneratingTtsForVideo, 2);
+                    if (TtsVm == null)
+                    {
+                        throw new InvalidOperationException("Text to Speech engine is not initialized.");
+                    }
+
+                    var ttsTargetWav = Path.Combine(tempDir, "tts_voiceover.wav");
+                    var ttsResult = await TtsVm.GenerateAudioForVideoCreatorAsync(ttsTargetWav, ct);
+                    if (string.IsNullOrEmpty(ttsResult) || !File.Exists(ttsResult))
+                    {
+                        throw new InvalidOperationException("Could not generate AI voiceover from subtitles. Please verify TTS engine settings.");
+                    }
+
+                    AudioFileName = ttsResult;
+                    HasAudio = true;
+                    var voiceName = TtsVm?.SelectedVoice?.DisplayName ?? TtsVm?.SelectedVoice?.Name ?? "TTS";
+                    AudioStatusText = string.Format("TTS ({0}): {1}", voiceName, Path.GetFileName(ttsResult));
+                }
+            }
+            else if (SelectedAudioSourceMode == 2)
+            {
+                AudioFileName = string.Empty;
+                HasAudio = false;
+            }
+
             // 1. Generate Subtitle ASS File
             UpdateStatus(l.ExportingAssSubtitles, 5);
             var tempAssFileName = "subtitles.ass";
@@ -1115,4 +1149,84 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
         var voiceName = TtsVm?.SelectedVoice?.DisplayName ?? TtsVm?.SelectedVoice?.Name ?? "AI";
         AudioStatusText = string.Format("TTS ({0}): {1}", voiceName, Path.GetFileName(audioFilePath));
     }
+
+    public void UpdateTtsVoiceSummary()
+    {
+        if (TtsVm?.SelectedVoice != null && TtsVm?.SelectedEngine != null)
+        {
+            var voiceName = TtsVm.SelectedVoice.DisplayName ?? TtsVm.SelectedVoice.Name;
+            TtsVoiceSummaryText = $"🎙️ {voiceName} ({TtsVm.SelectedEngine.Name})";
+        }
+        else if (TtsVm?.SelectedEngine != null)
+        {
+            TtsVoiceSummaryText = $"🎙️ {TtsVm.SelectedEngine.Name}";
+        }
+        else
+        {
+            TtsVoiceSummaryText = "🎙️ Text to Speech (TTS)";
+        }
+    }
+
+    partial void OnSelectedAudioSourceModeChanged(int value)
+    {
+        if (value == 1) // TTS
+        {
+            UpdateTtsVoiceSummary();
+            if (string.IsNullOrEmpty(AudioFileName) || !AudioFileName.Contains("TTS_Audio", StringComparison.OrdinalIgnoreCase))
+            {
+                HasAudio = true;
+                AudioStatusText = TtsVoiceSummaryText;
+            }
+        }
+        else if (value == 0) // File
+        {
+            if (!string.IsNullOrEmpty(AudioFileName) && AudioFileName.Contains("TTS_Audio", StringComparison.OrdinalIgnoreCase))
+            {
+                AudioFileName = string.Empty;
+                HasAudio = false;
+                AudioStatusText = Se.Language.Video.SubtitleVideoCreator.NoAudioSelected;
+            }
+        }
+        else if (value == 2) // Mute
+        {
+            AudioFileName = string.Empty;
+            HasAudio = false;
+            AudioStatusText = Se.Language.Video.SubtitleVideoCreator.AudioSourceModeMute;
+        }
+    }
+
+    [RelayCommand]
+    private async Task PreGenerateTtsAudio()
+    {
+        if (TtsVm == null || IsRendering || IsGeneratingTtsAudio) return;
+        var l = Se.Language.Video.SubtitleVideoCreator;
+        try
+        {
+            IsGeneratingTtsAudio = true;
+            ProgressStatus = l.GeneratingTtsForVideo;
+            var outDir = !string.IsNullOrEmpty(OutputFileName) ? Path.GetDirectoryName(OutputFileName) : Path.GetTempPath();
+            if (string.IsNullOrEmpty(outDir) || !Directory.Exists(outDir)) outDir = Path.GetTempPath();
+            var targetWav = Path.Combine(outDir, $"TTS_Audio_{DateTime.Now:yyyyMMdd_HHmmss}.wav");
+
+            var result = await TtsVm.GenerateAudioForVideoCreatorAsync(targetWav, CancellationToken.None);
+            if (!string.IsNullOrEmpty(result) && File.Exists(result))
+            {
+                SetAudioFromTts(result);
+                ProgressStatus = string.Format(l.TtsAudioReady, Path.GetFileName(result));
+            }
+            else
+            {
+                ProgressStatus = "TTS voiceover generation was not completed.";
+            }
+        }
+        catch (Exception ex)
+        {
+            ProgressStatus = $"TTS Error: {ex.Message}";
+        }
+        finally
+        {
+            IsGeneratingTtsAudio = false;
+        }
+    }
+
 }

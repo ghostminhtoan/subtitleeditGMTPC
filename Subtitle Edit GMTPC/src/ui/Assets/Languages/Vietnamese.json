@@ -3321,7 +3321,17 @@
       "ttsAutoApply": "Tự động gán file âm thanh TTS vào video thành phẩm (Audio track)",
       "mediaLabel": "Media: {0}",
       "mediaAppliedX": "Đã gán '{0}' cho {1} phân cảnh cùng nhóm media '{2}'.",
-      "selectedCountX": "Đã chọn {0}"
+      "selectedCountX": "Đã chọn {0}",
+      "audioSourceMode": "Nguồn âm thanh:",
+      "audioSourceModeFile": "Tệp âm thanh ngoài (Nhạc/Ghi âm)",
+      "audioSourceModeTts": "Giọng đọc AI từ phụ đề (Text to Speech)",
+      "audioSourceModeMute": "Không có âm thanh (Im lặng)",
+      "configureTtsPrompt": "Cấu hình giọng đọc (TTS) >>",
+      "generateTtsNow": "Tạo trước âm thanh TTS",
+      "ttsAudioReady": "Đã có giọng đọc TTS: {0}",
+      "generatingTtsForVideo": "Đang tạo giọng đọc AI từ phụ đề...",
+      "applyTtsToVideo": "Áp dụng giọng đọc vào Video",
+      "generateAndApplyToVideo": "Tạo âm thanh & Gán ngay vào Video"
     }
   },
   "waveform": {

@@ -119,6 +119,7 @@ public partial class TextToSpeechViewModel : ObservableObject
     // Set by the window; re-evaluates the install-status dots in the engine and model combos.
     public Action? RefreshDownloadDots { get; set; }
     public Action<string>? OnAudioMergedAndSaved { get; set; }
+    public string? TargetAudioOutputPath { get; set; }
 
     // The OmniVoice TTS voice-design keyword picker - one combo box per mutually exclusive
     // group. omnivoice-tts' --instruct only accepts these keyword values.
@@ -3180,15 +3181,19 @@ public partial class TextToSpeechViewModel : ObservableObject
             return;
         }
 
-        // Save dialog with the subtitle's name as the default, instead of a folder picker plus
-        // a silently chosen name. The old exists-check fallback chain (video name -> subtitle
-        // name -> GUID) gave repeated exports to the same folder a different name every run,
-        // ending in a bare GUID (#12093). The native dialog owns the overwrite confirmation.
-        var audioFileName = await _fileHelper.PickSaveFile(Window!, ".wav", GetSuggestedMergedAudioFileName(), Se.Language.General.SaveFileAsTitle);
-        if (string.IsNullOrEmpty(audioFileName))
+        string audioFileName;
+        if (!string.IsNullOrEmpty(TargetAudioOutputPath))
         {
-            ResetGeneratingUiState();
-            return;
+            audioFileName = TargetAudioOutputPath;
+        }
+        else
+        {
+            audioFileName = await _fileHelper.PickSaveFile(Window!, ".wav", GetSuggestedMergedAudioFileName(), Se.Language.General.SaveFileAsTitle);
+            if (string.IsNullOrEmpty(audioFileName))
+            {
+                ResetGeneratingUiState();
+                return;
+            }
         }
         var outputFolder = Path.GetDirectoryName(audioFileName)!;
 
@@ -5509,4 +5514,80 @@ public partial class TextToSpeechViewModel : ObservableObject
             }
         });
     }
+
+    public async Task<string?> GenerateAudioForVideoCreatorAsync(string targetAudioPath, CancellationToken ct)
+    {
+        var engine = SelectedEngine;
+        if (engine == null)
+        {
+            return null;
+        }
+
+        var isInstalled = await IsEngineInstalled(engine);
+        if (!isInstalled)
+        {
+            return null;
+        }
+
+        var voice = SelectedVoice;
+        if (voice == null)
+        {
+            return null;
+        }
+
+        if (!await TtsVoiceInstaller.EnsureVoiceInstalled(engine, voice, Window, _windowService))
+        {
+            return null;
+        }
+
+        var oldDoGenerateVideo = DoGenerateVideoFile;
+        var oldTargetOutput = TargetAudioOutputPath;
+        try
+        {
+            DoGenerateVideoFile = false;
+            TargetAudioOutputPath = targetAudioPath;
+
+            // Generate
+            var generateSpeechResult = await GenerateSpeech(ct);
+            if (generateSpeechResult == null) return null;
+
+            // Fix speed
+            var fixSpeedResult = await FixSpeed(generateSpeechResult, ct);
+            if (fixSpeedResult == null) return null;
+
+            // Post-processing
+            var postProcessResult = await ApplyPostProcessing(fixSpeedResult, ct);
+            if (postProcessResult == null) return null;
+
+            // Merge paragraphs
+            var mergedAudioFileName = await MergeAudioParagraphs(postProcessResult, ct);
+            if (string.IsNullOrEmpty(mergedAudioFileName)) return null;
+
+            var targetDir = Path.GetDirectoryName(targetAudioPath);
+            if (!string.IsNullOrEmpty(targetDir) && !Directory.Exists(targetDir))
+            {
+                Directory.CreateDirectory(targetDir);
+            }
+
+            if (File.Exists(targetAudioPath))
+            {
+                File.Delete(targetAudioPath);
+            }
+            File.Move(mergedAudioFileName, targetAudioPath, true);
+            OnAudioMergedAndSaved?.Invoke(targetAudioPath);
+            return targetAudioPath;
+        }
+        catch (Exception ex)
+        {
+            SeLogger.Error(ex, "GenerateAudioForVideoCreatorAsync failed");
+            return null;
+        }
+        finally
+        {
+            DoGenerateVideoFile = oldDoGenerateVideo;
+            TargetAudioOutputPath = oldTargetOutput;
+            ResetGeneratingUiState();
+        }
+    }
+
 }
