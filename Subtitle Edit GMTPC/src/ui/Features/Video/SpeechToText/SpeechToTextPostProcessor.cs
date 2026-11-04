@@ -116,6 +116,13 @@ namespace Nikse.SubtitleEdit.Features.Video.SpeechToText
             {
                 var paragraph = input.Paragraphs[index];
 
+                // LuÃ´n luÃ´n lá»c bá» áº£o giÃ¡c Whisper tiáº¿ng Viá»‡t (Ghiá»n MÃ¬ GÃµ / Subscribe spam do training data)
+                if (engine == Engine.Whisper && IsVietnameseHallucination(paragraph.Text))
+                {
+                    QualityReport.Removed.Add(SpeechToTextQualityReport.MakeIssue(SpeechToTextQualityIssueType.NonSpeech, paragraph, index + 1, "Vietnamese Hallucination"));
+                    continue;
+                }
+
                 if (usePostProcessing && RemoveNonSpeechLines && SpeechToTextQualityReport.IsNonSpeechLine(paragraph.Text))
                 {
                     QualityReport.Removed.Add(SpeechToTextQualityReport.MakeIssue(SpeechToTextQualityIssueType.NonSpeech, paragraph, index + 1, string.Empty));
@@ -755,6 +762,65 @@ namespace Nikse.SubtitleEdit.Features.Video.SpeechToText
             var subtitle = new Subtitle(inputSubtitle);
             new FixOverlappingDisplayTimes().Fix(subtitle, new EmptyFixCallback());
             return subtitle;
+        }
+        private static readonly string[] VietnameseHallucinationKeywords = new[]
+        {
+            "ghi\u1EC1n m\u00EC g\u00F5",
+            "ghien mi go",
+            "h\u00E3y subscribe cho k\u00EAnh",
+            "hay subscribe cho kenh",
+            "\u0111\u1EC3 kh\u00F4ng b\u1ECF l\u1EE1 nh\u1EEFng video h\u1EA5p d\u1EABn",
+            "de khong bo lo nhung video hap dan",
+            "\u0111\u1EC3 kh\u00F4ng b\u1ECF l\u1EE1 nh\u1EEFng video m\u1EDBi nh\u1EA5t",
+            "de khong bo lo nhung video moi nhat",
+            "b\u1EA5m chu\u00F4ng \u0111\u1EC3 nh\u1EADn th\u00F4ng b\u00E1o",
+            "bam chuong de nhan thong bao",
+            "like v\u00E0 subscribe \u0111\u1EC3 \u1EE7ng h\u1ED9",
+            "like va subscribe de ung ho",
+            "like v\u00E0 subcribe \u0111\u1EC3 \u1EE7ng h\u1ED9",
+            "like va subcribe de ung ho",
+            "h\u00E3y like v\u00E0 \u0111\u0103ng k\u00FD k\u00EAnh",
+            "hay like va dang ky kenh",
+        };
+
+        public static bool IsVietnameseHallucination(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return false;
+            }
+
+            var clean = HtmlUtil.RemoveHtmlTags(text, true).Trim().ToLowerInvariant();
+
+            // 1. Chá»©a trá»±c tiáº¿p tÃªn kÃªnh/cÃ¢u áº£o giÃ¡c YouTube Ä‘áº·c trÆ°ng cá»§a Whisper tiáº¿ng Viá»‡t
+            if (clean.Contains("ghi\u1EC1n m\u00EC g\u00F5") || clean.Contains("ghien mi go"))
+            {
+                return true;
+            }
+
+            // 2. Chá»©a máº«u "hÃ£y subscribe..." hoáº·c "hÃ£y Ä‘Äƒng kÃ½ kÃªnh..."
+            if (clean.Contains("subscribe") || clean.Contains("subcribe"))
+            {
+                if (clean.Contains("k\u00EAnh") || clean.Contains("kenh") || clean.Contains("video") || clean.Contains("h\u1EA5p d\u1EABn") || clean.Contains("hap dan") || clean.Contains("\u1EE7ng h\u1ED9") || clean.Contains("ung ho"))
+                {
+                    return true;
+                }
+            }
+
+            if (clean.Contains("\u0111\u1EC3 kh\u00F4ng b\u1ECF l\u1EE1 nh\u1EEFng video") || clean.Contains("de khong bo lo nhung video"))
+            {
+                return true;
+            }
+
+            foreach (var keyword in VietnameseHallucinationKeywords)
+            {
+                if (clean.Contains(keyword))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 }

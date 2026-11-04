@@ -308,7 +308,7 @@ namespace Nikse.SubtitleEdit
                     SetupMainWindow(lifetime);
                 }
 
-#if DEBUG
+#if DEBUG && false
                 Application.Current?.AttachDeveloperTools();
 #endif
 

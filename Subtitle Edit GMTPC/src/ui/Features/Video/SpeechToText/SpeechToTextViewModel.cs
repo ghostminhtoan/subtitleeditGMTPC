@@ -1,4 +1,4 @@
-﻿using Avalonia.Controls;
+using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -2360,8 +2360,22 @@ public partial class SpeechToTextViewModel : ObservableObject
         return null;
     }
 
+    private static void RemoveVietnameseHallucinations(Subtitle transcript)
+    {
+        if (transcript == null || transcript.Paragraphs.Count == 0) return;
+        for (var i = transcript.Paragraphs.Count - 1; i >= 0; i--)
+        {
+            if (SpeechToTextPostProcessor.IsVietnameseHallucination(transcript.Paragraphs[i].Text))
+            {
+                transcript.Paragraphs.RemoveAt(i);
+            }
+        }
+        transcript.Renumber();
+    }
+
     private Subtitle PostProcess(Subtitle transcript)
     {
+        RemoveVietnameseHallucinations(transcript);
         var languageCode = SelectedLanguage?.Code;
         if (string.IsNullOrWhiteSpace(languageCode))
         {

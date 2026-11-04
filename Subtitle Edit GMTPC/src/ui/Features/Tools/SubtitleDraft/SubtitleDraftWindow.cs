@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
@@ -34,10 +34,9 @@ public class SubtitleDraftWindow : Window
         RequestedThemeVariant = ThemeVariant.Dark;
         Background = new SolidColorBrush(Color.Parse("#1E1E1E"));
 
-        EditorChrome.ApplyWindow(this, EditorWindowStyles.None);
-
         var rootGrid = new Grid
         {
+            Background = new SolidColorBrush(Color.Parse("#1E1E1E")),
             RowDefinitions =
             {
                 new RowDefinition { Height = GridLength.Auto }, // Top Tab Bar
@@ -49,25 +48,61 @@ public class SubtitleDraftWindow : Window
         // Top Header
         rootGrid.Add(MakeTopHeader(vm), 0, 0);
 
-        // Main Tab Control
+        // Main Tab Control (Parent Tabs - LuÃ´n luÃ´n ná»n Ä‘en chá»¯ tráº¯ng)
         var mainTabControl = new TabControl
         {
             Margin = new Thickness(8, 2, 8, 4),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch,
+            Background = new SolidColorBrush(Color.Parse("#1E1E1E")),
         };
 
-        var tabHardware = new TabItem { Header = "💻 Hardware info", Content = MakePlaceholderTab("Hardware Info GMTPC") };
-        var tabTutorials = new TabItem { Header = "📖 Tutorials", Content = MakePlaceholderTab("Tutorials GMTPC") };
-        var tabSubTools = new TabItem { Header = "🛠️ Subtitle Tools", Content = MakePlaceholderTab("Subtitle Tools GMTPC") };
-        var tabSubDraft = new TabItem { Header = "📋 Subtitle Draft", Content = MakePlaceholderTab("Subtitle Draft GMTPC") };
-        var tabGridEditor = new TabItem { Header = "📊 Subtitle Grid Editor", Content = MakePlaceholderTab("Subtitle Grid Editor GMTPC") };
-        var tabTextToSub = new TabItem { Header = "⚒️ Convert Text to Subtitle", Content = MakePlaceholderTab("Convert Text to Subtitle GMTPC") };
-        var tabKaraoke = new TabItem
+        TabItem MakeParentTab(string title, Control content)
         {
-            Header = "🎤 Karaoke",
-            Content = MakeKaraokeMasterTab(vm),
-        };
+            var headerBlock = new TextBlock
+            {
+                Text = title,
+                FontSize = 12.5,
+                Foreground = Brushes.White,
+                FontWeight = FontWeight.Normal,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+
+            var tabItem = new TabItem
+            {
+                Header = headerBlock,
+                Tag = title,
+                Content = content,
+                Padding = new Thickness(12, 7),
+                Background = new SolidColorBrush(Color.Parse("#1E1E1E")),
+            };
+
+            tabItem.PointerEntered += (_, _) =>
+            {
+                if (mainTabControl.SelectedItem != tabItem)
+                {
+                    headerBlock.Foreground = Brushes.White;
+                }
+            };
+
+            tabItem.PointerExited += (_, _) =>
+            {
+                if (mainTabControl.SelectedItem != tabItem)
+                {
+                    headerBlock.Foreground = new SolidColorBrush(Color.Parse("#D4D4D4"));
+                }
+            };
+
+            return tabItem;
+        }
+
+        var tabHardware = MakeParentTab("\U0001F4BB Hardware info", MakePlaceholderTab("Hardware Info GMTPC"));
+        var tabTutorials = MakeParentTab("\U0001F4D6 Tutorials", MakePlaceholderTab("Tutorials GMTPC"));
+        var tabSubTools = MakeParentTab("\uD83D\uDEE0\uFE0F Subtitle Tools", MakePlaceholderTab("Subtitle Tools GMTPC"));
+        var tabSubDraft = MakeParentTab("\U0001F4CB Subtitle Draft", MakePlaceholderTab("Subtitle Draft GMTPC"));
+        var tabGridEditor = MakeParentTab("\U0001F4CA Subtitle Grid Editor", MakePlaceholderTab("Subtitle Grid Editor GMTPC"));
+        var tabTextToSub = MakeParentTab("\u2692\uFE0F Convert Text to Subtitle", MakePlaceholderTab("Convert Text to Subtitle GMTPC"));
+        var tabKaraoke = MakeParentTab("\U0001F3A4 Karaoke", MakeKaraokeMasterTab(vm));
 
         mainTabControl.Items.Add(tabHardware);
         mainTabControl.Items.Add(tabTutorials);
@@ -77,8 +112,69 @@ public class SubtitleDraftWindow : Window
         mainTabControl.Items.Add(tabTextToSub);
         mainTabControl.Items.Add(tabKaraoke);
 
+        void UpdateParentHeaders()
+        {
+            foreach (var item in mainTabControl.Items)
+            {
+                if (item is TabItem ti && ti.Header is TextBlock tb)
+                {
+                    if (ti == mainTabControl.SelectedItem)
+                    {
+                        tb.Foreground = Brushes.White;
+                        tb.FontWeight = FontWeight.Bold;
+                        ti.Background = new SolidColorBrush(Color.Parse("#2D2D30"));
+                    }
+                    else
+                    {
+                        tb.Foreground = new SolidColorBrush(Color.Parse("#D4D4D4"));
+                        tb.FontWeight = FontWeight.Normal;
+                        ti.Background = new SolidColorBrush(Color.Parse("#1E1E1E"));
+                    }
+                }
+            }
+        }
+
+        mainTabControl.SelectionChanged += (_, _) =>
+        {
+            UpdateParentHeaders();
+        };
+
+        mainTabControl.Styles.Add(new Style(x => x.OfType<TabItem>())
+        {
+            Setters =
+            {
+                new Setter(TabItem.BackgroundProperty, new SolidColorBrush(Color.Parse("#1E1E1E"))),
+                new Setter(TabItem.ForegroundProperty, Brushes.White),
+                new Setter(TabItem.FontSizeProperty, 12.5),
+            }
+        });
+        mainTabControl.Styles.Add(new Style(x => x.OfType<TabItem>().Class(":selected"))
+        {
+            Setters =
+            {
+                new Setter(TabItem.BackgroundProperty, new SolidColorBrush(Color.Parse("#2D2D30"))),
+                new Setter(TabItem.ForegroundProperty, Brushes.White),
+                new Setter(TabItem.FontWeightProperty, FontWeight.Bold),
+            }
+        });
+        mainTabControl.Styles.Add(new Style(x => x.OfType<TabItem>().Class(":pointerover"))
+        {
+            Setters =
+            {
+                new Setter(TabItem.BackgroundProperty, new SolidColorBrush(Color.Parse("#383838"))),
+                new Setter(TabItem.ForegroundProperty, Brushes.White),
+            }
+        });
+
         mainTabControl.SelectedItem = tabKaraoke;
-        rootGrid.Add(mainTabControl, 1, 0);
+        UpdateParentHeaders();
+
+        var tabParentContainer = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#1E1E1E")),
+            Child = mainTabControl,
+        };
+        rootGrid.Add(tabParentContainer, 1, 0);
 
         // Footer
         rootGrid.Add(MakeFooter(vm), 2, 0);
