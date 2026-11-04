@@ -707,27 +707,76 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
 
         try
         {
-            await RunRenderPipelineAsync(ffmpeg, targetWidth, targetHeight, _cts.Token);
-            _stopwatch.Stop();
-            ProgressPercent = 100;
-            ProgressStatus = string.Format(l.CompletedSuccessfullyX, _stopwatch.Elapsed.ToString("mm\\:ss"));
-            FinishedVideoPath = OutputFileName;
-            RenderFinished = true;
+            // 0. Auto-generate TTS voiceover if mode is TTS
+            if (SelectedAudioSourceMode == 1)
+            {
+                if (string.IsNullOrEmpty(AudioFileName) || !File.Exists(AudioFileName))
+                {
+                    UpdateStatus(l.GeneratingTtsForVideo, 2);
+                    if (TtsVm == null)
+                    {
+                        throw new InvalidOperationException("Text to Speech engine is not initialized.");
+                    }
+
+                    var tempTtsWav = Path.Combine(Path.GetTempPath(), $"SE_TTS_{Guid.NewGuid():N}.wav");
+                    var ttsResult = await TtsVm.GenerateAudioForVideoCreatorAsync(tempTtsWav, _cts.Token);
+                    if (string.IsNullOrEmpty(ttsResult) || !File.Exists(ttsResult))
+                    {
+                        throw new InvalidOperationException("Could not generate AI voiceover from subtitles. Please verify TTS engine settings.");
+                    }
+
+                    AudioFileName = ttsResult;
+                    HasAudio = true;
+                    var voiceName = TtsVm?.SelectedVoice?.DisplayName ?? TtsVm?.SelectedVoice?.Name ?? "TTS";
+                    AudioStatusText = string.Format("TTS ({0}): {1}", voiceName, Path.GetFileName(ttsResult));
+                }
+            }
+            else if (SelectedAudioSourceMode == 2)
+            {
+                AudioFileName = string.Empty;
+                HasAudio = false;
+            }
+
+            await Task.Run(() => RunRenderPipeline(ffmpeg, targetWidth, targetHeight, _cts.Token), _cts.Token);
+
+            if (!File.Exists(OutputFileName) || new FileInfo(OutputFileName).Length == 0)
+            {
+                throw new InvalidOperationException("Rendered video file was not found or is empty.");
+            }
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                _stopwatch.Stop();
+                RenderFinished = true;
+                FinishedVideoPath = OutputFileName;
+                ProgressPercent = 100;
+                ProgressStatus = string.Format(l.CompletedSuccessfullyX, _stopwatch.Elapsed.ToString("mm\\:ss"));
+                TimeInfo = $"{Se.Language.Video.BurnIn.FromTime}: {_stopwatch.Elapsed:mm\\:ss}";
+            });
         }
         catch (OperationCanceledException)
         {
-            _stopwatch.Stop();
-            ProgressStatus = l.RenderCancelled;
-            ProgressPercent = 0;
+            Dispatcher.UIThread.Post(() =>
+            {
+                _stopwatch.Stop();
+                ProgressStatus = l.RenderCancelled;
+                ProgressPercent = 0;
+            });
         }
         catch (Exception ex)
         {
-            _stopwatch.Stop();
-            ProgressStatus = ex.Message;
+            Dispatcher.UIThread.Post(() =>
+            {
+                _stopwatch.Stop();
+                ProgressStatus = ex.Message;
+            });
         }
         finally
         {
-            IsRendering = false;
+            Dispatcher.UIThread.Post(() =>
+            {
+                IsRendering = false;
+            });
             lock (_processLock)
             {
                 _activeProcesses.Clear();
@@ -772,11 +821,23 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
             var folder = Path.GetDirectoryName(FinishedVideoPath);
             if (!string.IsNullOrEmpty(folder) && Directory.Exists(folder))
             {
-                Process.Start(new ProcessStartInfo
+                if (OperatingSystem.IsWindows())
                 {
-                    FileName = folder,
-                    UseShellExecute = true,
-                });
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = "explorer.exe",
+                        Arguments = $"/select,\"{FinishedVideoPath}\"",
+                        UseShellExecute = true,
+                    });
+                }
+                else
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = folder,
+                        UseShellExecute = true,
+                    });
+                }
             }
         }
         catch
@@ -804,44 +865,15 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
         }
     }
 
-    private async Task RunRenderPipelineAsync(string ffmpeg, int targetWidth, int targetHeight, CancellationToken ct)
+    private void RunRenderPipeline(string ffmpeg, int targetWidth, int targetHeight, CancellationToken ct)
     {
         var tempDir = Path.Combine(Path.GetTempPath(), $"SE_VideoCreator_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
         var l = Se.Language.Video.SubtitleVideoCreator;
+        var segmentsSnapshot = Segments.ToList();
 
         try
         {
-            // 0. Auto-generate TTS voiceover if mode is TTS
-            if (SelectedAudioSourceMode == 1)
-            {
-                if (string.IsNullOrEmpty(AudioFileName) || !File.Exists(AudioFileName))
-                {
-                    UpdateStatus(l.GeneratingTtsForVideo, 2);
-                    if (TtsVm == null)
-                    {
-                        throw new InvalidOperationException("Text to Speech engine is not initialized.");
-                    }
-
-                    var ttsTargetWav = Path.Combine(tempDir, "tts_voiceover.wav");
-                    var ttsResult = await TtsVm.GenerateAudioForVideoCreatorAsync(ttsTargetWav, ct);
-                    if (string.IsNullOrEmpty(ttsResult) || !File.Exists(ttsResult))
-                    {
-                        throw new InvalidOperationException("Could not generate AI voiceover from subtitles. Please verify TTS engine settings.");
-                    }
-
-                    AudioFileName = ttsResult;
-                    HasAudio = true;
-                    var voiceName = TtsVm?.SelectedVoice?.DisplayName ?? TtsVm?.SelectedVoice?.Name ?? "TTS";
-                    AudioStatusText = string.Format("TTS ({0}): {1}", voiceName, Path.GetFileName(ttsResult));
-                }
-            }
-            else if (SelectedAudioSourceMode == 2)
-            {
-                AudioFileName = string.Empty;
-                HasAudio = false;
-            }
-
             // 1. Generate Subtitle ASS File
             UpdateStatus(l.ExportingAssSubtitles, 5);
             var tempAssFileName = "subtitles.ass";
@@ -880,10 +912,10 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
 
             var videoTagParam = (vcodec == "libx265" || vcodec.StartsWith("hevc_", StringComparison.Ordinal)) ? " -tag:v hvc1" : string.Empty;
 
-            var firstMedia = Segments[0].MediaFilePath;
+            var firstMedia = segmentsSnapshot[0].MediaFilePath;
             bool singleImageForAll = !string.IsNullOrEmpty(firstMedia) &&
                                      File.Exists(firstMedia) &&
-                                     Segments.All(s => s.MediaFilePath == firstMedia && s.Effect == Segments[0].Effect);
+                                     segmentsSnapshot.All(s => s.MediaFilePath == firstMedia && s.Effect == segmentsSnapshot[0].Effect);
 
             var totalSecs = Math.Max(1.0, TotalDuration.TotalSeconds);
 
@@ -891,17 +923,17 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
             {
                 UpdateStatus(string.Format(l.RenderingSingleImageX, encoderName), 10);
 
-                var filter = SubtitleVideoEffectItem.BuildFfmpegFilter(Segments[0].Effect, targetWidth, targetHeight, totalSecs, FrameRate);
+                var filter = SubtitleVideoEffectItem.BuildFfmpegFilter(segmentsSnapshot[0].Effect, targetWidth, targetHeight, totalSecs, FrameRate);
                 var fullFilter = $"{filter},ass={tempAssFileName}";
 
                 RunSinglePassFfmpeg(ffmpeg, firstMedia, OutputFileName, fullFilter, totalSecs, vcodec, preset, crfParam, pixFmt, videoTagParam, tempDir, ct);
             }
             else
             {
-                UpdateStatus(string.Format(l.RenderingSegmentsParallelX, Segments.Count, encoderName), 10);
+                UpdateStatus(string.Format(l.RenderingSegmentsParallelX, segmentsSnapshot.Count, encoderName), 10);
 
-                var segmentFiles = new string[Segments.Count];
-                for (int i = 0; i < Segments.Count; i++)
+                var segmentFiles = new string[segmentsSnapshot.Count];
+                for (int i = 0; i < segmentsSnapshot.Count; i++)
                 {
                     segmentFiles[i] = Path.Combine(tempDir, $"seg_{i:D4}.mp4");
                 }
@@ -913,11 +945,11 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
                 };
 
                 int completedCount = 0;
-                Parallel.For(0, Segments.Count, parallelOptions, i =>
+                Parallel.For(0, segmentsSnapshot.Count, parallelOptions, i =>
                 {
                     ct.ThrowIfCancellationRequested();
 
-                    var seg = Segments[i];
+                    var seg = segmentsSnapshot[i];
                     var segOut = segmentFiles[i];
 
                     var mediaPath = seg.MediaFilePath;
@@ -931,8 +963,8 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
                     RenderSingleSegmentFfmpeg(ffmpeg, mediaPath, segOut, segFilter, seg.DurationSeconds, vcodec, preset, crfParam, pixFmt, videoTagParam, ct);
 
                     var done = Interlocked.Increment(ref completedCount);
-                    var currentProgress = 10 + (double)done / Segments.Count * 70;
-                    UpdateStatus(string.Format(l.RenderingSegmentProgressX, done, Segments.Count, encoderName), currentProgress);
+                    var currentProgress = 10 + (double)done / segmentsSnapshot.Count * 70;
+                    UpdateStatus(string.Format(l.RenderingSegmentProgressX, done, segmentsSnapshot.Count, encoderName), currentProgress);
                 });
 
                 // Concat segments
@@ -1058,7 +1090,7 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardError = true,
-            RedirectStandardOutput = true,
+            RedirectStandardOutput = false,
         };
 
         if (!string.IsNullOrEmpty(workingDirectory) && Directory.Exists(workingDirectory))
@@ -1133,8 +1165,10 @@ public partial class SubtitleVideoCreatorViewModel : ObservableObject
 
     private void UpdateStatus(string status, double percent)
     {
+        if (RenderFinished) return;
         Dispatcher.UIThread.Post(() =>
         {
+            if (RenderFinished) return;
             ProgressStatus = status;
             ProgressPercent = percent;
             TimeInfo = $"{Se.Language.Video.BurnIn.FromTime}: {_stopwatch.Elapsed:mm\\:ss}";
