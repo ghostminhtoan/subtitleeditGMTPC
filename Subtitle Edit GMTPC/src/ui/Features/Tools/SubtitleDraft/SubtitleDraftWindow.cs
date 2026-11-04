@@ -31,6 +31,7 @@ public class SubtitleDraftWindow : Window
         MinHeight = 550;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         CanResize = true;
+        RequestedThemeVariant = ThemeVariant.Dark;
         Background = new SolidColorBrush(Color.Parse("#1E1E1E"));
 
         EditorChrome.ApplyWindow(this, EditorWindowStyles.None);
@@ -167,23 +168,7 @@ public class SubtitleDraftWindow : Window
             }
         };
 
-        var btnDonate = UiUtil.MakeButton("💛 Donate", null);
-        btnDonate.Padding = new Thickness(10, 4);
-        btnDonate.FontSize = 11;
-        btnDonate.Background = new SolidColorBrush(Color.Parse("#D48800"));
-        btnDonate.Foreground = Brushes.White;
-        btnDonate.Click += (_, _) => vm.ShowToast("Cảm ơn bạn đã đồng hành và ủng hộ tác giả Ma Minh Toàn 1993!");
-
-        var btnUpdate = UiUtil.MakeButton("⬇ Update latest version", null);
-        btnUpdate.Padding = new Thickness(10, 4);
-        btnUpdate.FontSize = 11;
-        btnUpdate.Background = new SolidColorBrush(Color.Parse("#0E639C"));
-        btnUpdate.Foreground = Brushes.White;
-        btnUpdate.Click += (_, _) => vm.ShowToast("Bạn đang sử dụng phiên bản Subtitle Draft GMTPC mới nhất!");
-
         rightStack.Children.Add(btnWordWrap);
-        rightStack.Children.Add(btnDonate);
-        rightStack.Children.Add(btnUpdate);
 
         bar.Add(rightStack, 0, 1);
         return bar;
@@ -234,15 +219,52 @@ public class SubtitleDraftWindow : Window
             VerticalAlignment = VerticalAlignment.Stretch,
         };
 
-        var subZero = new TabItem { Header = "⏱️ Zero Time", Content = MakeSubTabZeroTime(vm) };
-        var subViet = new TabItem { Header = "🇻🇳 Karaoke Vietnamese", Content = MakeSubTabKaraokeViet(vm) };
-        var subEng = new TabItem { Header = "🇬🇧 Karaoke English", Content = MakeSubTabKaraokeEng(vm) };
-        var subJap = new TabItem { Header = "🗾 Karaoke Japanese", Content = MakeSubTabKaraokeJap(vm) };
-        var subJapRomaji = new TabItem { Header = "🇯🇵 Japanese to Romaji", Content = MakeSubTabJapToRomaji(vm) };
-        var subMerge = new TabItem { Header = "🔀 Karaoke Merge", Content = MakeSubTabKaraokeMerge(vm) };
-        var sub1to2 = new TabItem { Header = "🎤 1 to 2 Style Karaoke", Content = MakeSubTabOneToTwoStyle(vm) };
-        var subSync = new TabItem { Header = "🎵 Karaoke Sync", Content = MakeSubTabKaraokeSync(vm) };
-        var subEffect = new TabItem { Header = "✨ Effect", Content = MakeSubTabEffect(vm) };
+        TabItem MakeSubTab(string title, Control content)
+        {
+            var headerBlock = new TextBlock
+            {
+                Text = title,
+                FontSize = 12.0,
+                Foreground = new SolidColorBrush(Color.Parse("#D4D4D4")),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+
+            var tabItem = new TabItem
+            {
+                Header = headerBlock,
+                Tag = title,
+                Content = content,
+                Padding = new Thickness(10, 6),
+            };
+
+            tabItem.PointerEntered += (_, _) =>
+            {
+                if (karaokeTabControl.SelectedItem != tabItem)
+                {
+                    headerBlock.Foreground = Brushes.White;
+                }
+            };
+
+            tabItem.PointerExited += (_, _) =>
+            {
+                if (karaokeTabControl.SelectedItem != tabItem)
+                {
+                    headerBlock.Foreground = new SolidColorBrush(Color.Parse("#D4D4D4"));
+                }
+            };
+
+            return tabItem;
+        }
+
+        var subZero = MakeSubTab("⏱️ Zero Time", MakeSubTabZeroTime(vm));
+        var subViet = MakeSubTab("🇻🇳 Karaoke Vietnamese", MakeSubTabKaraokeViet(vm));
+        var subEng = MakeSubTab("🇬🇧 Karaoke English", MakeSubTabKaraokeEng(vm));
+        var subJap = MakeSubTab("🗾 Karaoke Japanese", MakeSubTabKaraokeJap(vm));
+        var subJapRomaji = MakeSubTab("🇯🇵 Japanese to Romaji", MakeSubTabJapToRomaji(vm));
+        var subMerge = MakeSubTab("🔀 Karaoke Merge", MakeSubTabKaraokeMerge(vm));
+        var sub1to2 = MakeSubTab("🎤 1 to 2 Style Karaoke", MakeSubTabOneToTwoStyle(vm));
+        var subSync = MakeSubTab("🎵 Karaoke Sync", MakeSubTabKaraokeSync(vm));
+        var subEffect = MakeSubTab("✨ Effect", MakeSubTabEffect(vm));
 
         karaokeTabControl.Items.Add(subZero);
         karaokeTabControl.Items.Add(subViet);
@@ -254,11 +276,33 @@ public class SubtitleDraftWindow : Window
         karaokeTabControl.Items.Add(subSync);
         karaokeTabControl.Items.Add(subEffect);
 
+        void UpdateHeaders()
+        {
+            foreach (var item in karaokeTabControl.Items)
+            {
+                if (item is TabItem ti && ti.Header is TextBlock tb)
+                {
+                    if (ti == karaokeTabControl.SelectedItem)
+                    {
+                        tb.Foreground = new SolidColorBrush(Color.Parse("#38B6FF"));
+                        tb.FontWeight = FontWeight.Bold;
+                    }
+                    else
+                    {
+                        tb.Foreground = new SolidColorBrush(Color.Parse("#D4D4D4"));
+                        tb.FontWeight = FontWeight.Normal;
+                    }
+                }
+            }
+        }
+
         karaokeTabControl.SelectionChanged += (_, _) =>
         {
+            UpdateHeaders();
+
             if (karaokeTabControl.SelectedItem is TabItem ti)
             {
-                var h = ti.Header?.ToString() ?? "";
+                var h = ti.Tag?.ToString() ?? (ti.Header is TextBlock tb ? tb.Text : ti.Header?.ToString()) ?? "";
                 if (h.Contains("Zero Time")) vm.ActiveTabFooter = "Tác giả: Ma Minh Toàn 1993 | Zero Time GMTPC | Đặt toàn bộ time code về 00:00:00,000";
                 else if (h.Contains("Vietnamese")) vm.ActiveTabFooter = "Tác giả: Ma Minh Toàn 1993 | Karaoke Vietnamese GMTPC";
                 else if (h.Contains("English")) vm.ActiveTabFooter = "Author: Ma Minh Toàn 1993 | Karaoke English GMTPC";
@@ -270,6 +314,33 @@ public class SubtitleDraftWindow : Window
                 else if (h.Contains("Effect")) vm.ActiveTabFooter = "Tác giả: Ma Minh Toàn 1993 | Effect GMTPC | Tạo hiệu ứng ASS Override Tags";
             }
         };
+
+        karaokeTabControl.Styles.Add(new Style(x => x.OfType<TabItem>())
+        {
+            Setters =
+            {
+                new Setter(TabItem.ForegroundProperty, new SolidColorBrush(Color.Parse("#D4D4D4"))),
+                new Setter(TabItem.FontSizeProperty, 12.0),
+            }
+        });
+        karaokeTabControl.Styles.Add(new Style(x => x.OfType<TabItem>().Class(":selected"))
+        {
+            Setters =
+            {
+                new Setter(TabItem.ForegroundProperty, new SolidColorBrush(Color.Parse("#38B6FF"))),
+                new Setter(TabItem.FontWeightProperty, FontWeight.Bold),
+            }
+        });
+        karaokeTabControl.Styles.Add(new Style(x => x.OfType<TabItem>().Class(":pointerover"))
+        {
+            Setters =
+            {
+                new Setter(TabItem.ForegroundProperty, Brushes.White),
+            }
+        });
+
+        karaokeTabControl.SelectedItem = subZero;
+        UpdateHeaders();
 
         return karaokeTabControl;
     }
