@@ -184,6 +184,7 @@ using Nikse.SubtitleEdit.Features.Video.SpeechToText.OpenAiCompatible;
 using Nikse.SubtitleEdit.Features.Video.VideoOcr;
 using Nikse.SubtitleEdit.Features.Video.HardsubExtractor;
 using Nikse.SubtitleEdit.Features.Video.SubtitleVideoCreator;
+using Nikse.SubtitleEdit.Features.Tools.SubtitleDraft;
 using Nikse.SubtitleEdit.Features.Video.TextToSpeech;
 using Nikse.SubtitleEdit.Features.Video.TextToSpeech.ActorVoices;
 using Nikse.SubtitleEdit.Features.Video.TextToSpeech.AutoCast;
@@ -11702,6 +11703,26 @@ public partial class MainViewModel :
         }
     }
 
+    [RelayCommand]
+    private void ShowToolsSubtitleDraft()
+    {
+        if (Window == null)
+        {
+            return;
+        }
+
+        try
+        {
+            _windowService.ShowWindow<SubtitleDraftWindow, SubtitleDraftViewModel>(Window, (window, vm) =>
+            {
+                vm.Initialize(GetUpdateSubtitle());
+            });
+        }
+        catch (Exception ex)
+        {
+            SeLogger.Error(ex, "Loi mo Subtitle Draft - GMTPC");
+        }
+    }
     [RelayCommand]
     private async Task ShowVideoBurnIn()
     {

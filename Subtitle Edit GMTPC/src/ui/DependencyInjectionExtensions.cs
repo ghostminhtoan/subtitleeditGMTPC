@@ -168,6 +168,7 @@ using Nikse.SubtitleEdit.Features.Video.CutVideo;
 using Nikse.SubtitleEdit.Features.Video.VideoSpeed;
 using Nikse.SubtitleEdit.Features.Video.HardsubExtractor;
 using Nikse.SubtitleEdit.Features.Video.SubtitleVideoCreator;
+using Nikse.SubtitleEdit.Features.Tools.SubtitleDraft;
 using Nikse.SubtitleEdit.Features.Video.EmbeddedSubtitlesEdit;
 using Nikse.SubtitleEdit.Features.Video.GoToVideoPosition;
 using Nikse.SubtitleEdit.Features.Video.OpenFromUrl;
@@ -441,6 +442,7 @@ public static class DependencyInjectionExtensions
         collection.AddTransient<VideoOcrViewModel>();
         collection.AddTransient<HardsubExtractorViewModel>();
         collection.AddTransient<SubtitleVideoCreatorViewModel>();
+        collection.AddTransient<SubtitleDraftViewModel>();
         collection.AddTransient<DCinemaInteropPropertiesViewModel>();
         collection.AddTransient<DCinemaSmptePropertiesViewModel>();
         collection.AddTransient<DownloadFfmpegViewModel>();

@@ -613,6 +613,12 @@ public static class InitMenu
             Header = l.SplitSubtitle,
             Command = vm.ShowToolsSplitCommand,
         });
+        menuItemTools.Items.Add(new Separator());
+        menuItemTools.Items.Add(new MenuItem
+        {
+            Header = "Subtitle Draft - GMTPC...",
+            Command = vm.ShowToolsSubtitleDraftCommand,
+        });
 
         vm.MenuPlugins.Header = Se.Language.Plugins.Title;
         vm.MenuPlugins.IsVisible = Se.Settings.Appearance.ShowPluginsMenu;
