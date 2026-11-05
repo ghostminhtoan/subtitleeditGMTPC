@@ -1,4 +1,4 @@
-﻿using Nikse.SubtitleEdit.UiLogic.Export;
+using Nikse.SubtitleEdit.UiLogic.Export;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -10997,6 +10997,7 @@ public partial class MainViewModel :
             ResetSubtitle();
 
             _subtitle = result.TranscribedSubtitle;
+            SpeechToTextViewModel.RemoveVietnameseHallucinations(_subtitle);
 
             if (SelectedSubtitleFormat is AdvancedSubStationAlpha)
             {

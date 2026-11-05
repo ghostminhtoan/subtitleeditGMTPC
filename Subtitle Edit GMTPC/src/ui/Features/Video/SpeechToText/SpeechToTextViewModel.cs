@@ -2360,7 +2360,7 @@ public partial class SpeechToTextViewModel : ObservableObject
         return null;
     }
 
-    private static void RemoveVietnameseHallucinations(Subtitle transcript)
+    public static void RemoveVietnameseHallucinations(Subtitle? transcript)
     {
         if (transcript == null || transcript.Paragraphs.Count == 0) return;
         for (var i = transcript.Paragraphs.Count - 1; i >= 0; i--)
@@ -2867,6 +2867,7 @@ public partial class SpeechToTextViewModel : ObservableObject
 
         Se.WriteToolsLog(sbLog.ToString().Trim());
 
+        RemoveVietnameseHallucinations(transcribedSubtitle);
         var anyLinesTranscribed = transcribedSubtitle != null && transcribedSubtitle.Paragraphs.Count > 0;
 
         // A crashed engine leaves the same empty result as a clean run that found no speech, and

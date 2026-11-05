@@ -1,4 +1,4 @@
-﻿using Avalonia.Media;
+using Avalonia.Media;
 using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Core.Dictionaries;
 using Nikse.SubtitleEdit.Core.Forms;
@@ -9,6 +9,8 @@ using Nikse.SubtitleEdit.UiLogic.AudioToText;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Globalization;
+using System.Text;
 
 namespace Nikse.SubtitleEdit.Features.Video.SpeechToText
 {
@@ -763,25 +765,27 @@ namespace Nikse.SubtitleEdit.Features.Video.SpeechToText
             new FixOverlappingDisplayTimes().Fix(subtitle, new EmptyFixCallback());
             return subtitle;
         }
-        private static readonly string[] VietnameseHallucinationKeywords = new[]
+        public static string RemoveVietnameseDiacritics(string text)
         {
-            "ghi\u1EC1n m\u00EC g\u00F5",
-            "ghien mi go",
-            "h\u00E3y subscribe cho k\u00EAnh",
-            "hay subscribe cho kenh",
-            "\u0111\u1EC3 kh\u00F4ng b\u1ECF l\u1EE1 nh\u1EEFng video h\u1EA5p d\u1EABn",
-            "de khong bo lo nhung video hap dan",
-            "\u0111\u1EC3 kh\u00F4ng b\u1ECF l\u1EE1 nh\u1EEFng video m\u1EDBi nh\u1EA5t",
-            "de khong bo lo nhung video moi nhat",
-            "b\u1EA5m chu\u00F4ng \u0111\u1EC3 nh\u1EADn th\u00F4ng b\u00E1o",
-            "bam chuong de nhan thong bao",
-            "like v\u00E0 subscribe \u0111\u1EC3 \u1EE7ng h\u1ED9",
-            "like va subscribe de ung ho",
-            "like v\u00E0 subcribe \u0111\u1EC3 \u1EE7ng h\u1ED9",
-            "like va subcribe de ung ho",
-            "h\u00E3y like v\u00E0 \u0111\u0103ng k\u00FD k\u00EAnh",
-            "hay like va dang ky kenh",
-        };
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return string.Empty;
+            }
+
+            var normalized = text.Normalize(NormalizationForm.FormD);
+            var sb = new StringBuilder();
+            foreach (var c in normalized)
+            {
+                if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
+                {
+                    sb.Append(c);
+                }
+            }
+
+            return sb.ToString().Normalize(NormalizationForm.FormC)
+                .Replace('đ', 'd')
+                .Replace('Đ', 'D');
+        }
 
         public static bool IsVietnameseHallucination(string text)
         {
@@ -790,34 +794,37 @@ namespace Nikse.SubtitleEdit.Features.Video.SpeechToText
                 return false;
             }
 
-            var clean = HtmlUtil.RemoveHtmlTags(text, true).Trim().ToLowerInvariant();
+            var clean = HtmlUtil.RemoveHtmlTags(text, true).Trim().ToLowerInvariant().Normalize(NormalizationForm.FormC);
+            var cleanNoDiacritics = RemoveVietnameseDiacritics(clean).ToLowerInvariant();
 
-            // 1. Chá»©a trá»±c tiáº¿p tÃªn kÃªnh/cÃ¢u áº£o giÃ¡c YouTube Ä‘áº·c trÆ°ng cá»§a Whisper tiáº¿ng Viá»‡t
-            if (clean.Contains("ghi\u1EC1n m\u00EC g\u00F5") || clean.Contains("ghien mi go"))
+            // 1. Kênh / cụm từ ảo giác đặc trưng của Whisper tiếng Việt (Ghiền Mì Gõ)
+            if (cleanNoDiacritics.Contains("ghien mi go") || clean.Contains("ghi\u1EC1n m\u00EC g\u00F5"))
             {
                 return true;
             }
 
-            // 2. Chá»©a máº«u "hÃ£y subscribe..." hoáº·c "hÃ£y Ä‘Äƒng kÃ½ kÃªnh..."
-            if (clean.Contains("subscribe") || clean.Contains("subcribe"))
+            // 2. Mẫu Subscribe / Like / Đăng ký kênh YouTube do training data
+            if (cleanNoDiacritics.Contains("subscribe") || cleanNoDiacritics.Contains("subcribe") || cleanNoDiacritics.Contains("dang ky"))
             {
-                if (clean.Contains("k\u00EAnh") || clean.Contains("kenh") || clean.Contains("video") || clean.Contains("h\u1EA5p d\u1EABn") || clean.Contains("hap dan") || clean.Contains("\u1EE7ng h\u1ED9") || clean.Contains("ung ho"))
+                if (cleanNoDiacritics.Contains("kenh") || cleanNoDiacritics.Contains("video") ||
+                    cleanNoDiacritics.Contains("hap dan") || cleanNoDiacritics.Contains("ung ho") ||
+                    cleanNoDiacritics.Contains("chuong") || cleanNoDiacritics.Contains("moi nhat") ||
+                    cleanNoDiacritics.Contains("theo doi"))
                 {
                     return true;
                 }
             }
 
-            if (clean.Contains("\u0111\u1EC3 kh\u00F4ng b\u1ECF l\u1EE1 nh\u1EEFng video") || clean.Contains("de khong bo lo nhung video"))
+            // 3. Mẫu "để không bỏ lỡ những video..."
+            if (cleanNoDiacritics.Contains("de khong bo lo") && (cleanNoDiacritics.Contains("video") || cleanNoDiacritics.Contains("tap")))
             {
                 return true;
             }
 
-            foreach (var keyword in VietnameseHallucinationKeywords)
+            // 4. Mẫu bấm chuông thông báo
+            if (cleanNoDiacritics.Contains("bam chuong") || cleanNoDiacritics.Contains("nhan thong bao"))
             {
-                if (clean.Contains(keyword))
-                {
-                    return true;
-                }
+                return true;
             }
 
             return false;

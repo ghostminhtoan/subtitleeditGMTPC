@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
@@ -13,7 +13,7 @@ using Nikse.SubtitleEdit.Logic;
 
 namespace Nikse.SubtitleEdit.Features.Tools.SubtitleDraft;
 
-public class SubtitleDraftWindow : Window
+public partial class SubtitleDraftWindow : Window
 {
     private readonly SubtitleDraftViewModel _vm;
     private readonly List<TextBox> _wrappedTextBoxes = new();
@@ -68,19 +68,28 @@ public class SubtitleDraftWindow : Window
                 VerticalAlignment = VerticalAlignment.Center,
             };
 
+            var headerBorder = new Border
+            {
+                Background = new SolidColorBrush(Color.Parse("#1E1E1E")),
+                Padding = new Thickness(12, 7),
+                Child = headerBlock
+            };
+
             var tabItem = new TabItem
             {
-                Header = headerBlock,
+                Header = headerBorder,
                 Tag = title,
                 Content = content,
-                Padding = new Thickness(12, 7),
+                Padding = new Thickness(0),
                 Background = new SolidColorBrush(Color.Parse("#1E1E1E")),
+                Foreground = Brushes.White,
             };
 
             tabItem.PointerEntered += (_, _) =>
             {
                 if (mainTabControl.SelectedItem != tabItem)
                 {
+                    headerBorder.Background = new SolidColorBrush(Color.Parse("#383838"));
                     headerBlock.Foreground = Brushes.White;
                 }
             };
@@ -89,6 +98,7 @@ public class SubtitleDraftWindow : Window
             {
                 if (mainTabControl.SelectedItem != tabItem)
                 {
+                    headerBorder.Background = new SolidColorBrush(Color.Parse("#1E1E1E"));
                     headerBlock.Foreground = new SolidColorBrush(Color.Parse("#D4D4D4"));
                 }
             };
@@ -96,12 +106,12 @@ public class SubtitleDraftWindow : Window
             return tabItem;
         }
 
-        var tabHardware = MakeParentTab("\U0001F4BB Hardware info", MakePlaceholderTab("Hardware Info GMTPC"));
-        var tabTutorials = MakeParentTab("\U0001F4D6 Tutorials", MakePlaceholderTab("Tutorials GMTPC"));
-        var tabSubTools = MakeParentTab("\uD83D\uDEE0\uFE0F Subtitle Tools", MakePlaceholderTab("Subtitle Tools GMTPC"));
-        var tabSubDraft = MakeParentTab("\U0001F4CB Subtitle Draft", MakePlaceholderTab("Subtitle Draft GMTPC"));
-        var tabGridEditor = MakeParentTab("\U0001F4CA Subtitle Grid Editor", MakePlaceholderTab("Subtitle Grid Editor GMTPC"));
-        var tabTextToSub = MakeParentTab("\u2692\uFE0F Convert Text to Subtitle", MakePlaceholderTab("Convert Text to Subtitle GMTPC"));
+        var tabHardware = MakeParentTab("\U0001F4BB Hardware info", MakeHardwareInfoTab(vm));
+        var tabTutorials = MakeParentTab("\U0001F4D6 Tutorials", MakeTutorialsTab(vm));
+        var tabSubTools = MakeParentTab("\uD83D\uDEE0\uFE0F Subtitle Tools", MakeSubtitleToolsMasterTab(vm));
+        var tabSubDraft = MakeParentTab("\U0001F4CB Subtitle Draft", MakeSubtitleDraftMasterTab(vm));
+        var tabGridEditor = MakeParentTab("\U0001F4CA Subtitle Grid Editor", MakeSubtitleGridEditorTab(vm));
+        var tabTextToSub = MakeParentTab("\u2692\uFE0F Convert Text to Subtitle", MakeConvertTextToSubMasterTab(vm));
         var tabKaraoke = MakeParentTab("\U0001F3A4 Karaoke", MakeKaraokeMasterTab(vm));
 
         mainTabControl.Items.Add(tabHardware);
@@ -116,18 +126,20 @@ public class SubtitleDraftWindow : Window
         {
             foreach (var item in mainTabControl.Items)
             {
-                if (item is TabItem ti && ti.Header is TextBlock tb)
+                if (item is TabItem ti && ti.Header is Border bd && bd.Child is TextBlock tb)
                 {
                     if (ti == mainTabControl.SelectedItem)
                     {
                         tb.Foreground = Brushes.White;
                         tb.FontWeight = FontWeight.Bold;
+                        bd.Background = new SolidColorBrush(Color.Parse("#2D2D30"));
                         ti.Background = new SolidColorBrush(Color.Parse("#2D2D30"));
                     }
                     else
                     {
                         tb.Foreground = new SolidColorBrush(Color.Parse("#D4D4D4"));
                         tb.FontWeight = FontWeight.Normal;
+                        bd.Background = new SolidColorBrush(Color.Parse("#1E1E1E"));
                         ti.Background = new SolidColorBrush(Color.Parse("#1E1E1E"));
                     }
                 }
@@ -321,22 +333,34 @@ public class SubtitleDraftWindow : Window
             {
                 Text = title,
                 FontSize = 12.0,
-                Foreground = new SolidColorBrush(Color.Parse("#D4D4D4")),
+                Foreground = Brushes.White,
+                FontWeight = FontWeight.Normal,
                 VerticalAlignment = VerticalAlignment.Center,
+            };
+
+            var headerBorder = new Border
+            {
+                Background = new SolidColorBrush(Color.Parse("#252526")),
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(10, 5),
+                Child = headerBlock
             };
 
             var tabItem = new TabItem
             {
-                Header = headerBlock,
+                Header = headerBorder,
                 Tag = title,
                 Content = content,
-                Padding = new Thickness(10, 6),
+                Padding = new Thickness(2),
+                Background = new SolidColorBrush(Color.Parse("#1E1E1E")),
+                Foreground = Brushes.White,
             };
 
             tabItem.PointerEntered += (_, _) =>
             {
                 if (karaokeTabControl.SelectedItem != tabItem)
                 {
+                    headerBorder.Background = new SolidColorBrush(Color.Parse("#383838"));
                     headerBlock.Foreground = Brushes.White;
                 }
             };
@@ -345,7 +369,8 @@ public class SubtitleDraftWindow : Window
             {
                 if (karaokeTabControl.SelectedItem != tabItem)
                 {
-                    headerBlock.Foreground = new SolidColorBrush(Color.Parse("#D4D4D4"));
+                    headerBorder.Background = new SolidColorBrush(Color.Parse("#252526"));
+                    headerBlock.Foreground = new SolidColorBrush(Color.Parse("#E0E0E0"));
                 }
             };
 
@@ -376,16 +401,18 @@ public class SubtitleDraftWindow : Window
         {
             foreach (var item in karaokeTabControl.Items)
             {
-                if (item is TabItem ti && ti.Header is TextBlock tb)
+                if (item is TabItem ti && ti.Header is Border bd && bd.Child is TextBlock tb)
                 {
                     if (ti == karaokeTabControl.SelectedItem)
                     {
-                        tb.Foreground = new SolidColorBrush(Color.Parse("#38B6FF"));
+                        bd.Background = new SolidColorBrush(Color.Parse("#0078D4"));
+                        tb.Foreground = Brushes.White;
                         tb.FontWeight = FontWeight.Bold;
                     }
                     else
                     {
-                        tb.Foreground = new SolidColorBrush(Color.Parse("#D4D4D4"));
+                        bd.Background = new SolidColorBrush(Color.Parse("#252526"));
+                        tb.Foreground = new SolidColorBrush(Color.Parse("#E0E0E0"));
                         tb.FontWeight = FontWeight.Normal;
                     }
                 }
