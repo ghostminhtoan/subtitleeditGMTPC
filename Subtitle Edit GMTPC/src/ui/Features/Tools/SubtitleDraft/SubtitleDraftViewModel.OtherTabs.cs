@@ -281,6 +281,7 @@ public partial class SubtitleDraftViewModel
     [ObservableProperty] private string _txtMergeSubA = string.Empty;
     [ObservableProperty] private string _txtMergeSubB = string.Empty;
     [ObservableProperty] private string _txtMergeResult = string.Empty;
+    [ObservableProperty] private int _mergeModeIndex; // 0: Xen kẽ (A1 B1 A2 B2), 1: Theo nhóm (A1 A2 ... B1 B2)
 
     [RelayCommand]
     private void RunSubtitleMergeAction()
@@ -288,29 +289,66 @@ public partial class SubtitleDraftViewModel
         var linesA = SubtitleDraftParser.Parse(TxtMergeSubA);
         var linesB = SubtitleDraftParser.Parse(TxtMergeSubB);
 
-        var sb = new StringBuilder();
-        int maxCount = Math.Max(linesA.Count, linesB.Count);
-
-        for (int i = 0; i < maxCount; i++)
+        if (linesA.Count == 0 && linesB.Count == 0)
         {
-            var lA = i < linesA.Count ? linesA[i] : null;
-            var lB = i < linesB.Count ? linesB[i] : null;
-
-            string textA = lA is AssDraftLine a ? a.DialogText : (lA is SrtDraftLine sa ? sa.Text : lA?.OriginalText ?? "");
-            string textB = lB is AssDraftLine b ? b.DialogText : (lB is SrtDraftLine sb2 ? sb2.Text : lB?.OriginalText ?? "");
-
-            var startTime = lA?.StartTime ?? lB?.StartTime ?? TimeSpan.Zero;
-            var endTime = lA?.EndTime ?? lB?.EndTime ?? TimeSpan.Zero;
-
-            sb.AppendLine((i + 1).ToString());
-            sb.AppendLine($"{SubtitleDraftLine.FormatSrtTime(startTime)} --> {SubtitleDraftLine.FormatSrtTime(endTime)}");
-            if (!string.IsNullOrEmpty(textA)) sb.AppendLine(textA);
-            if (!string.IsNullOrEmpty(textB)) sb.AppendLine(textB);
-            sb.AppendLine();
+            TxtMergeResult = string.Empty;
+            return;
         }
 
-        TxtMergeResult = sb.ToString().TrimEnd();
-        ShowToast("🔗 Đã ghép phụ đề A và B song ngữ thành công!");
+        var orderedLines = new List<SubtitleDraftLine>();
+
+        if (MergeModeIndex == 0)
+        {
+            // Xen kẽ: A1, B1, A2, B2...
+            int maxCount = Math.Max(linesA.Count, linesB.Count);
+            for (int i = 0; i < maxCount; i++)
+            {
+                if (i < linesA.Count) orderedLines.Add(linesA[i]);
+                if (i < linesB.Count) orderedLines.Add(linesB[i]);
+            }
+        }
+        else
+        {
+            // Theo nhóm: A1, A2... B1, B2...
+            orderedLines.AddRange(linesA);
+            orderedLines.AddRange(linesB);
+        }
+
+        bool hasAss = orderedLines.Any(l => l is AssDraftLine);
+        bool hasSrt = orderedLines.Any(l => l is SrtDraftLine);
+
+        if (hasAss)
+        {
+            TxtMergeResult = string.Join(Environment.NewLine, orderedLines.Select(l => l.Content));
+        }
+        else if (hasSrt)
+        {
+            var sb = new StringBuilder();
+            int stt = 1;
+            foreach (var l in orderedLines)
+            {
+                if (l is SrtDraftLine srt)
+                {
+                    sb.AppendLine((stt++).ToString());
+                    sb.AppendLine($"{SubtitleDraftLine.FormatSrtTime(srt.StartTime)} --> {SubtitleDraftLine.FormatSrtTime(srt.EndTime)}");
+                    sb.AppendLine(srt.Text);
+                    sb.AppendLine();
+                }
+                else
+                {
+                    sb.AppendLine(l.Content);
+                }
+            }
+            TxtMergeResult = sb.ToString().TrimEnd();
+        }
+        else
+        {
+            // Text thô thuần túy
+            TxtMergeResult = string.Join(Environment.NewLine, orderedLines.Select(l => l.Content));
+        }
+
+        string modeName = MergeModeIndex == 0 ? "Xen kẽ (A1 B1 A2 B2)" : "Theo nhóm (A1 A2... B1 B2)";
+        ShowToast($"🔗 Đã ghép song ngữ ({modeName}) thành công!");
     }
 
     [RelayCommand] private async Task CopyMergeResult() => await CopyToClipboard(TxtMergeResult);

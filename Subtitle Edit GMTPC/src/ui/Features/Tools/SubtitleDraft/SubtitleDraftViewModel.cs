@@ -141,20 +141,45 @@ public partial class SubtitleDraftViewModel : ObservableObject
 
         lineCount = sub.Paragraphs.Count;
         var fmt = info?.Format ?? new SubRip();
+        string text = string.Empty;
         try
         {
-            string text = sub.ToText(fmt);
-            if (!string.IsNullOrWhiteSpace(text))
-            {
-                return text;
-            }
+            text = sub.ToText(fmt);
         }
         catch
         {
-            // Ignore format export error, fallback to SubRip
+            // Ignore format export error, fallback below
         }
 
-        return new SubRip().ToText(sub, string.Empty);
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            text = new SubRip().ToText(sub, string.Empty);
+        }
+
+        return StripNonDialogueHeaders(text);
+    }
+
+    private static string StripNonDialogueHeaders(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return string.Empty;
+
+        var rawLines = text.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
+        int firstDialogue = -1;
+        for (int i = 0; i < rawLines.Length; i++)
+        {
+            if (rawLines[i].TrimStart().StartsWith("Dialogue:", StringComparison.OrdinalIgnoreCase))
+            {
+                firstDialogue = i;
+                break;
+            }
+        }
+
+        if (firstDialogue >= 0)
+        {
+            return string.Join(Environment.NewLine, rawLines.Skip(firstDialogue));
+        }
+
+        return text;
     }
 
     public void ShowToast(string message)

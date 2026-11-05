@@ -391,7 +391,28 @@ public partial class SubtitleDraftWindow
         var btnRunMerge = UiUtil.MakeButton("🔗 Ghép 2 phụ đề A & B (Song ngữ)", vm.RunSubtitleMergeActionCommand);
         btnRunMerge.Background = new SolidColorBrush(Color.Parse("#0078D4"));
         btnRunMerge.Foreground = Brushes.White;
+
+        var lblMode = new TextBlock
+        {
+            Text = "Kiểu ghép:",
+            Foreground = new SolidColorBrush(Color.Parse("#D4D4D4")),
+            VerticalAlignment = VerticalAlignment.Center,
+            FontSize = 12
+        };
+        var cmbMergeMode = new ComboBox
+        {
+            Background = new SolidColorBrush(Color.Parse("#2D2D2D")),
+            Foreground = Brushes.White,
+            FontSize = 12,
+            Height = 28
+        };
+        cmbMergeMode.Items.Add(new ComboBoxItem { Content = new TextBlock { Text = "🔀 Xen kẽ (A1, B1, A2, B2...)", Foreground = Brushes.White } });
+        cmbMergeMode.Items.Add(new ComboBoxItem { Content = new TextBlock { Text = "📑 Theo nhóm (A1, A2... B1, B2...)", Foreground = Brushes.White } });
+        cmbMergeMode.Bind(SelectingItemsControl.SelectedIndexProperty, new Binding(nameof(vm.MergeModeIndex)) { Mode = BindingMode.TwoWay });
+
         topMerge.Children.Add(btnRunMerge);
+        topMerge.Children.Add(lblMode);
+        topMerge.Children.Add(cmbMergeMode);
         pnlMerge.Add(topMerge, 0, 0);
 
         var gridMergeCols = new Grid
