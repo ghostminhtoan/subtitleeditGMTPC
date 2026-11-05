@@ -432,24 +432,119 @@ public partial class SubtitleDraftWindow
         // Subtab 5: Search Fonts
         var pnlFonts = new Grid
         {
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+            },
+            Margin = new Thickness(6)
+        };
+
+        // Cột 0: Input Styles Panel
+        var pnlInput = MakeEditorPanel(
+            "📄 1. Input Styles (.ASS / Block styles):", 
+            nameof(vm.TxtSearchFontsInput), 
+            badgeBindingProp: nameof(vm.TxtSearchFontsStats), 
+            actionCmd: vm.LoadFromMainWindowToSearchFontsCommand, 
+            actionText: "📥 Nạp từ MainWindow"
+        );
+        pnlFonts.Add(pnlInput, 0, 0);
+
+        // Cột 1: Output Results (Chia 2 hàng: Font Chưa có & Font Đã có)
+        var pnlResults = new Grid
+        {
+            RowDefinitions =
+            {
+                new RowDefinition { Height = new GridLength(1, GridUnitType.Star) },
+                new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }
+            },
+            Margin = new Thickness(4)
+        };
+
+        // Hàng 0: ❌ Font CHƯA CÓ trên Windows
+        var pnlMissing = new Grid
+        {
             RowDefinitions =
             {
                 new RowDefinition { Height = GridLength.Auto },
                 new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }
             },
-            Margin = new Thickness(6)
+            Margin = new Thickness(0, 0, 0, 4)
         };
-        var topFonts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 0, 8) };
-        var tbSearchFont = MakeSimpleTextBox(180, nameof(vm.TxtFontQuery));
-        var btnSearchFonts = UiUtil.MakeButton("🔍 Tìm Font hệ thống", vm.SearchSystemFontsCommand);
-        btnSearchFonts.Background = new SolidColorBrush(Color.Parse("#0078D4"));
-        btnSearchFonts.Foreground = Brushes.White;
-        topFonts.Children.Add(new TextBlock { Text = "Tên font:", Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center });
-        topFonts.Children.Add(tbSearchFont);
-        topFonts.Children.Add(btnSearchFonts);
-        pnlFonts.Add(topFonts, 0, 0);
-        var tbFontResults = CreateEditorTextBox(nameof(vm.TxtFontResults), isReadOnly: true);
-        pnlFonts.Add(tbFontResults, 1, 0);
+        var headerMissing = new Grid
+        {
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                new ColumnDefinition { Width = GridLength.Auto }
+            },
+            Margin = new Thickness(0, 0, 0, 4)
+        };
+        var lblMissing = new TextBlock
+        {
+            Text = "❌ Font CHƯA CÓ trên máy (Click để search):",
+            FontWeight = FontWeight.SemiBold,
+            Foreground = new SolidColorBrush(Color.Parse("#FF7B72")),
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var btnSearchGoogle = UiUtil.MakeButton("🔍 Tìm trên Google", vm.SearchMissingFontsOnGoogleCommand);
+        btnSearchGoogle.Padding = new Thickness(8, 2);
+        btnSearchGoogle.FontSize = 11;
+        btnSearchGoogle.Background = new SolidColorBrush(Color.Parse("#0078D4"));
+        btnSearchGoogle.Foreground = Brushes.White;
+
+        headerMissing.Add(lblMissing, 0, 0);
+        headerMissing.Add(btnSearchGoogle, 0, 1);
+        pnlMissing.Add(headerMissing, 0, 0);
+
+        var lstMissing = new ListBox
+        {
+            ItemsSource = vm.MissingFontsList,
+            Background = new SolidColorBrush(Color.Parse("#252526")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#3E3E42")),
+            BorderThickness = new Thickness(1),
+            Foreground = new SolidColorBrush(Color.Parse("#FF9E98")),
+            FontSize = 13
+        };
+        lstMissing.Bind(SelectingItemsControl.SelectedItemProperty, new Binding(nameof(vm.SelectedMissingFont)) { Mode = BindingMode.TwoWay });
+        pnlMissing.Add(lstMissing, 1, 0);
+        pnlResults.Add(pnlMissing, 0, 0);
+
+        // Hàng 1: ✅ Font ĐÃ CÓ trên Windows
+        var pnlInstalled = new Grid
+        {
+            RowDefinitions =
+            {
+                new RowDefinition { Height = GridLength.Auto },
+                new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }
+            },
+            Margin = new Thickness(0, 4, 0, 0)
+        };
+        var lblInstalled = new TextBlock
+        {
+            Text = "✅ Font ĐÃ CÓ trên máy (Đã sẵn sàng):",
+            FontWeight = FontWeight.SemiBold,
+            Foreground = new SolidColorBrush(Color.Parse("#4EC9B0")),
+            FontSize = 12,
+            Margin = new Thickness(0, 0, 0, 4)
+        };
+        pnlInstalled.Add(lblInstalled, 0, 0);
+
+        var lstInstalled = new ListBox
+        {
+            ItemsSource = vm.InstalledFontsList,
+            Background = new SolidColorBrush(Color.Parse("#252526")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#3E3E42")),
+            BorderThickness = new Thickness(1),
+            Foreground = new SolidColorBrush(Color.Parse("#B5CEA8")),
+            FontSize = 13
+        };
+        lstInstalled.Bind(SelectingItemsControl.SelectedItemProperty, new Binding(nameof(vm.SelectedInstalledFont)) { Mode = BindingMode.TwoWay });
+        pnlInstalled.Add(lstInstalled, 1, 0);
+        pnlResults.Add(pnlInstalled, 1, 0);
+
+        pnlFonts.Add(pnlResults, 0, 1);
 
         // Subtab 6: ASS Font Adjust
         var pnlAssFont = new Grid

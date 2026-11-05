@@ -47,7 +47,7 @@ Write-Output "===MB==="
 Write-Output $mb
 """;
 
-            var output = RunEncodedPsScript(script, 15000);
+            var output = RunEncodedPsScript(script, 25000);
             string gpu = ExtractSection(output, "===GPU===", "===CPU===");
             string cpu = ExtractSection(output, "===CPU===", "===RAM===");
             string ram = ExtractSection(output, "===RAM===", "===MB===");
@@ -133,7 +133,7 @@ $ProgressPreference = 'SilentlyContinue'
         return text.Substring(start, end - start).Trim();
     }
 
-    private static string RunEncodedPsScript(string script, int timeoutMs = 12000)
+    private static string RunEncodedPsScript(string script, int timeoutMs = 25000)
     {
         try
         {
@@ -152,9 +152,20 @@ $ProgressPreference = 'SilentlyContinue'
             };
             using var p = Process.Start(psi);
             if (p == null) return string.Empty;
-            var outText = p.StandardOutput.ReadToEnd();
-            p.WaitForExit(timeoutMs);
-            return outText;
+
+            var errTask = p.StandardError.ReadToEndAsync();
+            var outTask = p.StandardOutput.ReadToEndAsync();
+
+            if (p.WaitForExit(timeoutMs))
+            {
+                Task.WaitAll(new Task[] { errTask, outTask }, 3000);
+                return outTask.Result;
+            }
+            else
+            {
+                try { p.Kill(); } catch { }
+                return string.Empty;
+            }
         }
         catch
         {

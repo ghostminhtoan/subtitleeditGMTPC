@@ -10,7 +10,10 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Features.Tools.SubtitleDraft.Services;
+using Nikse.SubtitleEdit.Logic;
 
 namespace Nikse.SubtitleEdit.Features.Tools.SubtitleDraft;
 
@@ -354,35 +357,284 @@ public partial class SubtitleDraftViewModel
     [RelayCommand] private async Task CopyMergeResult() => await CopyToClipboard(TxtMergeResult);
 
     // --- Subtab 3.5: Search Fonts ---
-    [ObservableProperty] private string _txtFontQuery = string.Empty;
-    [ObservableProperty] private string _txtFontResults = string.Empty;
+    [ObservableProperty] private string _txtSearchFontsInput = string.Empty;
+    [ObservableProperty] private string _txtSearchFontsStats = string.Empty;
+    [ObservableProperty] private string? _selectedMissingFont;
+    [ObservableProperty] private string? _selectedInstalledFont;
 
-    [RelayCommand]
-    private void SearchSystemFonts()
+    public ObservableCollection<string> MissingFontsList { get; } = new();
+    public ObservableCollection<string> InstalledFontsList { get; } = new();
+
+    private static HashSet<string>? _systemFontsCache;
+
+    public static HashSet<string> GetSystemFonts()
     {
+        if (_systemFontsCache != null && _systemFontsCache.Count > 0)
+        {
+            return _systemFontsCache;
+        }
+
+        var fonts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         try
         {
-            var fontsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Fonts");
-            if (!Directory.Exists(fontsDir))
+            foreach (var f in FontHelper.GetSystemFonts())
             {
-                TxtFontResults = "Không tìm thấy thư mục Fonts hệ thống.";
-                return;
+                if (!string.IsNullOrWhiteSpace(f)) fonts.Add(f.Trim());
+            }
+        }
+        catch { }
+
+        try
+        {
+            foreach (var f in FontHelper.GetLibAssaFonts())
+            {
+                if (!string.IsNullOrWhiteSpace(f)) fonts.Add(f.Trim());
+            }
+        }
+        catch { }
+
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts");
+                if (key != null)
+                {
+                    foreach (var val in key.GetValueNames())
+                    {
+                        string cleaned = val.Replace("(TrueType)", "").Replace("(OpenType)", "").Replace("(All types)", "").Trim();
+                        if (!string.IsNullOrWhiteSpace(cleaned)) fonts.Add(cleaned);
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\Fonts");
+                if (key != null)
+                {
+                    foreach (var val in key.GetValueNames())
+                    {
+                        string cleaned = val.Replace("(TrueType)", "").Replace("(OpenType)", "").Replace("(All types)", "").Trim();
+                        if (!string.IsNullOrWhiteSpace(cleaned)) fonts.Add(cleaned);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        _systemFontsCache = fonts;
+        return fonts;
+    }
+
+    partial void OnTxtSearchFontsInputChanged(string value)
+    {
+        ParseSearchFontsStyles(value);
+    }
+
+    private void ParseSearchFontsStyles(string rawInput)
+    {
+        if (string.IsNullOrWhiteSpace(rawInput))
+        {
+            MissingFontsList.Clear();
+            InstalledFontsList.Clear();
+            TxtSearchFontsStats = string.Empty;
+            return;
+        }
+
+        var stylesOnly = ExtractSearchFontsStylesOnlyInput(rawInput);
+        var lines = stylesOnly.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
+        var fontNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int styleCount = 0;
+
+        foreach (var line in lines)
+        {
+            var trimmed = line.Trim();
+            if (!trimmed.StartsWith("Style:", StringComparison.OrdinalIgnoreCase) &&
+                !trimmed.StartsWith("Style :", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
             }
 
-            var query = (TxtFontQuery ?? "").Trim();
-            var files = Directory.GetFiles(fontsDir, "*.*")
-                .Where(f => f.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".otf", StringComparison.OrdinalIgnoreCase))
-                .Select(Path.GetFileNameWithoutExtension)
-                .Where(name => !string.IsNullOrEmpty(name) && (string.IsNullOrEmpty(query) || name.Contains(query, StringComparison.OrdinalIgnoreCase)))
-                .OrderBy(x => x)
-                .ToList();
+            styleCount++;
+            var parts = trimmed.Split(',');
+            if (parts.Length < 3) continue;
 
-            TxtFontResults = $"Tìm thấy {files.Count} font:\n" + string.Join("\n", files);
+            var fontName = parts[1].Trim();
+            if (!string.IsNullOrWhiteSpace(fontName))
+            {
+                fontNames.Add(fontName);
+            }
         }
-        catch (Exception ex)
+
+        var sysFonts = GetSystemFonts();
+        MissingFontsList.Clear();
+        InstalledFontsList.Clear();
+
+        foreach (var font in fontNames.OrderBy(f => f))
         {
-            TxtFontResults = $"Lỗi tìm font: {ex.Message}";
+            if (sysFonts.Contains(font))
+            {
+                InstalledFontsList.Add(font);
+            }
+            else
+            {
+                MissingFontsList.Add(font);
+            }
         }
+
+        TxtSearchFontsStats = $"({styleCount} styles - {MissingFontsList.Count} font thiếu | {InstalledFontsList.Count} font đã có)";
+
+        if (MissingFontsList.Count > 0)
+        {
+            ShowToast($"⚠️ Phát hiện {MissingFontsList.Count} font chưa có trên Windows!");
+        }
+    }
+
+    private static string ExtractSearchFontsStylesOnlyInput(string inputText)
+    {
+        if (string.IsNullOrWhiteSpace(inputText)) return string.Empty;
+
+        var lines = inputText.Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.None);
+        var outputLines = new List<string>();
+        bool foundStylesSection = false;
+        bool inStylesSection = false;
+        bool hasStyleLines = false;
+
+        foreach (var rawLine in lines)
+        {
+            var line = rawLine.Trim();
+
+            if (line.StartsWith("[", StringComparison.Ordinal) && line.EndsWith("]", StringComparison.Ordinal))
+            {
+                if (line.Equals("[V4+ Styles]", StringComparison.OrdinalIgnoreCase) ||
+                    line.Equals("[V4 Styles]", StringComparison.OrdinalIgnoreCase))
+                {
+                    foundStylesSection = true;
+                    inStylesSection = true;
+                    outputLines.Add(line);
+                    continue;
+                }
+
+                if (inStylesSection)
+                {
+                    break;
+                }
+            }
+
+            if (inStylesSection)
+            {
+                if (string.IsNullOrWhiteSpace(line)) continue;
+
+                if (line.StartsWith("Format:", StringComparison.OrdinalIgnoreCase) ||
+                    line.StartsWith("Style:", StringComparison.OrdinalIgnoreCase) ||
+                    line.StartsWith("Style :", StringComparison.OrdinalIgnoreCase))
+                {
+                    outputLines.Add(line);
+                    if (line.StartsWith("Style", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasStyleLines = true;
+                    }
+                }
+                continue;
+            }
+
+            if (!foundStylesSection &&
+                (line.StartsWith("Format:", StringComparison.OrdinalIgnoreCase) ||
+                 line.StartsWith("Style:", StringComparison.OrdinalIgnoreCase) ||
+                 line.StartsWith("Style :", StringComparison.OrdinalIgnoreCase)))
+            {
+                outputLines.Add(line);
+                if (line.StartsWith("Style", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasStyleLines = true;
+                }
+            }
+        }
+
+        return hasStyleLines ? string.Join(Environment.NewLine, outputLines).TrimEnd() : inputText;
+    }
+
+    [RelayCommand]
+    private void LoadFromMainWindowToSearchFonts()
+    {
+        var info = _getMainWindowSubtitleProvider?.Invoke();
+        var sub = info?.Subtitle ?? _lastLoadedSubtitle;
+        if (sub == null)
+        {
+            ShowToast("⚠️ Không có phụ đề nào trong MainWindow!");
+            return;
+        }
+
+        string content = string.Empty;
+        if (!string.IsNullOrWhiteSpace(sub.Header) && sub.Header.Contains("Style", StringComparison.OrdinalIgnoreCase))
+        {
+            content = sub.Header;
+        }
+        else
+        {
+            try
+            {
+                content = sub.ToText(new AdvancedSubStationAlpha());
+            }
+            catch
+            {
+                content = sub.Header ?? string.Empty;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            ShowToast("⚠️ Phụ đề hiện tại không có Styles nào!");
+            return;
+        }
+
+        var stylesOnly = ExtractSearchFontsStylesOnlyInput(content);
+        TxtSearchFontsInput = !string.IsNullOrWhiteSpace(stylesOnly) ? stylesOnly : content;
+        ShowToast($"📥 Đã nạp styles từ MainWindow vào Search Fonts!");
+    }
+
+    [RelayCommand]
+    private async Task SearchMissingFontsOnGoogle()
+    {
+        if (MissingFontsList.Count == 0)
+        {
+            ShowToast("ℹ️ Không có font nào bị thiếu!");
+            return;
+        }
+
+        var fontsToSearch = new List<string>();
+        if (!string.IsNullOrWhiteSpace(SelectedMissingFont) && MissingFontsList.Contains(SelectedMissingFont))
+        {
+            fontsToSearch.Add(SelectedMissingFont);
+        }
+        else
+        {
+            fontsToSearch.AddRange(MissingFontsList);
+        }
+
+        foreach (var font in fontsToSearch)
+        {
+            try
+            {
+                var query = Uri.EscapeDataString($"{font} font download");
+                var url = $"https://www.google.com/search?q={query}";
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = url,
+                    UseShellExecute = true
+                });
+                await Task.Delay(500);
+            }
+            catch (Exception ex)
+            {
+                SeLogger.Error(ex, $"Lỗi mở Google tìm kiếm font: {font}");
+            }
+        }
+
+        ShowToast($"🔍 Đã mở Google tìm kiếm cho {fontsToSearch.Count} font!");
     }
 
     // --- Subtab 3.6: ASS Font Adjust ---
