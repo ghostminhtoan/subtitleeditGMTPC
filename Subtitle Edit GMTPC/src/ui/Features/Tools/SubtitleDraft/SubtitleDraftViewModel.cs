@@ -5,7 +5,9 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Diagnostics;
 using Avalonia.Controls;
+using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Nikse.SubtitleEdit.Core.Common;
@@ -36,6 +38,8 @@ public partial class SubtitleDraftViewModel : ObservableObject
     [ObservableProperty] private string _txtKaraokeVietOutput = string.Empty;
     [ObservableProperty] private string _txtKaraokeVietEditable = string.Empty;
     [ObservableProperty] private string _txtKaraokeVietCount = string.Empty;
+    private string _currentVietRules = string.Empty;
+    private string _customVietRules = string.Empty;
 
     // --- KARAOKE ENGLISH ---
     [ObservableProperty] private string _txtKaraokeEngInput = string.Empty;
@@ -229,11 +233,94 @@ public partial class SubtitleDraftViewModel : ObservableObject
     private async Task CopyZero() => await CopyToClipboard(TxtZeroOutput);
 
     // ==========================================
+    // HELPER METHODS FOR RULES & FILE DIALOGS
+    // ==========================================
+    private static void OpenInNotepad(string filePath)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+            if (!File.Exists(filePath))
+            {
+                File.WriteAllText(filePath, string.Empty);
+            }
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "notepad.exe",
+                Arguments = $"\"{filePath}\"",
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            SeLogger.Error(ex, "OpenInNotepad error");
+        }
+    }
+
+    private async Task<string?> PickSaveFileAsync(string title, string suggestedFileName)
+    {
+        if (Window?.StorageProvider is { } storage)
+        {
+            var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = title,
+                DefaultExtension = "txt",
+                SuggestedFileName = suggestedFileName,
+                FileTypeChoices = new[]
+                {
+                    new FilePickerFileType("Text Files (*.txt)")
+                    {
+                        Patterns = new[] { "*.txt" }
+                    }
+                }
+            });
+            return file?.Path.LocalPath;
+        }
+        return null;
+    }
+
+    private async Task<string?> PickOpenFileAsync(string title)
+    {
+        if (Window?.StorageProvider is { } storage)
+        {
+            var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = title,
+                AllowMultiple = false,
+                FileTypeFilter = new[]
+                {
+                    new FilePickerFileType("Text Files (*.txt)")
+                    {
+                        Patterns = new[] { "*.txt" }
+                    }
+                }
+            });
+            if (files.Count > 0)
+            {
+                return files[0].Path.LocalPath;
+            }
+        }
+        return null;
+    }
+
+    // ==========================================
     // KARAOKE VIETNAMESE LOGIC
     // ==========================================
+    private string GetVietWordListPath() => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "vietnamese word list rules.txt");
+    private string GetVietCustomSongPath() => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "vietnamese custom song list rules.txt");
+
     partial void OnTxtKaraokeVietInputChanged(string value)
     {
-        if (string.IsNullOrWhiteSpace(value))
+        ProcessKaraokeViet();
+    }
+
+    private void ProcessKaraokeViet()
+    {
+        if (string.IsNullOrWhiteSpace(TxtKaraokeVietInput))
         {
             TxtKaraokeVietCount = string.Empty;
             TxtKaraokeVietOutput = string.Empty;
@@ -241,10 +328,10 @@ public partial class SubtitleDraftViewModel : ObservableObject
             return;
         }
 
-        var lines = value.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+        var lines = TxtKaraokeVietInput.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries);
         TxtKaraokeVietCount = $"({lines.Length} dòng)";
 
-        var res = KaraokeVietnameseService.ProcessLyricsWithMapping(value, string.Empty, string.Empty);
+        var res = KaraokeVietnameseService.ProcessLyricsWithMapping(TxtKaraokeVietInput, _currentVietRules, _customVietRules);
         TxtKaraokeVietOutput = res.FormattedOutput;
         TxtKaraokeVietEditable = res.FormattedOutput;
     }
@@ -256,9 +343,89 @@ public partial class SubtitleDraftViewModel : ObservableObject
         await CopyToClipboard(text);
     }
 
+    [RelayCommand]
+    private void LoadDefaultWordListViet()
+    {
+        _currentVietRules = string.Empty;
+        _customVietRules = string.Empty;
+        try
+        {
+            var path = GetVietWordListPath();
+            if (File.Exists(path)) File.WriteAllText(path, string.Empty);
+        }
+        catch { }
+        ProcessKaraokeViet();
+        ShowToast("🔄 Đã reset về rules mặc định!");
+    }
+
+    [RelayCommand]
+    private void EditWordListViet()
+    {
+        var path = GetVietWordListPath();
+        OpenInNotepad(path);
+        ShowToast("✏️ Đang mở Vietnamese Word List để chỉnh sửa!");
+    }
+
+    [RelayCommand]
+    private void CustomSongListViet()
+    {
+        var path = GetVietCustomSongPath();
+        if (!File.Exists(path))
+        {
+            try { File.WriteAllText(path, "# Vietnamese Custom Song Split Rules (Format: word:part1/part2)\n"); } catch { }
+        }
+        OpenInNotepad(path);
+        ShowToast("🎵 Đang mở Vietnamese Custom Song List!");
+    }
+
+    [RelayCommand]
+    private async Task AddToWordListVietAsync()
+    {
+        if (Window == null) return;
+        var dialog = new AddWordListRulesWindow(
+            "➕ Thêm / Cập Nhật Vietnamese Word List Rules",
+            GetVietWordListPath(),
+            string.Empty,
+            updatedRules =>
+            {
+                _currentVietRules = updatedRules;
+                ProcessKaraokeViet();
+                ShowToast("✨ Đã cập nhật Vietnamese Word List!");
+            });
+        await dialog.ShowDialog(Window);
+    }
+
+    [RelayCommand]
+    private async Task SaveWordListVietAsync()
+    {
+        var path = await PickSaveFileAsync("Lưu Vietnamese Word List Rules", "vietnamese word list rules.txt");
+        if (!string.IsNullOrEmpty(path))
+        {
+            await File.WriteAllTextAsync(path, _currentVietRules ?? string.Empty);
+            ShowToast("💾 Đã lưu Vietnamese rules!");
+        }
+    }
+
+    [RelayCommand]
+    private async Task LoadWordListVietAsync()
+    {
+        var path = await PickOpenFileAsync("Chọn file Vietnamese Word List Rules");
+        if (!string.IsNullOrEmpty(path) && File.Exists(path))
+        {
+            var content = await File.ReadAllTextAsync(path);
+            _currentVietRules = content;
+            try { File.WriteAllText(GetVietWordListPath(), content); } catch { }
+            ProcessKaraokeViet();
+            ShowToast("📂 Đã load Vietnamese rules từ file!");
+        }
+    }
+
     // ==========================================
     // KARAOKE ENGLISH LOGIC
     // ==========================================
+    private string GetEngWordListPath() => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "word list rules.txt");
+    private string GetEngCustomSongPath() => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "custom song list rules.txt");
+
     partial void OnTxtKaraokeEngInputChanged(string value)
     {
         ProcessKaraokeEng();
@@ -294,40 +461,94 @@ public partial class SubtitleDraftViewModel : ObservableObject
     {
         _currentEngRules = WordListRules.DefaultRules;
         _customEngRules = string.Empty;
+        try { File.WriteAllText(GetEngWordListPath(), WordListRules.DefaultRules); } catch { }
         ProcessKaraokeEng();
-        ShowToast("🔄 Đã khôi phục Word List mặc định (50,144 rules)!");
+        ShowToast("🔄 Đã reset về rules mặc định (50,144 rules)!");
     }
 
     [RelayCommand]
     private void EditWordList()
     {
-        ShowToast("✏️ Bạn có thể chỉnh sửa trực tiếp trên ô Editable hoặc Custom Song List");
+        var path = GetEngWordListPath();
+        if (!File.Exists(path))
+        {
+            try { File.WriteAllText(path, WordListRules.DefaultRules); } catch { }
+        }
+        OpenInNotepad(path);
+        ShowToast("✏️ Đang mở Word List để chỉnh sửa!");
     }
 
     [RelayCommand]
     private void CustomSongList()
     {
-        ShowToast("🎵 Đang áp dụng Custom Song Rules");
+        var path = GetEngCustomSongPath();
+        if (!File.Exists(path))
+        {
+            try { File.WriteAllText(path, "# Custom Song Split Rules (Format: word:part1/part2)\n# Ví dụ:\n# howling:how/ling\n"); } catch { }
+        }
+        OpenInNotepad(path);
+        ShowToast("🎵 Đang mở Custom Song List!");
     }
 
     [RelayCommand]
-    private void AddToWordList(string? rule)
+    private async Task AddToWordListAsync()
     {
-        if (!string.IsNullOrWhiteSpace(rule))
+        if (Window == null) return;
+        var dialog = new AddWordListRulesWindow(
+            "➕ Thêm / Cập Nhật English Word List Rules",
+            GetEngWordListPath(),
+            WordListRules.DefaultRules,
+            updatedRules =>
+            {
+                _currentEngRules = updatedRules;
+                ProcessKaraokeEng();
+                ShowToast("✨ Đã cập nhật Word List!");
+            });
+        await dialog.ShowDialog(Window);
+    }
+
+    [RelayCommand]
+    private async Task SaveWordListAsync()
+    {
+        var path = await PickSaveFileAsync("Lưu English Word List Rules", "word list rules.txt");
+        if (!string.IsNullOrEmpty(path))
         {
-            _customEngRules += Environment.NewLine + rule.Trim();
-            ProcessKaraokeEng();
-            ShowToast($"➕ Đã thêm rule: {rule}");
+            await File.WriteAllTextAsync(path, _currentEngRules ?? WordListRules.DefaultRules);
+            ShowToast("💾 Đã lưu rules!");
         }
-        else
+    }
+
+    [RelayCommand]
+    private async Task LoadWordListAsync()
+    {
+        var path = await PickOpenFileAsync("Chọn file English Word List Rules");
+        if (!string.IsNullOrEmpty(path) && File.Exists(path))
         {
-            ShowToast("Vui lòng chọn từ cần thêm rule");
+            var content = await File.ReadAllTextAsync(path);
+            _currentEngRules = content;
+            try { File.WriteAllText(GetEngWordListPath(), content); } catch { }
+            ProcessKaraokeEng();
+            ShowToast("📂 Đã load rules từ file!");
         }
     }
 
     // ==========================================
     // KARAOKE JAPANESE LOGIC
     // ==========================================
+    private string GetJapWordListPath()
+    {
+        var dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "japanese word rules karaoke");
+        if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+        return Path.Combine(dir, "japanese word list rules.txt");
+    }
+
+    private string GetJapCustomSongPath()
+    {
+        var dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "japanese word rules karaoke");
+        if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+        return Path.Combine(dir, "japanese custom song list rules.txt");
+    }
+
     partial void OnTxtKaraokeJapInputChanged(string value)
     {
         ProcessKaraokeJap();
@@ -363,8 +584,75 @@ public partial class SubtitleDraftViewModel : ObservableObject
     {
         _currentJapRules = JapaneseWordListRules.DefaultRules;
         _customJapRules = string.Empty;
+        try { File.WriteAllText(GetJapWordListPath(), JapaneseWordListRules.DefaultRules); } catch { }
         ProcessKaraokeJap();
-        ShowToast("🔄 Đã khôi phục Japanese Word List mặc định!");
+        ShowToast("🔄 Đã reset Japanese Word List về mặc định!");
+    }
+
+    [RelayCommand]
+    private void EditWordListJap()
+    {
+        var path = GetJapWordListPath();
+        if (!File.Exists(path))
+        {
+            try { File.WriteAllText(path, JapaneseWordListRules.DefaultRules); } catch { }
+        }
+        OpenInNotepad(path);
+        ShowToast("✏️ Đang mở Japanese Word List để chỉnh sửa!");
+    }
+
+    [RelayCommand]
+    private void CustomSongListJap()
+    {
+        var path = GetJapCustomSongPath();
+        if (!File.Exists(path))
+        {
+            try { File.WriteAllText(path, "# Japanese Custom Song Split Rules (Format: word:part1/part2)\n# nanairo:na/na/i/ro\n"); } catch { }
+        }
+        OpenInNotepad(path);
+        ShowToast("🎵 Đang mở Japanese Custom Song List!");
+    }
+
+    [RelayCommand]
+    private async Task AddToWordListJapAsync()
+    {
+        if (Window == null) return;
+        var dialog = new AddWordListRulesWindow(
+            "➕ Thêm / Cập Nhật Japanese Word List Rules",
+            GetJapWordListPath(),
+            JapaneseWordListRules.DefaultRules,
+            updatedRules =>
+            {
+                _currentJapRules = updatedRules;
+                ProcessKaraokeJap();
+                ShowToast("✨ Đã cập nhật Japanese Word List!");
+            });
+        await dialog.ShowDialog(Window);
+    }
+
+    [RelayCommand]
+    private async Task SaveWordListJapAsync()
+    {
+        var path = await PickSaveFileAsync("Lưu Japanese Word List Rules", "japanese word list rules.txt");
+        if (!string.IsNullOrEmpty(path))
+        {
+            await File.WriteAllTextAsync(path, _currentJapRules ?? JapaneseWordListRules.DefaultRules);
+            ShowToast("💾 Đã lưu Japanese rules!");
+        }
+    }
+
+    [RelayCommand]
+    private async Task LoadWordListJapAsync()
+    {
+        var path = await PickOpenFileAsync("Chọn file Japanese Word List Rules");
+        if (!string.IsNullOrEmpty(path) && File.Exists(path))
+        {
+            var content = await File.ReadAllTextAsync(path);
+            _currentJapRules = content;
+            try { File.WriteAllText(GetJapWordListPath(), content); } catch { }
+            ProcessKaraokeJap();
+            ShowToast("📂 Đã load Japanese rules từ file!");
+        }
     }
 
     // ==========================================

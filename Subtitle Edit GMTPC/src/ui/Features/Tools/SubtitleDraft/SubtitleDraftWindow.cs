@@ -594,6 +594,45 @@ public partial class SubtitleDraftWindow : Window
     }
 
     // -------------------------------------------------------------
+    // HELPER: KARAOKE WORD LIST TOOLBAR (6 NÚT CHUẨN NET 4.8)
+    // -------------------------------------------------------------
+    private static WrapPanel MakeKaraokeWordListToolbar(
+        CommunityToolkit.Mvvm.Input.IRelayCommand loadDefaultCmd,
+        CommunityToolkit.Mvvm.Input.IRelayCommand editWordListCmd,
+        CommunityToolkit.Mvvm.Input.IRelayCommand customSongCmd,
+        CommunityToolkit.Mvvm.Input.IRelayCommand addWordCmd,
+        CommunityToolkit.Mvvm.Input.IRelayCommand saveCmd,
+        CommunityToolkit.Mvvm.Input.IRelayCommand loadCmd)
+    {
+        var toolStack = new WrapPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+
+        Button MakeBtn(string text, CommunityToolkit.Mvvm.Input.IRelayCommand cmd)
+        {
+            var btn = UiUtil.MakeButton(text, cmd);
+            btn.FontSize = 10;
+            btn.Padding = new Thickness(10, 5);
+            btn.Margin = new Thickness(0, 0, 4, 4);
+            btn.Background = new SolidColorBrush(Color.Parse("#0078D4"));
+            btn.Foreground = Brushes.White;
+            btn.FontWeight = FontWeight.SemiBold;
+            return btn;
+        }
+
+        toolStack.Children.Add(MakeBtn("🔄 Load Default", loadDefaultCmd));
+        toolStack.Children.Add(MakeBtn("✏️ Edit Word List", editWordListCmd));
+        toolStack.Children.Add(MakeBtn("🎵 Custom Song List", customSongCmd));
+        toolStack.Children.Add(MakeBtn("➕ Add To Word List", addWordCmd));
+        toolStack.Children.Add(MakeBtn("💾 Save", saveCmd));
+        toolStack.Children.Add(MakeBtn("📂 Load", loadCmd));
+
+        return toolStack;
+    }
+
+    // -------------------------------------------------------------
     // SUBTAB 2: KARAOKE VIETNAMESE
     // -------------------------------------------------------------
     private Control MakeSubTabKaraokeViet(SubtitleDraftViewModel vm)
@@ -623,11 +662,30 @@ public partial class SubtitleDraftWindow : Window
         var tbOut = CreateEditorTextBox(nameof(vm.TxtKaraokeVietOutput), isReadOnly: true);
         var p2 = WrapPanelBorder("🎤 Karaoke Output (∞ và ♫)", tbOut);
 
+        var toolStack = MakeKaraokeWordListToolbar(
+            vm.LoadDefaultWordListVietCommand,
+            vm.EditWordListVietCommand,
+            vm.CustomSongListVietCommand,
+            vm.AddToWordListVietCommand,
+            vm.SaveWordListVietCommand,
+            vm.LoadWordListVietCommand);
+
+        var editContainer = new Grid
+        {
+            RowDefinitions =
+            {
+                new RowDefinition { Height = GridLength.Auto },
+                new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }
+            }
+        };
+        editContainer.Add(toolStack, 0, 0);
         var tbEdit = CreateEditorTextBox(nameof(vm.TxtKaraokeVietEditable));
+        editContainer.Add(tbEdit, 1, 0);
+
         var btnCopy = UiUtil.MakeButton("📋 Copy Karaoke", vm.CopyKaraokeVietCommand);
         btnCopy.Background = new SolidColorBrush(Color.Parse("#0078D4"));
         btnCopy.Foreground = Brushes.White;
-        var p3 = WrapPanelBorder("✏️ Karaoke Editable (Chỉnh sửa)", tbEdit, null, btnCopy);
+        var p3 = WrapPanelBorder("✏️ Karaoke Editable (Chỉnh sửa)", editContainer, null, btnCopy);
 
         grid.Add(p1, 0, 0);
         grid.Add(p2, 0, 1);
@@ -665,26 +723,13 @@ public partial class SubtitleDraftWindow : Window
         var tbOut = CreateEditorTextBox(nameof(vm.TxtKaraokeEngOutput), isReadOnly: true);
         var p2 = WrapPanelBorder("🎤 Karaoke Output (∞ and ♫)", tbOut);
 
-        // Panel 3 has toolbar
-        var toolStack = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
-        var btnDef = UiUtil.MakeButton("🔄 Load Default", vm.LoadDefaultWordListCommand);
-        btnDef.FontSize = 10;
-        btnDef.Padding = new Thickness(6, 2);
-        btnDef.Margin = new Thickness(0, 0, 4, 0);
-
-        var btnEdit = UiUtil.MakeButton("✏️ Edit List", vm.EditWordListCommand);
-        btnEdit.FontSize = 10;
-        btnEdit.Padding = new Thickness(6, 2);
-        btnEdit.Margin = new Thickness(0, 0, 4, 0);
-
-        var btnCustom = UiUtil.MakeButton("🎵 Custom", vm.CustomSongListCommand);
-        btnCustom.FontSize = 10;
-        btnCustom.Padding = new Thickness(6, 2);
-        btnCustom.Margin = new Thickness(0, 0, 4, 0);
-
-        toolStack.Children.Add(btnDef);
-        toolStack.Children.Add(btnEdit);
-        toolStack.Children.Add(btnCustom);
+        var toolStack = MakeKaraokeWordListToolbar(
+            vm.LoadDefaultWordListCommand,
+            vm.EditWordListCommand,
+            vm.CustomSongListCommand,
+            vm.AddToWordListCommand,
+            vm.SaveWordListCommand,
+            vm.LoadWordListCommand);
 
         var editContainer = new Grid
         {
@@ -739,11 +784,13 @@ public partial class SubtitleDraftWindow : Window
         var tbOut = CreateEditorTextBox(nameof(vm.TxtKaraokeJapOutput), isReadOnly: true);
         var p2 = WrapPanelBorder("🎤 Karaoke Output (∞ and ♫)", tbOut);
 
-        var toolStack = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
-        var btnDef = UiUtil.MakeButton("🔄 Load Default", vm.LoadDefaultWordListJapCommand);
-        btnDef.FontSize = 10;
-        btnDef.Padding = new Thickness(6, 2);
-        toolStack.Children.Add(btnDef);
+        var toolStack = MakeKaraokeWordListToolbar(
+            vm.LoadDefaultWordListJapCommand,
+            vm.EditWordListJapCommand,
+            vm.CustomSongListJapCommand,
+            vm.AddToWordListJapCommand,
+            vm.SaveWordListJapCommand,
+            vm.LoadWordListJapCommand);
 
         var editContainer = new Grid
         {
