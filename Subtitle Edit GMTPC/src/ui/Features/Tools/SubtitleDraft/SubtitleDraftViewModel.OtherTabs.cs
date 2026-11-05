@@ -100,15 +100,8 @@ public partial class SubtitleDraftViewModel
 
     private List<SubtitleDraftLine> _parsedDialogueLines = new();
 
-    partial void OnTxtDialogueInputChanged(string value)
-    {
-        UpdateDialogueExtraction();
-    }
-
-    partial void OnTxtDialogueManualChanged(string value)
-    {
-        UpdateDialogueMergedFromManual();
-    }
+    partial void OnTxtDialogueInputChanged(string value) => UpdateDialogueExtraction();
+    partial void OnTxtDialogueManualChanged(string value) => UpdateDialogueMergedFromManual();
 
     private void UpdateDialogueExtraction()
     {
@@ -148,46 +141,43 @@ public partial class SubtitleDraftViewModel
 
         var manualLines = (TxtDialogueManual ?? string.Empty).Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries);
         var manualDict = new Dictionary<int, string>();
-
-        foreach (var m in manualLines)
+        for (int i = 0; i < manualLines.Length; i++)
         {
-            var parts = m.Split('\t');
-            if (parts.Length >= 2 && int.TryParse(parts[0].Trim(), out int idx))
+            var line = manualLines[i].Trim();
+            if (string.IsNullOrEmpty(line)) continue;
+
+            var tabParts = line.Split('\t');
+            if (tabParts.Length >= 2 && int.TryParse(tabParts[0].Trim(), out int lineNum))
             {
-                manualDict[idx] = parts.Length >= 3 ? parts[2].Trim() : parts[1].Trim();
+                manualDict[lineNum] = tabParts[^1].Trim();
             }
-            else if (int.TryParse(m.Trim(), out int soloIdx))
+            else
             {
-                // do nothing
+                manualDict[i + 1] = line;
             }
         }
 
-        var sb = new StringBuilder();
-        for (int i = 0; i < _parsedDialogueLines.Count; i++)
+        var sbMerged = new StringBuilder();
+        int currentNum = 1;
+        foreach (var l in _parsedDialogueLines)
         {
-            var original = _parsedDialogueLines[i].Clone();
-            int stt = i + 1;
-            string newText = manualDict.TryGetValue(stt, out var rep) ? rep : (i < manualLines.Length ? manualLines[i] : "");
+            string replacedText = manualDict.TryGetValue(currentNum, out var textVal) ? textVal : (l is AssDraftLine ass ? ass.DialogText : (l is SrtDraftLine srt ? srt.Text : l.OriginalText));
+            currentNum++;
 
-            if (!string.IsNullOrEmpty(newText))
+            if (l is AssDraftLine assLine)
             {
-                if (original is AssDraftLine ass)
-                {
-                    ass.DialogText = newText;
-                    original.Content = ass.RebuildLine();
-                }
-                else if (original is SrtDraftLine srt)
-                {
-                    srt.Text = newText;
-                    original.Content = srt.RebuildLine();
-                }
+                sbMerged.AppendLine($"Dialogue: {assLine.Layer},{SubtitleDraftLine.FormatAssTime(assLine.StartTime)},{SubtitleDraftLine.FormatAssTime(assLine.EndTime)},{assLine.Style},{assLine.Name},{assLine.MarginL},{assLine.MarginR},{assLine.MarginV},{assLine.Effect},{replacedText}");
             }
-
-            sb.AppendLine(original.Content);
-            if (original is SrtDraftLine) sb.AppendLine();
+            else
+            {
+                sbMerged.AppendLine((currentNum - 1).ToString());
+                sbMerged.AppendLine($"{SubtitleDraftLine.FormatSrtTime(l.StartTime)} --> {SubtitleDraftLine.FormatSrtTime(l.EndTime)}");
+                sbMerged.AppendLine(replacedText);
+                sbMerged.AppendLine();
+            }
         }
 
-        TxtDialogueMerged = sb.ToString().TrimEnd();
+        TxtDialogueMerged = sbMerged.ToString().TrimEnd();
     }
 
     [RelayCommand] private async Task CopyDialogueOutput() => await CopyToClipboard(TxtDialogueOutput);
@@ -200,60 +190,37 @@ public partial class SubtitleDraftViewModel
     [ObservableProperty] private string _txtDialogueNormOutput = string.Empty;
     [ObservableProperty] private string _txtDialogueNormCount = string.Empty;
 
-    partial void OnTxtDialogueNormInputChanged(string value)
-    {
-        ProcessDialogueNormalizeInput();
-    }
+    partial void OnTxtDialogueNormInputChanged(string value) => RunDialogueNormalizeSentence();
+    partial void OnTxtDialogueNormEditedChanged(string value) => RunDialogueNormalizeRecombine();
 
-    partial void OnTxtDialogueNormEditedChanged(string value)
-    {
-        ProcessDialogueNormalizeEdited();
-    }
-
-    private void ProcessDialogueNormalizeInput()
+    private void RunDialogueNormalizeSentence()
     {
         if (string.IsNullOrWhiteSpace(TxtDialogueNormInput))
         {
             TxtDialogueNormSentence = string.Empty;
-            TxtDialogueNormEdited = string.Empty;
-            TxtDialogueNormOutput = string.Empty;
             TxtDialogueNormCount = string.Empty;
             return;
         }
 
         var lines = TxtDialogueNormInput.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries);
         var sb = new StringBuilder();
-        TxtDialogueNormCount = $"({lines.Length} dòng)";
-
-        foreach (var l in lines)
+        foreach (var line in lines)
         {
-            var match = Regex.Match(l.Trim(), @"^(\d+)[.\s\t]+(.*)$");
-            string text = match.Success ? match.Groups[2].Value.Trim() : l.Trim();
-            if (string.IsNullOrEmpty(text)) continue;
-
-            if (sb.Length == 0) sb.Append("∞");
-            else
-            {
-                var cur = sb.ToString();
-                if (cur.EndsWith(".") || cur.EndsWith("!") || cur.EndsWith("?") || cur.EndsWith("...") || cur.EndsWith("…"))
-                {
-                    sb.Append("\r\n∞");
-                }
-                else
-                {
-                    sb.Append("♫");
-                }
-            }
-            sb.Append(text);
+            var trimmed = line.Trim();
+            if (string.IsNullOrEmpty(trimmed)) continue;
+            var parts = trimmed.Split('\t');
+            string content = parts.Length > 1 ? parts[^1] : trimmed;
+            sb.Append(content).Append(" ");
         }
 
-        var res = sb.ToString();
-        TxtDialogueNormSentence = res;
-        TxtDialogueNormEdited = res;
-        ProcessDialogueNormalizeEdited();
+        var fullText = sb.ToString().Trim();
+        var normalized = Regex.Replace(fullText, @"(?<=[\.\!\?\:\…])\s+", " § ");
+        TxtDialogueNormSentence = normalized;
+        TxtDialogueNormEdited = normalized;
+        TxtDialogueNormCount = $"({lines.Length} dòng)";
     }
 
-    private void ProcessDialogueNormalizeEdited()
+    private void RunDialogueNormalizeRecombine()
     {
         if (string.IsNullOrWhiteSpace(TxtDialogueNormEdited))
         {
@@ -261,15 +228,15 @@ public partial class SubtitleDraftViewModel
             return;
         }
 
-        var tokens = TxtDialogueNormEdited.Split(new[] { '∞', '♫' }, StringSplitOptions.RemoveEmptyEntries);
+        var sentences = TxtDialogueNormEdited.Split(new[] { "§" }, StringSplitOptions.RemoveEmptyEntries);
         var sb = new StringBuilder();
         int stt = 1;
-        foreach (var tok in tokens)
+        foreach (var s in sentences)
         {
-            var clean = tok.Trim();
-            if (!string.IsNullOrEmpty(clean))
+            var trimmed = s.Trim();
+            if (!string.IsNullOrEmpty(trimmed))
             {
-                sb.AppendLine($"{stt++}\t{clean}");
+                sb.AppendLine($"{stt++}\t{trimmed}");
             }
         }
         TxtDialogueNormOutput = sb.ToString().TrimEnd();
@@ -278,270 +245,146 @@ public partial class SubtitleDraftViewModel
     [RelayCommand] private async Task CopyDialogueNormSentence() => await CopyToClipboard(TxtDialogueNormSentence);
     [RelayCommand] private async Task CopyDialogueNormOutput() => await CopyToClipboard(TxtDialogueNormOutput);
 
-    // --- Subtab 3.3 & 3.4: Translate Sentence & Translate One Word ---
-    [ObservableProperty] private string _txtTransSentenceInput = string.Empty;
-    [ObservableProperty] private string _txtTransSentencePrompt = "Dịch phụ đề Anime sau đây sang tiếng Việt tự nhiên, giữ nguyên cấu trúc STT và văn phong biểu cảm:";
-    [ObservableProperty] private string _txtTransSentenceOutput = string.Empty;
-    [ObservableProperty] private string _txtTransOneWordInput = string.Empty;
-    [ObservableProperty] private string _txtTransOneWordPrompt = "Dịch từng từ/cụm từ theo format One Word sang tiếng Việt ngắn gọn, súc tích:";
-    [ObservableProperty] private string _txtTransOneWordOutput = string.Empty;
+    // --- Subtab 3.3: Translate ---
+    [ObservableProperty] private string _txtTransSubInput = string.Empty;
+    [ObservableProperty] private string _txtTransSentence = string.Empty;
+    [ObservableProperty] private string _txtTransPrompt = string.Empty;
+    [ObservableProperty] private string _txtTransResult = string.Empty;
+    [ObservableProperty] private string _txtTransMerged = string.Empty;
 
-    partial void OnTxtTransSentenceInputChanged(string value)
+    partial void OnTxtTransSubInputChanged(string value)
     {
-        UpdateTranslateSentenceOutput();
-    }
-
-    partial void OnTxtTransSentencePromptChanged(string value)
-    {
-        UpdateTranslateSentenceOutput();
-    }
-
-    private void UpdateTranslateSentenceOutput()
-    {
-        if (string.IsNullOrWhiteSpace(TxtTransSentenceInput))
+        if (string.IsNullOrWhiteSpace(value))
         {
-            TxtTransSentenceOutput = string.Empty;
+            TxtTransSentence = string.Empty;
+            TxtTransPrompt = string.Empty;
             return;
         }
-        TxtTransSentenceOutput = $"{TxtTransSentencePrompt}\n\n{TxtTransSentenceInput}".Trim();
-    }
 
-    partial void OnTxtTransOneWordInputChanged(string value)
-    {
-        UpdateTranslateOneWordOutput();
-    }
-
-    partial void OnTxtTransOneWordPromptChanged(string value)
-    {
-        UpdateTranslateOneWordOutput();
-    }
-
-    private void UpdateTranslateOneWordOutput()
-    {
-        if (string.IsNullOrWhiteSpace(TxtTransOneWordInput))
+        var parsed = SubtitleDraftParser.Parse(value);
+        var sb = new StringBuilder();
+        int num = 1;
+        foreach (var l in parsed)
         {
-            TxtTransOneWordOutput = string.Empty;
-            return;
+            string t = l is AssDraftLine ass ? ass.DialogText : (l is SrtDraftLine srt ? srt.Text : l.OriginalText);
+            sb.AppendLine($"{num++}. {t}");
         }
-        TxtTransOneWordOutput = $"{TxtTransOneWordPrompt}\n\n{TxtTransOneWordInput}".Trim();
+
+        TxtTransSentence = sb.ToString().TrimEnd();
+        TxtTransPrompt = $"Dịch các câu thoại sau sang tiếng Việt chuẩn, giữ nguyên số thứ tự 1., 2.:\n\n{TxtTransSentence}";
     }
 
-    [RelayCommand] private async Task CopyTransSentence() => await CopyToClipboard(TxtTransSentenceOutput);
-    [RelayCommand] private async Task CopyTransOneWord() => await CopyToClipboard(TxtTransOneWordOutput);
+    [RelayCommand] private async Task CopyTransPrompt() => await CopyToClipboard(TxtTransPrompt);
+    [RelayCommand] private async Task CopyTransMerged() => await CopyToClipboard(TxtTransMerged);
+
+    // --- Subtab 3.4: Subtitle Merge ---
+    [ObservableProperty] private string _txtMergeSubA = string.Empty;
+    [ObservableProperty] private string _txtMergeSubB = string.Empty;
+    [ObservableProperty] private string _txtMergeResult = string.Empty;
 
     [RelayCommand]
-    private void OpenQwenAi()
+    private void RunSubtitleMergeAction()
+    {
+        var linesA = SubtitleDraftParser.Parse(TxtMergeSubA);
+        var linesB = SubtitleDraftParser.Parse(TxtMergeSubB);
+
+        var sb = new StringBuilder();
+        int maxCount = Math.Max(linesA.Count, linesB.Count);
+
+        for (int i = 0; i < maxCount; i++)
+        {
+            var lA = i < linesA.Count ? linesA[i] : null;
+            var lB = i < linesB.Count ? linesB[i] : null;
+
+            string textA = lA is AssDraftLine a ? a.DialogText : (lA is SrtDraftLine sa ? sa.Text : lA?.OriginalText ?? "");
+            string textB = lB is AssDraftLine b ? b.DialogText : (lB is SrtDraftLine sb2 ? sb2.Text : lB?.OriginalText ?? "");
+
+            var startTime = lA?.StartTime ?? lB?.StartTime ?? TimeSpan.Zero;
+            var endTime = lA?.EndTime ?? lB?.EndTime ?? TimeSpan.Zero;
+
+            sb.AppendLine((i + 1).ToString());
+            sb.AppendLine($"{SubtitleDraftLine.FormatSrtTime(startTime)} --> {SubtitleDraftLine.FormatSrtTime(endTime)}");
+            if (!string.IsNullOrEmpty(textA)) sb.AppendLine(textA);
+            if (!string.IsNullOrEmpty(textB)) sb.AppendLine(textB);
+            sb.AppendLine();
+        }
+
+        TxtMergeResult = sb.ToString().TrimEnd();
+        ShowToast("🔗 Đã ghép phụ đề A và B song ngữ thành công!");
+    }
+
+    [RelayCommand] private async Task CopyMergeResult() => await CopyToClipboard(TxtMergeResult);
+
+    // --- Subtab 3.5: Search Fonts ---
+    [ObservableProperty] private string _txtFontQuery = string.Empty;
+    [ObservableProperty] private string _txtFontResults = string.Empty;
+
+    [RelayCommand]
+    private void SearchSystemFonts()
     {
         try
         {
-            Process.Start(new ProcessStartInfo("https://chat.qwenlm.ai/") { UseShellExecute = true });
-            ShowToast("🌐 Đã mở trình duyệt tới Qwen AI!");
-        }
-        catch { }
-    }
-
-    // --- Subtab 3.5: Search Fonts ---
-    [ObservableProperty] private string _txtSearchFontsInput = string.Empty;
-    [ObservableProperty] private string _txtFoundFonts = string.Empty;
-    [ObservableProperty] private string _txtMissingFonts = string.Empty;
-    [ObservableProperty] private string _txtSearchFontsStats = string.Empty;
-
-    partial void OnTxtSearchFontsInputChanged(string value)
-    {
-        AnalyzeFontsInAss();
-    }
-
-    private void AnalyzeFontsInAss()
-    {
-        if (string.IsNullOrWhiteSpace(TxtSearchFontsInput))
-        {
-            TxtFoundFonts = string.Empty;
-            TxtMissingFonts = string.Empty;
-            TxtSearchFontsStats = string.Empty;
-            return;
-        }
-
-        var lines = TxtSearchFontsInput.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries);
-        var fontSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var l in lines)
-        {
-            if (l.Trim().StartsWith("Style:", StringComparison.OrdinalIgnoreCase))
+            var fontsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Fonts");
+            if (!Directory.Exists(fontsDir))
             {
-                var parts = l.Substring(l.IndexOf(':') + 1).Split(',');
-                if (parts.Length >= 2)
-                {
-                    var fontName = parts[1].Trim();
-                    if (!string.IsNullOrEmpty(fontName)) fontSet.Add(fontName);
-                }
+                TxtFontResults = "Không tìm thấy thư mục Fonts hệ thống.";
+                return;
             }
+
+            var query = (TxtFontQuery ?? "").Trim();
+            var files = Directory.GetFiles(fontsDir, "*.*")
+                .Where(f => f.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".otf", StringComparison.OrdinalIgnoreCase))
+                .Select(Path.GetFileNameWithoutExtension)
+                .Where(name => !string.IsNullOrEmpty(name) && (string.IsNullOrEmpty(query) || name.Contains(query, StringComparison.OrdinalIgnoreCase)))
+                .OrderBy(x => x)
+                .ToList();
+
+            TxtFontResults = $"Tìm thấy {files.Count} font:\n" + string.Join("\n", files);
         }
-
-        var systemFonts = Avalonia.Media.FontManager.Current.SystemFonts.Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var foundList = new List<string>();
-        var missingList = new List<string>();
-
-        foreach (var fn in fontSet)
+        catch (Exception ex)
         {
-            if (systemFonts.Contains(fn) || fn.Equals("Arial", StringComparison.OrdinalIgnoreCase) || fn.Equals("Tahoma", StringComparison.OrdinalIgnoreCase))
-            {
-                foundList.Add(fn);
-            }
-            else
-            {
-                missingList.Add(fn);
-            }
+            TxtFontResults = $"Lỗi tìm font: {ex.Message}";
         }
-
-        TxtFoundFonts = string.Join(Environment.NewLine, foundList);
-        TxtMissingFonts = string.Join(Environment.NewLine, missingList);
-        TxtSearchFontsStats = $"Tổng: {fontSet.Count} font | Có sẵn: {foundList.Count} | Thiếu: {missingList.Count}";
     }
-
-    [RelayCommand]
-    private void SearchMissingFontsGoogle()
-    {
-        var missing = TxtMissingFonts.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries);
-        if (missing.Length == 0)
-        {
-            ShowToast("✅ Toàn bộ font đều có sẵn trong máy!");
-            return;
-        }
-
-        foreach (var f in missing.Take(3)) // mở tối đa 3 tab cùng lúc
-        {
-            try
-            {
-                var url = $"https://www.google.com/search?q={Uri.EscapeDataString(f)}+font+download";
-                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-            }
-            catch { }
-        }
-        ShowToast($"🔍 Đang tìm kiếm {Math.Min(missing.Length, 3)} font thiếu trên Google!");
-    }
-
-    [RelayCommand] private async Task CopyMissingFonts() => await CopyToClipboard(TxtMissingFonts);
 
     // --- Subtab 3.6: ASS Font Adjust ---
     [ObservableProperty] private string _txtAssFontInput = string.Empty;
+    [ObservableProperty] private string _txtAssFontTarget = "Arial";
+    [ObservableProperty] private string _txtAssFontSize = "48";
     [ObservableProperty] private string _txtAssFontOutput = string.Empty;
-    [ObservableProperty] private string _txtAssFontCount = string.Empty;
-    [ObservableProperty] private int _assFontSizeDelta;
-    [ObservableProperty] private string _txtNewFontName = string.Empty;
-
-    partial void OnTxtAssFontInputChanged(string value) => RebuildAssFontOutput();
-    partial void OnAssFontSizeDeltaChanged(int value) => RebuildAssFontOutput();
 
     [RelayCommand]
-    private void AssFontMinus() => AssFontSizeDelta--;
-
-    [RelayCommand]
-    private void AssFontPlus() => AssFontSizeDelta++;
-
-    [RelayCommand]
-    private void ApplyNewFontNameToStyles()
+    private void ApplyAssFontAdjust()
     {
-        if (string.IsNullOrWhiteSpace(TxtNewFontName))
-        {
-            ShowToast("⚠️ Vui lòng nhập tên font mới!");
-            return;
-        }
-        RebuildAssFontOutput(TxtNewFontName.Trim());
-        ShowToast($"🔤 Đã áp dụng font '{TxtNewFontName}' cho toàn bộ Styles!");
-    }
-
-    private void RebuildAssFontOutput(string? overrideFontName = null)
-    {
-        if (string.IsNullOrWhiteSpace(TxtAssFontInput))
-        {
-            TxtAssFontOutput = string.Empty;
-            TxtAssFontCount = string.Empty;
-            return;
-        }
+        if (string.IsNullOrWhiteSpace(TxtAssFontInput)) return;
 
         var lines = TxtAssFontInput.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
         var sb = new StringBuilder();
-        int count = 0;
 
-        foreach (var l in lines)
+        foreach (var line in lines)
         {
-            var trimmed = l.Trim();
-            if (trimmed.StartsWith("Style:", StringComparison.OrdinalIgnoreCase))
+            if (line.StartsWith("Style:", StringComparison.OrdinalIgnoreCase))
             {
-                count++;
-                var parts = l.Substring(l.IndexOf(':') + 1).Split(',');
+                var parts = line.Split(',');
                 if (parts.Length >= 3)
                 {
-                    if (!string.IsNullOrEmpty(overrideFontName)) parts[1] = overrideFontName;
-                    if (double.TryParse(parts[2].Trim(), out var size))
-                    {
-                        var newSize = Math.Max(5, size + AssFontSizeDelta);
-                        parts[2] = newSize.ToString();
-                    }
-                    sb.AppendLine($"Style: {string.Join(",", parts)}");
+                    parts[1] = TxtAssFontTarget.Trim();
+                    parts[2] = TxtAssFontSize.Trim();
+                    sb.AppendLine(string.Join(",", parts));
                     continue;
                 }
             }
-            sb.AppendLine(l);
+            sb.AppendLine(line);
         }
 
-        TxtAssFontCount = $"({count} Styles)";
         TxtAssFontOutput = sb.ToString().TrimEnd();
+        ShowToast("🔤 Đã cập nhật Font và Size cho Style ASS!");
     }
 
     [RelayCommand] private async Task CopyAssFontOutput() => await CopyToClipboard(TxtAssFontOutput);
 
-    // --- Subtab 3.7: Subtitle Merge ---
-    [ObservableProperty] private string _txtEngsubInput = string.Empty;
-    [ObservableProperty] private string _txtVietsubInput = string.Empty;
-    [ObservableProperty] private string _txtMergeOutput = string.Empty;
-    [ObservableProperty] private string _txtMergeUnbreakOutput = string.Empty;
-    [ObservableProperty] private string _txtEngsubCount = string.Empty;
-    [ObservableProperty] private string _txtVietsubCount = string.Empty;
-
-    partial void OnTxtEngsubInputChanged(string value) => RunBilingualMerge();
-    partial void OnTxtVietsubInputChanged(string value) => RunBilingualMerge();
-
-    private void RunBilingualMerge()
-    {
-        var engLines = SubtitleDraftParser.Parse(TxtEngsubInput);
-        var vietLines = SubtitleDraftParser.Parse(TxtVietsubInput);
-
-        TxtEngsubCount = $"({engLines.Count} dòng)";
-        TxtVietsubCount = $"({vietLines.Count} dòng)";
-
-        if (engLines.Count == 0 && vietLines.Count == 0)
-        {
-            TxtMergeOutput = string.Empty;
-            TxtMergeUnbreakOutput = string.Empty;
-            return;
-        }
-
-        var merged = SubtitleDraftParser.MergeSubtitles(engLines, vietLines);
-        var unbreak = SubtitleDraftParser.MergeUnbreak(engLines, vietLines);
-
-        var sbM = new StringBuilder();
-        foreach (var l in merged)
-        {
-            sbM.AppendLine(l.Content);
-            if (l is SrtDraftLine) sbM.AppendLine();
-        }
-        TxtMergeOutput = sbM.ToString().TrimEnd();
-
-        var sbU = new StringBuilder();
-        foreach (var l in unbreak)
-        {
-            sbU.AppendLine(l.Content);
-            if (l is SrtDraftLine) sbU.AppendLine();
-        }
-        TxtMergeUnbreakOutput = sbU.ToString().TrimEnd();
-    }
-
-    [RelayCommand] private async Task CopyMergeOutput() => await CopyToClipboard(TxtMergeOutput);
-    [RelayCommand] private async Task CopyMergeUnbreakOutput() => await CopyToClipboard(TxtMergeUnbreakOutput);
-
     // =========================================================================
-    // 4. SUBTITLE DRAFT
+    // 4. SUBTITLE DRAFT MASTER
     // =========================================================================
     [ObservableProperty] private string _txtDraftOriginal = string.Empty;
     [ObservableProperty] private string _txtDraftTimeCode = string.Empty;
@@ -550,15 +393,17 @@ public partial class SubtitleDraftViewModel
     [ObservableProperty] private string _txtDraftFormatBadge = string.Empty;
     [ObservableProperty] private int _draftTotalShiftMs;
 
-    private List<SubtitleDraftLine> _draftLines = new();
-
     partial void OnTxtDraftOriginalChanged(string value)
     {
-        _draftTotalShiftMs = 0;
-        var clean = SubtitleDraftParser.SanitizeContent(value);
+        DraftTotalShiftMs = 0;
+        UpdateDraftOutputs();
+    }
+
+    private void UpdateDraftOutputs()
+    {
+        var clean = SubtitleDraftParser.SanitizeContent(TxtDraftOriginal);
         if (string.IsNullOrWhiteSpace(clean))
         {
-            _draftLines.Clear();
             TxtDraftTimeCode = string.Empty;
             TxtDraftConnectGap = string.Empty;
             TxtDraftResult = string.Empty;
@@ -567,33 +412,15 @@ public partial class SubtitleDraftViewModel
         }
 
         var format = SubtitleDraftParser.DetectFormat(clean);
-        _draftLines = SubtitleDraftParser.Parse(clean);
-        TxtDraftFormatBadge = $"({format} - {_draftLines.Count} dòng)";
-        UpdateDraftOutputs();
-    }
+        var lines = SubtitleDraftParser.Parse(clean);
+        TxtDraftFormatBadge = $"({format} - {lines.Count} dòng)";
 
-    private void UpdateDraftOutputs()
-    {
-        if (_draftLines.Count == 0) return;
+        var shifted = SubtitleDraftParser.ShiftTime(lines, DraftTotalShiftMs);
+        TxtDraftTimeCode = string.Join(Environment.NewLine, shifted.Select(l => l.Content));
 
-        var shifted = SubtitleDraftParser.ShiftTime(_draftLines, DraftTotalShiftMs);
         var connected = SubtitleDraftParser.ConnectGap(shifted);
+        TxtDraftConnectGap = string.Join(Environment.NewLine, connected.Select(l => l.Content));
 
-        var sbTime = new StringBuilder();
-        foreach (var l in shifted)
-        {
-            sbTime.AppendLine(l.Content);
-            if (l is SrtDraftLine) sbTime.AppendLine();
-        }
-        TxtDraftTimeCode = sbTime.ToString().TrimEnd();
-
-        var sbGap = new StringBuilder();
-        foreach (var l in connected)
-        {
-            sbGap.AppendLine(l.Content);
-            if (l is SrtDraftLine) sbGap.AppendLine();
-        }
-        TxtDraftConnectGap = sbGap.ToString().TrimEnd();
         TxtDraftResult = TxtDraftConnectGap;
     }
 
@@ -733,46 +560,289 @@ public partial class SubtitleDraftViewModel
     }
 
     // =========================================================================
-    // 6. CONVERT TEXT TO SUBTITLE
+    // 6. CONVERT TEXT TO SUBTITLE (FULL 100% .NET 4.8 CLONE)
     // =========================================================================
 
     // --- Subtab 6.1: Text to Subtitle ---
     [ObservableProperty] private string _txtTextToSubInput = string.Empty;
     [ObservableProperty] private string _txtTextToSubOutput = string.Empty;
-    [ObservableProperty] private int _textToSubDurPerChar = 65;
+    [ObservableProperty] private string _txtTextToSubStats = string.Empty;
 
-    [RelayCommand]
-    private void ConvertTextToSubtitleAction()
+    [ObservableProperty] private int _textToSubPunctuationIndex = 1; // 0: Count all, 1: Ignore punct
+    [ObservableProperty] private string _textToSubMaxChars = "500";
+    [ObservableProperty] private string _textToSubMaxWords = "0";
+    [ObservableProperty] private string _textToSubCps = "17.0";
+    [ObservableProperty] private string _textToSubWordGap = "100";
+    [ObservableProperty] private string _textToSubSentenceGap = "200";
+
+    [ObservableProperty] private bool _textToSubKeepContinuous;
+    [ObservableProperty] private bool _textToSubAutoBreak;
+    [ObservableProperty] private bool _textToSubEachLine;
+
+    // 12 CheckBox dấu ngắt
+    [ObservableProperty] private bool _textToSubSplitComma = true;
+    [ObservableProperty] private bool _textToSubSplitPeriod = true;
+    [ObservableProperty] private bool _textToSubSplitExclamation = true;
+    [ObservableProperty] private bool _textToSubSplitQuestion = true;
+    [ObservableProperty] private bool _textToSubSplitColon;
+    [ObservableProperty] private bool _textToSubSplitEllipsis = true;
+    [ObservableProperty] private bool _textToSubSplitQuote;
+    [ObservableProperty] private bool _textToSubSplitSlash;
+    [ObservableProperty] private bool _textToSubSplitBackslash;
+    [ObservableProperty] private bool _textToSubSplitPipe;
+    [ObservableProperty] private bool _textToSubSplitHyphen;
+    [ObservableProperty] private bool _textToSubSplitEnDash;
+    [ObservableProperty] private bool _textToSubKeepOutline = true;
+
+    private List<TextSubSegmentItem> _currentTextToSubSegments = new();
+
+    public AutoSplitOptions GetCurrentAutoSplitOptions()
     {
-        TxtTextToSubOutput = TextToSubtitleService.ConvertTextToSubtitle(TxtTextToSubInput, TextToSubDurPerChar);
-        ShowToast("⚒️ Đã tạo phụ đề từ văn bản thô!");
+        return new AutoSplitOptions
+        {
+            Enabled = TextToSubAutoBreak,
+            SplitComma = TextToSubSplitComma,
+            SplitPeriod = TextToSubSplitPeriod,
+            SplitExclamation = TextToSubSplitExclamation,
+            SplitQuestion = TextToSubSplitQuestion,
+            SplitColon = TextToSubSplitColon,
+            SplitEllipsis = TextToSubSplitEllipsis,
+            SplitQuote = TextToSubSplitQuote,
+            SplitSlash = TextToSubSplitSlash,
+            SplitBackslash = TextToSubSplitBackslash,
+            SplitPipe = TextToSubSplitPipe,
+            SplitHyphen = TextToSubSplitHyphen,
+            SplitEnDash = TextToSubSplitEnDash,
+            KeepOutlineNumberedTogether = TextToSubKeepOutline
+        };
     }
 
-    [RelayCommand] private async Task CopyTextToSub() => await CopyToClipboard(TxtTextToSubOutput);
+    [RelayCommand]
+    public void ConvertTextToSubtitleAction()
+    {
+        int.TryParse(TextToSubMaxChars, out int maxChars);
+        int.TryParse(TextToSubMaxWords, out int maxWords);
+        double.TryParse(TextToSubCps, out double cps);
+        int.TryParse(TextToSubWordGap, out int wordGap);
+        int.TryParse(TextToSubSentenceGap, out int sentGap);
+        bool ignorePunct = TextToSubPunctuationIndex == 1;
+
+        var (output, stats, segs) = TextToSubtitleService.ConvertTextToSubtitleFull(
+            TxtTextToSubInput,
+            maxChars,
+            maxWords,
+            cps,
+            ignorePunct,
+            wordGap,
+            sentGap,
+            TextToSubKeepContinuous,
+            TextToSubAutoBreak,
+            TextToSubEachLine,
+            GetCurrentAutoSplitOptions()
+        );
+
+        TxtTextToSubOutput = output;
+        TxtTextToSubStats = stats;
+        _currentTextToSubSegments = segs;
+        ShowToast("✂️ Đã chuyển đổi văn bản sang phụ đề ASS!");
+    }
+
+    [RelayCommand] private async Task CopyTextToSubFull() => await CopyToClipboard(TxtTextToSubOutput);
+
+    [RelayCommand]
+    private async Task CopyTextToSubSentence()
+    {
+        if (_currentTextToSubSegments.Count == 0) return;
+        var textOnly = string.Join(Environment.NewLine, _currentTextToSubSegments.Select(s => s.Text));
+        await CopyToClipboard(textOnly);
+    }
+
+    [RelayCommand]
+    private async Task ExportTextToSubAss()
+    {
+        if (string.IsNullOrWhiteSpace(TxtTextToSubOutput)) return;
+        var fullAss = new StringBuilder();
+        fullAss.AppendLine("[Script Info]");
+        fullAss.AppendLine("Title: Text to Subtitle GMTPC");
+        fullAss.AppendLine("ScriptType: v4.00+");
+        fullAss.AppendLine("Collisions: Normal");
+        fullAss.AppendLine("PlayDepth: 0");
+        fullAss.AppendLine();
+        fullAss.AppendLine("[V4+ Styles]");
+        fullAss.AppendLine("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding");
+        fullAss.AppendLine("Style: Default,Arial,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,2,2,10,10,10,1");
+        fullAss.AppendLine();
+        fullAss.AppendLine("[Events]");
+        fullAss.AppendLine("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text");
+        fullAss.AppendLine(TxtTextToSubOutput);
+        await CopyToClipboard(fullAss.ToString());
+        ShowToast("💾 Đã copy toàn bộ nội dung ASS đầy đủ Header ra Clipboard!");
+    }
+
+    [RelayCommand]
+    private async Task ExportTextToSubSrt()
+    {
+        if (_currentTextToSubSegments.Count == 0) return;
+        double.TryParse(TextToSubCps, out double cps);
+        int.TryParse(TextToSubWordGap, out int wordGap);
+        int.TryParse(TextToSubSentenceGap, out int sentGap);
+        bool ignorePunct = TextToSubPunctuationIndex == 1;
+
+        var srt = TextToSubtitleService.BuildSrtOutput(_currentTextToSubSegments, cps, ignorePunct, wordGap, sentGap);
+        await CopyToClipboard(srt);
+        ShowToast("💾 Đã copy phụ đề SRT ra Clipboard!");
+    }
 
     // --- Subtab 6.2: Text to Subtitle with Actor ---
     [ObservableProperty] private string _txtActorSubInput = string.Empty;
     [ObservableProperty] private string _txtActorSubOutput = string.Empty;
+    [ObservableProperty] private string _txtActorSubStats = string.Empty;
+    [ObservableProperty] private string _txtActorPrefixStyle = "Style ";
+    [ObservableProperty] private string _txtActorPrefixActor = "Actor ";
+
+    public ObservableCollection<ActorStyleItem> ActorsList { get; } = new();
+    [ObservableProperty] private ActorStyleItem? _selectedActor;
+
+    [ObservableProperty] private string _txtActorEditTag = string.Empty;
+    [ObservableProperty] private string _txtActorEditActorName = string.Empty;
+    [ObservableProperty] private string _txtActorEditStyleName = string.Empty;
+    [ObservableProperty] private string _txtActorEditStyleDef = "UVN Van,55,&H00FFFFFF,&H0000FFFF,&H00FF3000,&H00000000,-1,0,0,0,100,100,0,0,1,1,1,2,10,10,10,1";
+
+    partial void OnSelectedActorChanged(ActorStyleItem? value)
+    {
+        if (value == null) return;
+        TxtActorEditTag = value.Tag;
+        TxtActorEditActorName = value.ActorName;
+        TxtActorEditStyleName = value.StyleName;
+        TxtActorEditStyleDef = value.StyleDefinition;
+    }
+
+    [RelayCommand]
+    private void ActorScan()
+    {
+        var scanned = TextToSubtitleService.ScanActorsFromText(TxtActorSubInput, TxtActorPrefixStyle, TxtActorPrefixActor);
+        ActorsList.Clear();
+        foreach (var a in scanned) ActorsList.Add(a);
+        if (ActorsList.Count > 0) SelectedActor = ActorsList[0];
+        ShowToast($"🔍 Đã quét được {ActorsList.Count} nhân vật từ kịch bản!");
+    }
+
+    [RelayCommand]
+    private void ActorAdd()
+    {
+        int nextId = ActorsList.Count + 1;
+        var item = new ActorStyleItem($"Tag{nextId}", $"{TxtActorPrefixActor}{nextId}", $"{TxtActorPrefixStyle}{nextId}");
+        ActorsList.Add(item);
+        SelectedActor = item;
+    }
+
+    [RelayCommand]
+    private void ActorDelete()
+    {
+        if (SelectedActor != null)
+        {
+            ActorsList.Remove(SelectedActor);
+            SelectedActor = ActorsList.FirstOrDefault();
+        }
+    }
+
+    [RelayCommand]
+    private void ActorClearAll()
+    {
+        ActorsList.Clear();
+        SelectedActor = null;
+    }
+
+    [RelayCommand]
+    private void ActorSaveEdit()
+    {
+        if (SelectedActor == null) return;
+        SelectedActor.Tag = TxtActorEditTag;
+        SelectedActor.ActorName = TxtActorEditActorName;
+        SelectedActor.StyleName = TxtActorEditStyleName;
+        SelectedActor.StyleDefinition = TxtActorEditStyleDef;
+        ShowToast("💾 Đã cập nhật thông tin Diễn viên & Style!");
+    }
+
+    [RelayCommand]
+    private void ActorSample()
+    {
+        TxtActorSubInput = "[Nam]: Xin chào mọi người, hôm nay thời tiết thật đẹp!\n[Lan]: Chào anh Nam, chúng ta cùng đi dạo nhé.\n[Nam]: Ý kiến tuyệt vời, chúng ta ghé quán cà phê bên kia đường luôn.";
+    }
 
     [RelayCommand]
     private void ConvertActorSubAction()
     {
-        TxtActorSubOutput = TextToSubtitleService.ConvertTextWithActorToSubtitle(TxtActorSubInput);
-        ShowToast("🎭 Đã chuyển đổi văn bản có Actor sang phụ đề ASS!");
+        int.TryParse(TextToSubMaxChars, out int maxChars);
+        int.TryParse(TextToSubMaxWords, out int maxWords);
+        double.TryParse(TextToSubCps, out double cps);
+        int.TryParse(TextToSubWordGap, out int wordGap);
+        int.TryParse(TextToSubSentenceGap, out int sentGap);
+        bool ignorePunct = TextToSubPunctuationIndex == 1;
+
+        var (output, stats, _) = TextToSubtitleService.ConvertTextWithActors(
+            TxtActorSubInput,
+            ActorsList,
+            maxChars,
+            maxWords,
+            cps,
+            ignorePunct,
+            wordGap,
+            sentGap,
+            TextToSubKeepContinuous,
+            TextToSubAutoBreak,
+            TextToSubEachLine,
+            GetCurrentAutoSplitOptions()
+        );
+
+        TxtActorSubOutput = output;
+        TxtActorSubStats = stats;
+        ShowToast("🎭 Đã chuyển đổi kịch bản có Actor sang phụ đề ASS!");
     }
 
     [RelayCommand] private async Task CopyActorSub() => await CopyToClipboard(TxtActorSubOutput);
 
     // --- Subtab 6.3: Multiple Replace ---
     [ObservableProperty] private string _txtMultiReplaceInput = string.Empty;
-    [ObservableProperty] private string _txtMultiReplaceRules = "# Định dạng: TìmKiếm|ThayThế (Mỗi dòng 1 rule)\nxin chào|chào bạn\nbye|tạm biệt";
+    [ObservableProperty] private string _txtMultiReplaceRules = "Canada||Ca na đa\nUSA||Nước Mỹ\nTokyo||Tô ki ô";
     [ObservableProperty] private string _txtMultiReplaceOutput = string.Empty;
+    [ObservableProperty] private string _txtMultiReplaceStats = string.Empty;
+
+    [ObservableProperty] private bool _multiReplaceMatchCase;
+    [ObservableProperty] private bool _multiReplaceWholeWord;
+    [ObservableProperty] private bool _multiReplaceWrapAround;
+    [ObservableProperty] private bool _multiReplaceOnlyDialogue = true;
+
+    [RelayCommand]
+    private void MultiReplaceToggleDirection()
+    {
+        TxtMultiReplaceRules = TextToSubtitleService.ToggleReplaceDirection(TxtMultiReplaceRules);
+        ShowToast("⇄ Đã đảo chiều danh sách từ thay thế (Thuận ⇄ Nghịch)!");
+    }
+
+    [RelayCommand]
+    private void MultiReplaceClearRules()
+    {
+        TxtMultiReplaceRules = string.Empty;
+    }
 
     [RelayCommand]
     private void RunMultipleReplaceAction()
     {
-        TxtMultiReplaceOutput = TextToSubtitleService.ApplyMultipleReplace(TxtMultiReplaceInput, TxtMultiReplaceRules);
-        ShowToast("🔄 Đã thay thế hàng loạt theo rule!");
+        TxtMultiReplaceOutput = TextToSubtitleService.ApplyMultipleReplace(
+            TxtMultiReplaceInput,
+            TxtMultiReplaceRules,
+            MultiReplaceMatchCase,
+            MultiReplaceWholeWord,
+            MultiReplaceOnlyDialogue,
+            MultiReplaceWrapAround,
+            out int totalReplacements,
+            out int ruleCount
+        );
+
+        int lineCount = TxtMultiReplaceOutput.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None).Length;
+        TxtMultiReplaceStats = $"🔁 Đã thay thế {totalReplacements} vị trí | {ruleCount} quy tắc | {lineCount} dòng";
+        ShowToast($"🔄 Đã thay thế thành công {totalReplacements} từ!");
     }
 
     [RelayCommand] private async Task CopyMultiReplace() => await CopyToClipboard(TxtMultiReplaceOutput);
@@ -780,13 +850,37 @@ public partial class SubtitleDraftViewModel
     // --- Subtab 6.4: Adjust Duration ---
     [ObservableProperty] private string _txtAdjustDurInput = string.Empty;
     [ObservableProperty] private string _txtAdjustDurOutput = string.Empty;
-    [ObservableProperty] private double _adjustTargetCps = 15.0;
+    [ObservableProperty] private string _txtAdjustDurStats = string.Empty;
+    [ObservableProperty] private bool _adjustDurKeepContent = true;
 
     [RelayCommand]
     private void RunAdjustDurationAction()
     {
-        TxtAdjustDurOutput = TextToSubtitleService.AdjustDuration(TxtAdjustDurInput, AdjustTargetCps);
-        ShowToast($"⏱️ Đã cân chỉnh thời lượng theo {AdjustTargetCps} CPS!");
+        int.TryParse(TextToSubMaxChars, out int maxChars);
+        int.TryParse(TextToSubMaxWords, out int maxWords);
+        double.TryParse(TextToSubCps, out double cps);
+        int.TryParse(TextToSubWordGap, out int wordGap);
+        int.TryParse(TextToSubSentenceGap, out int sentGap);
+        bool ignorePunct = TextToSubPunctuationIndex == 1;
+
+        var (output, stats) = TextToSubtitleService.ConvertAdjustDuration(
+            TxtAdjustDurInput,
+            maxChars,
+            maxWords,
+            cps,
+            ignorePunct,
+            wordGap,
+            sentGap,
+            TextToSubKeepContinuous,
+            TextToSubAutoBreak,
+            TextToSubEachLine,
+            AdjustDurKeepContent,
+            GetCurrentAutoSplitOptions()
+        );
+
+        TxtAdjustDurOutput = output;
+        TxtAdjustDurStats = stats;
+        ShowToast("⏱️ Đã chuẩn hóa và điều chỉnh Duration thành công!");
     }
 
     [RelayCommand] private async Task CopyAdjustDur() => await CopyToClipboard(TxtAdjustDurOutput);
@@ -794,14 +888,30 @@ public partial class SubtitleDraftViewModel
     // --- Subtab 6.5: Sentence to Word by Word ---
     [ObservableProperty] private string _txtSentenceToWordInput = string.Empty;
     [ObservableProperty] private string _txtSentenceToWordOutput = string.Empty;
+    [ObservableProperty] private string _txtSentenceToWordStats = string.Empty;
+    [ObservableProperty] private string _sentenceToWordWordsPerSub = "1";
+    [ObservableProperty] private string _sentenceToWordGap = "0";
+    [ObservableProperty] private bool _sentenceToWordKeepPunct = true;
+    [ObservableProperty] private bool _sentenceToWordPreserveGaps = true;
 
     [RelayCommand]
     private void RunSentenceToWordAction()
     {
-        TxtSentenceToWordOutput = TextToSubtitleService.ConvertSentenceToWordByWord(TxtSentenceToWordInput);
-        ShowToast("🔤 Đã tách câu thành từng từ Word by Word!");
+        int.TryParse(SentenceToWordWordsPerSub, out int wordsPerSub);
+        int.TryParse(SentenceToWordGap, out int gapMs);
+
+        var (output, stats) = TextToSubtitleService.ConvertSentenceToWord(
+            TxtSentenceToWordInput,
+            wordsPerSub,
+            gapMs,
+            SentenceToWordKeepPunct,
+            SentenceToWordPreserveGaps
+        );
+
+        TxtSentenceToWordOutput = output;
+        TxtSentenceToWordStats = stats;
+        ShowToast("🔤 Đã chia phụ đề câu thành từng từ Word by Word!");
     }
 
     [RelayCommand] private async Task CopySentenceToWord() => await CopyToClipboard(TxtSentenceToWordOutput);
 }
-
