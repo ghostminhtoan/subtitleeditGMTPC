@@ -110,7 +110,6 @@ public partial class SubtitleDraftWindow : Window
         var tabTutorials = MakeParentTab("\U0001F4D6 Tutorials", MakeTutorialsTab(vm));
         var tabSubTools = MakeParentTab("\uD83D\uDEE0\uFE0F Subtitle Tools", MakeSubtitleToolsMasterTab(vm));
         var tabSubDraft = MakeParentTab("\U0001F4CB Subtitle Draft", MakeSubtitleDraftMasterTab(vm));
-        var tabGridEditor = MakeParentTab("\U0001F4CA Subtitle Grid Editor", MakeSubtitleGridEditorTab(vm));
         var tabTextToSub = MakeParentTab("\u2692\uFE0F Convert Text to Subtitle", MakeConvertTextToSubMasterTab(vm));
         var tabKaraoke = MakeParentTab("\U0001F3A4 Karaoke", MakeKaraokeMasterTab(vm));
 
@@ -118,7 +117,6 @@ public partial class SubtitleDraftWindow : Window
         mainTabControl.Items.Add(tabTutorials);
         mainTabControl.Items.Add(tabSubTools);
         mainTabControl.Items.Add(tabSubDraft);
-        mainTabControl.Items.Add(tabGridEditor);
         mainTabControl.Items.Add(tabTextToSub);
         mainTabControl.Items.Add(tabKaraoke);
 

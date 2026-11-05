@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Features.Tools.SubtitleDraft.Services;
 using Nikse.SubtitleEdit.Logic;
 
@@ -105,8 +106,13 @@ public partial class SubtitleDraftViewModel : ObservableObject
     {
     }
 
-    public void Initialize(Subtitle? subtitle)
+    private Func<(Subtitle? Subtitle, SubtitleFormat? Format)>? _getMainWindowSubtitleProvider;
+    private Subtitle? _lastLoadedSubtitle;
+
+    public void Initialize(Subtitle? subtitle, Func<(Subtitle? Subtitle, SubtitleFormat? Format)>? mainWindowSubtitleProvider = null)
     {
+        _lastLoadedSubtitle = subtitle;
+        _getMainWindowSubtitleProvider = mainWindowSubtitleProvider;
         if (subtitle != null && subtitle.Paragraphs.Count > 0)
         {
             var sb = new StringBuilder();
@@ -121,6 +127,34 @@ public partial class SubtitleDraftViewModel : ObservableObject
             TxtEffectInput = dialogueText;
             TxtSyncInput = dialogueText;
         }
+    }
+
+    public string? GetMainWindowSubtitleText(out int lineCount)
+    {
+        lineCount = 0;
+        var info = _getMainWindowSubtitleProvider?.Invoke();
+        var sub = info?.Subtitle ?? _lastLoadedSubtitle;
+        if (sub == null || sub.Paragraphs.Count == 0)
+        {
+            return null;
+        }
+
+        lineCount = sub.Paragraphs.Count;
+        var fmt = info?.Format ?? new SubRip();
+        try
+        {
+            string text = sub.ToText(fmt);
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                return text;
+            }
+        }
+        catch
+        {
+            // Ignore format export error, fallback to SubRip
+        }
+
+        return new SubRip().ToText(sub, string.Empty);
     }
 
     public void ShowToast(string message)

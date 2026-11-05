@@ -450,113 +450,34 @@ public partial class SubtitleDraftViewModel
     [RelayCommand] private async Task CopyDraftResult() => await CopyToClipboard(TxtDraftResult);
 
     // =========================================================================
-    // 5. SUBTITLE GRID EDITOR
+    // 5. LOAD FROM MAINWINDOW COMMANDS (SUBTITLE TOOLS & SUBTITLE DRAFT)
     // =========================================================================
-    public ObservableCollection<SubtitleGridRowModel> SubtitleGridRows { get; } = new();
-
-    [ObservableProperty] private SubtitleGridRowModel? _selectedGridRow;
-    [ObservableProperty] private string _currentGridText = string.Empty;
-    [ObservableProperty] private string _currentGridStartTime = "00:00:00,000";
-    [ObservableProperty] private string _currentGridEndTime = "00:00:00,000";
-    [ObservableProperty] private string _currentGridDuration = "0.000";
-    [ObservableProperty] private string _currentGridStyle = "Default";
-    [ObservableProperty] private string _currentGridActor = string.Empty;
-    [ObservableProperty] private string _txtGridTotalStats = "0 dòng";
-
-    partial void OnSelectedGridRowChanged(SubtitleGridRowModel? value)
-    {
-        if (value == null) return;
-        CurrentGridText = value.Text;
-        CurrentGridStartTime = value.StartTime;
-        CurrentGridEndTime = value.EndTime;
-        CurrentGridDuration = value.Duration;
-        CurrentGridStyle = value.Style;
-        CurrentGridActor = value.Actor;
-    }
-
     [RelayCommand]
-    public void LoadSubtitleIntoGrid(string? rawSubtitle)
+    private void LoadFromMainWindowToTools()
     {
-        rawSubtitle ??= TxtDraftResult;
-        if (string.IsNullOrWhiteSpace(rawSubtitle)) rawSubtitle = TxtZeroInput;
-        if (string.IsNullOrWhiteSpace(rawSubtitle)) return;
-
-        var lines = SubtitleDraftParser.Parse(rawSubtitle);
-        SubtitleGridRows.Clear();
-
-        int num = 1;
-        foreach (var l in lines)
+        string? text = GetMainWindowSubtitleText(out int count);
+        if (string.IsNullOrWhiteSpace(text))
         {
-            var row = new SubtitleGridRowModel
-            {
-                Number = num++,
-                StartTime = l is AssDraftLine ? SubtitleDraftLine.FormatAssTime(l.StartTime) : SubtitleDraftLine.FormatSrtTime(l.StartTime),
-                EndTime = l is AssDraftLine ? SubtitleDraftLine.FormatAssTime(l.EndTime) : SubtitleDraftLine.FormatSrtTime(l.EndTime),
-                Text = l is AssDraftLine ass ? ass.DialogText : (l is SrtDraftLine srt ? srt.Text : ""),
-                Style = l is AssDraftLine a ? a.Style : "Default",
-                Actor = l is AssDraftLine a2 ? a2.Name : ""
-            };
-            row.RecalculateDurationAndCps();
-            SubtitleGridRows.Add(row);
+            ShowToast("⚠️ Không có dòng phụ đề nào trong MainWindow để nạp!");
+            return;
         }
 
-        TxtGridTotalStats = $"{SubtitleGridRows.Count} dòng";
-        if (SubtitleGridRows.Count > 0) SelectedGridRow = SubtitleGridRows[0];
-        ShowToast($"📊 Đã nạp {SubtitleGridRows.Count} dòng vào Subtitle Grid Editor!");
+        TxtDialogueInput = text;
+        ShowToast($"📥 Đã nạp {count} dòng phụ đề từ MainWindow vào Subtitle Tools!");
     }
 
     [RelayCommand]
-    private void ApplyCurrentGridEdit()
+    private void LoadFromMainWindowToDraft()
     {
-        if (SelectedGridRow == null) return;
-        SelectedGridRow.Text = CurrentGridText;
-        SelectedGridRow.StartTime = CurrentGridStartTime;
-        SelectedGridRow.EndTime = CurrentGridEndTime;
-        SelectedGridRow.Style = CurrentGridStyle;
-        SelectedGridRow.Actor = CurrentGridActor;
-        SelectedGridRow.RecalculateDurationAndCps();
-        CurrentGridDuration = SelectedGridRow.Duration;
-        ShowToast($"💾 Đã cập nhật dòng #{SelectedGridRow.Number}!");
-    }
-
-    [RelayCommand]
-    private void ShiftSelectedGridTimePlus100()
-    {
-        if (SelectedGridRow == null) return;
-        var s = SubtitleGridRowModel.ParseTimeFlexible(SelectedGridRow.StartTime).Add(TimeSpan.FromMilliseconds(100));
-        var e = SubtitleGridRowModel.ParseTimeFlexible(SelectedGridRow.EndTime).Add(TimeSpan.FromMilliseconds(100));
-        SelectedGridRow.StartTime = SubtitleDraftLine.FormatSrtTime(s);
-        SelectedGridRow.EndTime = SubtitleDraftLine.FormatSrtTime(e);
-        CurrentGridStartTime = SelectedGridRow.StartTime;
-        CurrentGridEndTime = SelectedGridRow.EndTime;
-    }
-
-    [RelayCommand]
-    private void ShiftSelectedGridTimeMinus100()
-    {
-        if (SelectedGridRow == null) return;
-        var s = SubtitleGridRowModel.ParseTimeFlexible(SelectedGridRow.StartTime).Add(TimeSpan.FromMilliseconds(-100));
-        var e = SubtitleGridRowModel.ParseTimeFlexible(SelectedGridRow.EndTime).Add(TimeSpan.FromMilliseconds(-100));
-        if (s < TimeSpan.Zero) s = TimeSpan.Zero;
-        if (e < TimeSpan.Zero) e = TimeSpan.Zero;
-        SelectedGridRow.StartTime = SubtitleDraftLine.FormatSrtTime(s);
-        SelectedGridRow.EndTime = SubtitleDraftLine.FormatSrtTime(e);
-        CurrentGridStartTime = SelectedGridRow.StartTime;
-        CurrentGridEndTime = SelectedGridRow.EndTime;
-    }
-
-    [RelayCommand]
-    private async Task CopyGridSubtitles()
-    {
-        var sb = new StringBuilder();
-        foreach (var r in SubtitleGridRows)
+        string? text = GetMainWindowSubtitleText(out int count);
+        if (string.IsNullOrWhiteSpace(text))
         {
-            sb.AppendLine(r.Number.ToString());
-            sb.AppendLine($"{r.StartTime} --> {r.EndTime}");
-            sb.AppendLine(r.Text);
-            sb.AppendLine();
+            ShowToast("⚠️ Không có dòng phụ đề nào trong MainWindow để nạp!");
+            return;
         }
-        await CopyToClipboard(sb.ToString().TrimEnd());
+
+        TxtDraftOriginal = text;
+        ShowToast($"📥 Đã nạp {count} dòng phụ đề từ MainWindow vào Subtitle Draft!");
     }
 
     // =========================================================================

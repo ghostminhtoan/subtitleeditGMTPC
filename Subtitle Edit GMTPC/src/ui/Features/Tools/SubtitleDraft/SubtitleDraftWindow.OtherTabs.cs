@@ -332,7 +332,7 @@ public partial class SubtitleDraftWindow
             },
             Margin = new Thickness(6)
         };
-        pnlDialogue.Add(MakeEditorPanel("📥 1. Phụ đề gốc (SRT / ASS):", nameof(vm.TxtDialogueInput), null, nameof(vm.TxtDialogueFormat)), 0, 0);
+        pnlDialogue.Add(MakeEditorPanel("📥 1. Phụ đề gốc (SRT / ASS):", nameof(vm.TxtDialogueInput), badgeBindingProp: nameof(vm.TxtDialogueFormat), actionCmd: vm.LoadFromMainWindowToToolsCommand, actionText: "📥 Nạp từ MainWindow"), 0, 0);
         pnlDialogue.Add(MakeEditorPanel("📤 2. Lời thoại Dialogue (STT & Text):", nameof(vm.TxtDialogueOutput), vm.CopyDialogueOutputCommand, isReadOnly: true), 0, 1);
         pnlDialogue.Add(MakeEditorPanel("✏️ 3. Nhập bản dịch (Tab hoặc theo dòng):", nameof(vm.TxtDialogueManual)), 1, 0);
         pnlDialogue.Add(MakeEditorPanel("📦 4. Phụ đề hoàn chỉnh đã ghép (Merged):", nameof(vm.TxtDialogueMerged), vm.CopyDialogueMergedCommand, isReadOnly: true), 1, 1);
@@ -492,12 +492,17 @@ public partial class SubtitleDraftWindow
         };
 
         var topBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 0, 8) };
+        var btnLoadFromMain = UiUtil.MakeButton("📥 Nạp từ MainWindow", vm.LoadFromMainWindowToDraftCommand);
+        btnLoadFromMain.Background = new SolidColorBrush(Color.Parse("#107C41"));
+        btnLoadFromMain.Foreground = Brushes.White;
+
         var btnPlus200 = UiUtil.MakeButton("⏱️ +200ms", vm.DraftShiftTimePlus200Command);
         var btnMinus200 = UiUtil.MakeButton("⏱️ -200ms", vm.DraftShiftTimeMinus200Command);
         var btnConnectGap = UiUtil.MakeButton("🔗 Connect Gap", vm.DraftConnectGapCommand);
         btnConnectGap.Background = new SolidColorBrush(Color.Parse("#0078D4"));
         btnConnectGap.Foreground = Brushes.White;
 
+        topBar.Children.Add(btnLoadFromMain);
         topBar.Children.Add(btnPlus200);
         topBar.Children.Add(btnMinus200);
         topBar.Children.Add(btnConnectGap);
@@ -517,7 +522,7 @@ public partial class SubtitleDraftWindow
             }
         };
 
-        pnlPanels.Add(MakeEditorPanel("📥 1. Phụ đề gốc (Paste vào đây):", nameof(vm.TxtDraftOriginal), null, nameof(vm.TxtDraftFormatBadge)), 0, 0);
+        pnlPanels.Add(MakeEditorPanel("📥 1. Phụ đề gốc (Paste vào đây):", nameof(vm.TxtDraftOriginal), badgeBindingProp: nameof(vm.TxtDraftFormatBadge), actionCmd: vm.LoadFromMainWindowToDraftCommand, actionText: "📥 Nạp từ MainWindow"), 0, 0);
         pnlPanels.Add(MakeEditorPanel("⏱️ 2. TimeCode (Sau khi dịch thời gian):", nameof(vm.TxtDraftTimeCode), isReadOnly: true), 0, 1);
         pnlPanels.Add(MakeEditorPanel("🔗 3. Connect Gap (Đã nối khoảng cách):", nameof(vm.TxtDraftConnectGap), isReadOnly: true), 1, 0);
         pnlPanels.Add(MakeEditorPanel("📦 4. Kết quả Result (Hoàn tất):", nameof(vm.TxtDraftResult), vm.CopyDraftResultCommand, isReadOnly: true), 1, 1);
@@ -526,84 +531,7 @@ public partial class SubtitleDraftWindow
         return root;
     }
 
-    // =========================================================================
-    // 5. TAB: SUBTITLE GRID EDITOR
-    // =========================================================================
-    private Control MakeSubtitleGridEditorTab(SubtitleDraftViewModel vm)
-    {
-        var root = new Grid
-        {
-            RowDefinitions =
-            {
-                new RowDefinition { Height = GridLength.Auto },
-                new RowDefinition { Height = new GridLength(1, GridUnitType.Star) },
-                new RowDefinition { Height = GridLength.Auto }
-            },
-            Margin = new Thickness(6)
-        };
 
-        var topBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 0, 8) };
-        var btnLoad = UiUtil.MakeButton("🔄 Nạp từ Subtitle Draft", vm.LoadSubtitleIntoGridCommand);
-        btnLoad.Background = new SolidColorBrush(Color.Parse("#0078D4"));
-        btnLoad.Foreground = Brushes.White;
-        var btnCopyAll = UiUtil.MakeButton("📋 Copy toàn bộ Grid", vm.CopyGridSubtitlesCommand);
-        var lblStats = new TextBlock { Foreground = new SolidColorBrush(Color.Parse("#38B6FF")), VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
-        lblStats.Bind(TextBlock.TextProperty, new Binding(nameof(vm.TxtGridTotalStats)));
-
-        topBar.Children.Add(btnLoad);
-        topBar.Children.Add(btnCopyAll);
-        topBar.Children.Add(lblStats);
-        root.Add(topBar, 0, 0);
-
-        var tableView = new ListBox
-        {
-            ItemsSource = vm.SubtitleGridRows,
-            Background = new SolidColorBrush(Color.Parse("#1E1E1E")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#3E3E42")),
-            BorderThickness = new Thickness(1)
-        };
-        tableView.Bind(ListBox.SelectedItemProperty, new Binding(nameof(vm.SelectedGridRow)) { Mode = BindingMode.TwoWay });
-        root.Add(tableView, 1, 0);
-
-        var editBoxBorder = new Border
-        {
-            Background = new SolidColorBrush(Color.Parse("#252526")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#3E3E42")),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(8),
-            Margin = new Thickness(0, 8, 0, 0)
-        };
-        var editGrid = new Grid
-        {
-            RowDefinitions =
-            {
-                new RowDefinition { Height = GridLength.Auto },
-                new RowDefinition { Height = GridLength.Auto }
-            }
-        };
-        var editTop = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 0, 6) };
-        var tbStart = MakeSimpleTextBox(110, nameof(vm.CurrentGridStartTime));
-        var tbEnd = MakeSimpleTextBox(110, nameof(vm.CurrentGridEndTime));
-        var btnApply = UiUtil.MakeButton("💾 Lưu dòng", vm.ApplyCurrentGridEditCommand);
-        btnApply.Background = new SolidColorBrush(Color.Parse("#0078D4"));
-        btnApply.Foreground = Brushes.White;
-
-        editTop.Children.Add(new TextBlock { Text = "Start:", Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center });
-        editTop.Children.Add(tbStart);
-        editTop.Children.Add(new TextBlock { Text = "End:", Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center });
-        editTop.Children.Add(tbEnd);
-        editTop.Children.Add(btnApply);
-        editGrid.Add(editTop, 0, 0);
-
-        var tbText = MakeSimpleTextBox(400, nameof(vm.CurrentGridText));
-        editGrid.Add(tbText, 1, 0);
-
-        editBoxBorder.Child = editGrid;
-        root.Add(editBoxBorder, 2, 0);
-
-        return root;
-    }
 
     // =========================================================================
     // 6. TAB: CONVERT TEXT TO SUBTITLE (100% COMPLETE CLONE OF .NET 4.8)
@@ -1358,7 +1286,7 @@ public partial class SubtitleDraftWindow
     // =========================================================================
     // HELPER: CREATE EDITOR PANEL
     // =========================================================================
-    private Control MakeEditorPanel(string title, string bindingProp, IRelayCommand? copyCmd = null, string? badgeBindingProp = null, bool isReadOnly = false)
+    private Control MakeEditorPanel(string title, string bindingProp, IRelayCommand? copyCmd = null, string? badgeBindingProp = null, bool isReadOnly = false, IRelayCommand? actionCmd = null, string? actionText = null)
     {
         var grid = new Grid
         {
@@ -1404,6 +1332,18 @@ public partial class SubtitleDraftWindow
 
         header.Add(titleStack, 0, 0);
 
+        var rightStack = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+
+        if (actionCmd != null && !string.IsNullOrEmpty(actionText))
+        {
+            var btnAction = UiUtil.MakeButton(actionText, actionCmd);
+            btnAction.Padding = new Thickness(8, 2);
+            btnAction.FontSize = 11;
+            btnAction.Background = new SolidColorBrush(Color.Parse("#107C41"));
+            btnAction.Foreground = Brushes.White;
+            rightStack.Children.Add(btnAction);
+        }
+
         if (copyCmd != null)
         {
             var btnCopy = UiUtil.MakeButton("📋 Copy", copyCmd);
@@ -1411,7 +1351,12 @@ public partial class SubtitleDraftWindow
             btnCopy.FontSize = 11;
             btnCopy.Background = new SolidColorBrush(Color.Parse("#0078D4"));
             btnCopy.Foreground = Brushes.White;
-            header.Add(btnCopy, 0, 1);
+            rightStack.Children.Add(btnCopy);
+        }
+
+        if (rightStack.Children.Count > 0)
+        {
+            header.Add(rightStack, 0, 1);
         }
 
         grid.Add(header, 0, 0);

@@ -11716,7 +11716,7 @@ public partial class MainViewModel :
         {
             _windowService.ShowWindow<SubtitleDraftWindow, SubtitleDraftViewModel>(Window, (window, vm) =>
             {
-                vm.Initialize(GetUpdateSubtitle());
+                vm.Initialize(GetUpdateSubtitle(), () => (GetUpdateSubtitle(), SelectedSubtitleFormat));
             });
         }
         catch (Exception ex)

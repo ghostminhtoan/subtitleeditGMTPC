@@ -24,9 +24,8 @@ public static class TutorialsService
    - **ASS Font Adjust**: Tăng giảm font size hàng loạt hoặc đổi tên font cho toàn bộ Styles.
    - **Subtitle Merge**: Ghép phụ đề song ngữ Engsub & Vietsub chuẩn xác, tùy chỉnh style.
 3. **Subtitle Draft**: Dịch thời gian (shift time ±200ms) và nối khoảng cách (connect gap) thông minh.
-4. **Subtitle Grid Editor**: Bảng biên tập phụ đề dạng lưới, đồng bộ 2 chiều, tinh chỉnh thời gian ±100ms.
-5. **Convert Text to Subtitle**: Chuyển đổi văn bản thô hoặc văn bản có tên diễn viên thành phụ đề hoàn chỉnh, Multiple Replace, ngắt từ word-by-word.
-6. **Karaoke**: Đầy đủ 9 subtab tạo phụ đề Karaoke chuẩn Arirang/California, âm tiết tiếng Việt/Nhật/Anh, hiệu ứng ASS tags.
+4. **Convert Text to Subtitle**: Chuyển đổi văn bản thô hoặc văn bản có tên diễn viên thành phụ đề hoàn chỉnh, Multiple Replace, ngắt từ word-by-word.
+5. **Karaoke**: Đầy đủ 9 subtab tạo phụ đề Karaoke chuẩn Arirang/California, âm tiết tiếng Việt/Nhật/Anh, hiệu ứng ASS tags.
 """;
 
     public const string WorkflowOffline = """
@@ -39,7 +38,7 @@ public static class TutorialsService
 4. Đưa bản dịch vào tab **Dialogue** để ghép lại timecode gốc.
 
 ### Profile 2: Hiệu chỉnh phụ đề hiện có (Existing Subtitle)
-1. Nạp phụ đề vào **Subtitle Grid Editor**.
+1. Nạp phụ đề từ MainWindow vào **Subtitle Tools** hoặc **Subtitle Draft**.
 2. Kiểm tra chỉ số CPS (Characters Per Second), sửa các câu quá dài hoặc quá ngắn.
 3. Sử dụng các phím tắt tăng giảm thời gian để khớp âm thanh.
 
@@ -57,7 +56,6 @@ public static class TutorialsService
 |---|---|---|
 | **Ctrl + Z / Ctrl + Y** | Hoàn tác / Làm lại | Toàn bộ các ô nhập liệu |
 | **Ctrl + A / Ctrl + C** | Chọn tất cả / Sao chép | Mọi khung soạn thảo |
-| **Ctrl + Up / Ctrl + Down** | Chuyển dòng phụ đề trước / sau | Subtitle Grid Editor |
 | **F1** | Mở bảng trợ giúp | Màn hình chính |
 | **Shift + Space** | Tạm dừng / Phát video | Trình phát video |
 | **Ctrl + Space** | Tự động cập nhật thời lượng | Soạn thảo phụ đề |
