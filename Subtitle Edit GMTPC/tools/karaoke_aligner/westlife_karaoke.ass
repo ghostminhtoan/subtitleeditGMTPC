@@ -1,0 +1,53 @@
+[Script Info]
+Title: Westlife - If I Let You Go (Karaoke Syllable & Overlap Alignment)
+ScriptType: v4.00+
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+YCbCr Matrix: TV.601
+PlayResX: 1920
+PlayResY: 1080
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Karaoke_Top,Arial,56,&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,2,8,30,30,70,1
+Style: Karaoke_Bottom,Arial,56,&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,2,2,30,30,40,1
+Style: Karaoke_Backing,Arial,48,&H00E0E0E0,&H00FF8000,&H00000000,&H80000000,-1,1,0,0,100,100,0,0,1,3,2,2,30,30,110,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:05.94,0:00:10.10,Karaoke_Top,,0,0,0,,{\k34}Day {\k24}af{\k30}ter {\k116}day, {\k90}time {\k38}pass {\k84}away
+Dialogue: 0,0:00:11.54,0:00:15.08,Karaoke_Bottom,,0,0,0,,{\k28}And {\k26}I {\k32}just {\k56}can't {\k40}get {\k40}you {\k28}off {\k28}my {\k76}mind
+Dialogue: 0,0:00:16.38,0:00:20.66,Karaoke_Top,,0,0,0,,{\k30}No{\k42}bod{\k14}y {\k118}knows {\k50}I {\k52}hide {\k26}it {\k20}in{\k76}side
+Dialogue: 0,0:00:20.66,0:00:25.52,Karaoke_Bottom,,0,0,0,,{\k80}I {\k108}keep {\k26}on {\k52}search{\k40}ing, {\k76}but {\k6}I {\k28}can't {\k70}find
+Dialogue: 0,0:00:25.52,0:00:30.74,Karaoke_Top,,0,0,0,,{\k66}The {\k102}cour{\k20}age {\k26}to {\k94}show {\k72}to {\k40}let{\k28}ting {\k32}you {\k42}know
+Dialogue: 0,0:00:32.20,0:00:37.06,Karaoke_Bottom,,0,0,0,,{\k14}I've {\k36}nev{\k24}er {\k66}felt {\k56}so {\k42}much {\k64}love {\k20}be{\k164}fore
+Dialogue: 0,0:00:37.06,0:00:42.44,Karaoke_Top,,0,0,0,,{\k26}And {\k70}once {\k88}again {\k48}I'm {\k90}think{\k40}ing {\k176}about
+Dialogue: 0,0:00:42.44,0:00:46.76,Karaoke_Bottom,,0,0,0,,{\k44}Tak{\k20}ing {\k40}the {\k50}ea{\k40}sy {\k70}way {\k168}out
+Dialogue: 0,0:00:46.76,0:00:52.24,Karaoke_Top,,0,0,0,,{\k42}But {\k36}if {\k20}I {\k18}let {\k36}you {\k96}go, {\k70}I {\k28}will {\k46}nev{\k18}er {\k138}know
+Dialogue: 0,0:00:52.24,0:00:57.52,Karaoke_Bottom,,0,0,0,,{\k26}What {\k44}my {\k28}life {\k32}would {\k48}be {\k64}hold{\k20}ing {\k26}you {\k66}close {\k32}to {\k142}me
+Dialogue: 0,0:00:57.52,0:01:01.66,Karaoke_Top,,0,0,0,,{\k40}Will {\k34}I {\k30}ev{\k16}er {\k70}see {\k52}you {\k48}smi{\k28}ling {\k44}back {\k20}at {\k32}me?
+Dialogue: 0,0:01:01.66,0:01:10.10,Karaoke_Bottom,,0,0,0,,{\k64}(Oh, {\k94}yeah) {\k98}how {\k88}will {\k30}I {\k122}know {\k52}if {\k10}I {\k64}let {\k32}you {\k190}go?
+Dialogue: 0,0:01:10.10,0:01:15.48,Karaoke_Top,,0,0,0,,{\k154}Night {\k18}af{\k30}ter {\k104}night {\k56}I {\k40}hear {\k18}my{\k44}self {\k74}say
+Dialogue: 0,0:01:16.68,0:01:20.98,Karaoke_Bottom,,0,0,0,,{\k32}Why {\k38}can't {\k28}this {\k52}feel{\k34}ing {\k46}just {\k50}fade {\k150}away?
+Dialogue: 0,0:01:20.98,0:01:24.14,Karaoke_Top,,0,0,0,,{\k58}There's {\k42}no {\k24}one {\k42}like {\k26}you {\k36}(no {\k32}one {\k32}like {\k24}you)
+Dialogue: 0,0:01:24.14,0:01:27.28,Karaoke_Bottom,,0,0,0,,{\k10}You {\k28}speak {\k30}to {\k36}my {\k88}heart {\k46}(speak {\k26}to {\k8}my {\k42}heart)
+Dialogue: 0,0:01:27.28,0:01:31.86,Karaoke_Top,,0,0,0,,{\k18}It's {\k42}such {\k18}a {\k84}shame {\k56}we're {\k44}worlds {\k8}a{\k188}part
+Dialogue: 0,0:01:31.86,0:01:37.00,Karaoke_Bottom,,0,0,0,,{\k16}I'm {\k34}too {\k38}shy {\k50}to {\k102}ask, {\k38}I'm {\k32}to {\k40}proud {\k30}to {\k134}lose
+Dialogue: 0,0:01:37.00,0:01:42.32,Karaoke_Top,,0,0,0,,{\k22}But {\k56}soon{\k24}er {\k20}or {\k54}la{\k64}ter {\k48}I've {\k74}got{\k16}ta {\k154}choose
+Dialogue: 0,0:01:42.32,0:01:47.74,Karaoke_Bottom,,0,0,0,,{\k30}And {\k66}once {\k86}again {\k50}I'm {\k90}think{\k36}ing {\k184}about
+Dialogue: 0,0:01:47.74,0:01:52.04,Karaoke_Top,,0,0,0,,{\k46}Tak{\k24}ing {\k42}the {\k40}ea{\k40}sy {\k74}way {\k164}out
+Dialogue: 0,0:01:52.04,0:01:57.54,Karaoke_Bottom,,0,0,0,,{\k40}But {\k40}if {\k22}I {\k16}let {\k32}you {\k102}go {\k66}I {\k34}will {\k46}nev{\k12}er {\k140}know
+Dialogue: 0,0:01:57.54,0:02:02.80,Karaoke_Top,,0,0,0,,{\k26}What {\k38}my {\k32}life {\k32}would {\k48}be {\k66}hold{\k20}ing {\k26}you {\k68}close {\k30}to {\k140}me
+Dialogue: 0,0:02:02.80,0:02:07.85,Karaoke_Bottom,,0,0,0,,{\k38}Will {\k36}I {\k30}ev{\k14}er {\k88}see {\k36}you {\k44}smi{\k32}ling {\k44}back {\k20}at {\k122}me?
+Dialogue: 0,0:02:07.85,0:02:18.93,Karaoke_Top,,0,0,0,,{\k14}(Oh, {\k50}yeah) {\k98}how {\k126}will {\k12}I {\k106}know {\k74}if {\k30}I {\k24}let {\k290}you {\k284}go?
+Dialogue: 0,0:02:18.93,0:02:24.85,Karaoke_Bottom,,0,0,0,,{\k44}If {\k56}I {\k72}let {\k54}you {\k188}go, {\k82}ooh, {\k36}ba{\k60}by
+Dialogue: 0,0:02:34.95,0:02:40.03,Karaoke_Top,,0,0,0,,{\k42}Once {\k110}again {\k50}I'm {\k80}think{\k40}ing {\k186}about
+Dialogue: 0,0:02:40.03,0:02:43.49,Karaoke_Bottom,,0,0,0,,{\k38}Tak{\k26}ing {\k40}the {\k46}ea{\k44}sy {\k78}way {\k74}out
+Dialogue: 0,0:02:45.55,0:02:49.95,Karaoke_Top,,0,0,0,,{\k40}But {\k34}if {\k20}I {\k32}let {\k30}you {\k96}go {\k72}I {\k26}will {\k36}nev{\k8}er {\k46}know
+Dialogue: 0,0:02:49.95,0:02:56.67,Karaoke_Bottom,,0,0,0,,{\k22}What {\k14}my {\k102}life {\k106}would {\k44}be {\k68}hold{\k20}ing {\k24}you {\k76}close {\k20}to {\k34}me {\k62}(close {\k34}to {\k46}me)
+Dialogue: 0,0:02:56.67,0:03:00.47,Karaoke_Top,,0,0,0,,{\k46}Will {\k8}I {\k14}ev{\k16}er {\k72}see {\k52}you {\k46}smi{\k32}ling {\k40}back {\k22}at {\k32}me?
+Dialogue: 0,0:03:00.47,0:03:07.57,Karaoke_Bottom,,0,0,0,,{\k58}(Oh, {\k98}yeah) {\k106}how {\k112}will {\k14}I {\k160}know {\k56}if {\k28}I {\k8}let {\k16}you {\k54}go?
+Dialogue: 0,0:03:07.57,0:03:13.79,Karaoke_Top,,0,0,0,,{\k12}But {\k36}if {\k32}I {\k28}let {\k44}you {\k60}go {\k4}I {\k26}will {\k46}nev{\k12}er {\k60}know, {\k80}oh {\k58}ba{\k124}by
+Dialogue: 0,0:03:17.21,0:03:21.41,Karaoke_Bottom,,0,0,0,,{\k40}Will {\k32}I {\k32}ev{\k16}er {\k92}see {\k32}you {\k48}smi{\k30}ling {\k38}back {\k22}at {\k38}me?
+Dialogue: 0,0:03:21.41,0:03:28.39,Karaoke_Top,,0,0,0,,{\k36}(Oh, {\k68}yeah) {\k98}how {\k172}will {\k12}I {\k312}know
+Dialogue: 0,0:03:28.39,0:03:31.49,Karaoke_Bottom,,0,0,0,,{\k82}If {\k34}I {\k74}let {\k46}you {\k74}go

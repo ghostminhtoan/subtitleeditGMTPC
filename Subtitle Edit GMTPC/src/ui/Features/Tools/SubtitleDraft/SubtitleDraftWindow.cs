@@ -377,6 +377,7 @@ public partial class SubtitleDraftWindow : Window
             return tabItem;
         }
 
+        var subAutoKaraoke = MakeSubTab("⚡ Auto Karaoke (Youka)", MakeSubTabAutoKaraoke(vm));
         var subZero = MakeSubTab("⏱️ Zero Time", MakeSubTabZeroTime(vm));
         var subViet = MakeSubTab("🇻🇳 Karaoke Vietnamese", MakeSubTabKaraokeViet(vm));
         var subEng = MakeSubTab("🇬🇧 Karaoke English", MakeSubTabKaraokeEng(vm));
@@ -387,6 +388,7 @@ public partial class SubtitleDraftWindow : Window
         var subSync = MakeSubTab("🎵 Karaoke Sync", MakeSubTabKaraokeSync(vm));
         var subEffect = MakeSubTab("✨ Effect", MakeSubTabEffect(vm));
 
+        karaokeTabControl.Items.Add(subAutoKaraoke);
         karaokeTabControl.Items.Add(subZero);
         karaokeTabControl.Items.Add(subViet);
         karaokeTabControl.Items.Add(subEng);
@@ -426,7 +428,8 @@ public partial class SubtitleDraftWindow : Window
             if (karaokeTabControl.SelectedItem is TabItem ti)
             {
                 var h = ti.Tag?.ToString() ?? (ti.Header is TextBlock tb ? tb.Text : ti.Header?.ToString()) ?? "";
-                if (h.Contains("Zero Time")) vm.ActiveTabFooter = "Tác giả: Ma Minh Toàn 1993 | Zero Time GMTPC | Đặt toàn bộ time code về 00:00:00,000";
+                if (h.Contains("Auto Karaoke")) vm.ActiveTabFooter = "Author: Ma Minh Toàn 1993 | Auto Karaoke Transcript GMTPC (Youka-style Syllable Forced Alignment)";
+                else if (h.Contains("Zero Time")) vm.ActiveTabFooter = "Tác giả: Ma Minh Toàn 1993 | Zero Time GMTPC | Đặt toàn bộ time code về 00:00:00,000";
                 else if (h.Contains("Vietnamese")) vm.ActiveTabFooter = "Tác giả: Ma Minh Toàn 1993 | Karaoke Vietnamese GMTPC";
                 else if (h.Contains("English")) vm.ActiveTabFooter = "Author: Ma Minh Toàn 1993 | Karaoke English GMTPC";
                 else if (h.Contains("Japanese to Romaji")) vm.ActiveTabFooter = "Author: Ma Minh Toàn 1993 | Japanese to Romaji Generator GMTPC";
@@ -435,6 +438,22 @@ public partial class SubtitleDraftWindow : Window
                 else if (h.Contains("1 to 2")) vm.ActiveTabFooter = "Author: Ma Minh Toàn 1993 | 1 to 2 Style Karaoke GMTPC (Chuyển đổi phụ đề Karaoke 2 Style Arirang / California)";
                 else if (h.Contains("Sync")) vm.ActiveTabFooter = "Tác giả: Ma Minh Toàn 1993 | Karaoke Sync GMTPC | Đồng bộ time code phụ đề karaoke";
                 else if (h.Contains("Effect")) vm.ActiveTabFooter = "Tác giả: Ma Minh Toàn 1993 | Effect GMTPC | Tạo hiệu ứng ASS Override Tags";
+            }
+        };
+
+        vm.RequestSwitchTo1To2StyleTab = (tabName) =>
+        {
+            foreach (var item in karaokeTabControl.Items)
+            {
+                if (item is TabItem ti)
+                {
+                    var tag = ti.Tag?.ToString() ?? "";
+                    if (tag.Contains(tabName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        karaokeTabControl.SelectedItem = ti;
+                        break;
+                    }
+                }
             }
         };
 
@@ -462,7 +481,7 @@ public partial class SubtitleDraftWindow : Window
             }
         });
 
-        karaokeTabControl.SelectedItem = subZero;
+        karaokeTabControl.SelectedItem = subAutoKaraoke;
         UpdateHeaders();
 
         return karaokeTabControl;

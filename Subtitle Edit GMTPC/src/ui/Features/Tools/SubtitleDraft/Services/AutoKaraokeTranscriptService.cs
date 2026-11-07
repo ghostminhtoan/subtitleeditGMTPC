@@ -1,0 +1,228 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Nikse.SubtitleEdit.Logic.Config;
+
+namespace Nikse.SubtitleEdit.Features.Tools.SubtitleDraft.Services;
+
+public static class AutoKaraokeTranscriptService
+{
+    public static string FindPythonExecutable()
+    {
+        // 1. Kiểm tra môi trường AI chuyên dụng trên máy (R:\AI_Tools)
+        const string rAiPython = @"R:\AI_Tools\system\python\python.exe";
+        if (File.Exists(rAiPython))
+        {
+            return rAiPython;
+        }
+
+        // 2. Kiểm tra thư mục Local AppData Python
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var python314 = Path.Combine(localAppData, "Programs", "Python", "Python314", "python.exe");
+        if (File.Exists(python314))
+        {
+            return python314;
+        }
+
+        var python311 = Path.Combine(localAppData, "Programs", "Python", "Python311", "python.exe");
+        if (File.Exists(python311))
+        {
+            return python311;
+        }
+
+        var python310 = Path.Combine(localAppData, "Programs", "Python", "Python310", "python.exe");
+        if (File.Exists(python310))
+        {
+            return python310;
+        }
+
+        // 3. Fallback theo PATH hệ thống
+        return "python.exe";
+    }
+
+    public static string FindFfmpegExecutable()
+    {
+        var settingsPath = Se.Settings.General.FfmpegPath;
+        if (!string.IsNullOrWhiteSpace(settingsPath) && File.Exists(settingsPath))
+        {
+            return settingsPath;
+        }
+
+        const string rFfmpeg = @"R:\Subtitle Edit\ffmpeg\ffmpeg.exe";
+        if (File.Exists(rFfmpeg))
+        {
+            return rFfmpeg;
+        }
+
+        var portableFfmpeg = Path.Combine(Se.FfmpegFolder, "ffmpeg.exe");
+        if (File.Exists(portableFfmpeg))
+        {
+            return portableFfmpeg;
+        }
+
+        return "ffmpeg";
+    }
+
+    public static string? FindEngineScript()
+    {
+        // 1. Kiểm tra trong BaseDirectory
+        var baseDir = AppContext.BaseDirectory;
+        var scriptPath = Path.Combine(baseDir, "tools", "karaoke_aligner", "auto_karaoke_engine.py");
+        if (File.Exists(scriptPath))
+        {
+            return scriptPath;
+        }
+
+        // 2. Dò ngược lên các thư mục cha (môi trường Debug / Dev)
+        var dir = new DirectoryInfo(baseDir);
+        for (int i = 0; i < 5 && dir != null; i++)
+        {
+            var candidate = Path.Combine(dir.FullName, "Subtitle Edit GMTPC", "tools", "karaoke_aligner", "auto_karaoke_engine.py");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            var candidate2 = Path.Combine(dir.FullName, "tools", "karaoke_aligner", "auto_karaoke_engine.py");
+            if (File.Exists(candidate2))
+            {
+                return candidate2;
+            }
+
+            dir = dir.Parent;
+        }
+
+        return null;
+    }
+
+    public static async Task<string> RunAutoKaraokeAsync(
+        string mediaPath,
+        string lyricsText,
+        string langCode,
+        IProgress<(double Percent, string Message)>? progress,
+        Action<string>? logAction,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(mediaPath) || !File.Exists(mediaPath))
+        {
+            throw new FileNotFoundException("Không tìm thấy file video hoặc audio đầu vào.", mediaPath);
+        }
+
+        if (string.IsNullOrWhiteSpace(lyricsText))
+        {
+            throw new ArgumentException("Nội dung lời bài hát không được để trống.", nameof(lyricsText));
+        }
+
+        var pythonExe = FindPythonExecutable();
+        var ffmpegExe = FindFfmpegExecutable();
+        var scriptPath = FindEngineScript();
+
+        if (string.IsNullOrEmpty(scriptPath) || !File.Exists(scriptPath))
+        {
+            throw new FileNotFoundException("Không tìm thấy script 'auto_karaoke_engine.py' trong thư mục tools/karaoke_aligner.");
+        }
+
+        var workFolder = Path.Combine(Path.GetTempPath(), "se_auto_karaoke_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(workFolder);
+
+        var tempLyrics = Path.Combine(workFolder, "lyrics.txt");
+        var tempAss = Path.Combine(workFolder, "output_karaoke.ass");
+
+        await File.WriteAllTextAsync(tempLyrics, lyricsText, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
+
+        var arguments = $"\"{scriptPath}\" --input \"{mediaPath}\" --lyrics \"{tempLyrics}\" --output \"{tempAss}\" --lang \"{langCode}\" --ffmpeg \"{ffmpegExe}\"";
+
+        logAction?.Invoke($"[INFO] Python: {pythonExe}");
+        logAction?.Invoke($"[INFO] FFmpeg: {ffmpegExe}");
+        logAction?.Invoke($"[INFO] Script: {scriptPath}");
+        logAction?.Invoke($"[INFO] Starting process...");
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = pythonExe,
+            Arguments = arguments,
+            WorkingDirectory = Path.GetDirectoryName(scriptPath) ?? string.Empty,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+
+        using var process = new Process { StartInfo = startInfo };
+        var errorBuilder = new StringBuilder();
+
+        process.OutputDataReceived += (_, e) =>
+        {
+            if (string.IsNullOrWhiteSpace(e.Data)) return;
+
+            var line = e.Data.Trim();
+            if (line.StartsWith("PROGRESS:", StringComparison.OrdinalIgnoreCase))
+            {
+                var parts = line.Split(':', 3);
+                if (parts.Length >= 3 && double.TryParse(parts[1], out var pct))
+                {
+                    progress?.Report((pct, parts[2]));
+                    logAction?.Invoke($"[{pct:0}%] {parts[2]}");
+                    return;
+                }
+            }
+
+            logAction?.Invoke(line);
+        };
+
+        process.ErrorDataReceived += (_, e) =>
+        {
+            if (string.IsNullOrWhiteSpace(e.Data)) return;
+            errorBuilder.AppendLine(e.Data);
+            logAction?.Invoke($"[DEBUG] {e.Data}");
+        };
+
+        process.Start();
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(true);
+                }
+            }
+            catch
+            {
+                // Ignore kill errors on cancel
+            }
+            throw;
+        }
+
+        if (process.ExitCode != 0 || !File.Exists(tempAss))
+        {
+            var err = errorBuilder.ToString();
+            throw new InvalidOperationException($"Quá trình Auto Karaoke thất bại (Mã lỗi {process.ExitCode}): {err}");
+        }
+
+        var assContent = await File.ReadAllTextAsync(tempAss, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            Directory.Delete(workFolder, true);
+        }
+        catch
+        {
+            // Ignore temp folder cleanup failure
+        }
+
+        return assContent;
+    }
+}

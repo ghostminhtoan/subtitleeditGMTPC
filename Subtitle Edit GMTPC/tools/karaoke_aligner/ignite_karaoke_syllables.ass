@@ -1,0 +1,61 @@
+[Script Info]
+Title: Auto Transcript Karaoke Syllables - Subtitle Edit GMTPC
+ScriptType: v4.00+
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+YCbCr Matrix: TV.601
+PlayResX: 1920
+PlayResY: 1080
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Karaoke_Top,Arial,56,&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,2,8,30,30,70,1
+Style: Karaoke_Bottom,Arial,56,&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,2,2,30,30,40,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:11.10,0:00:16.14,Karaoke_Top,,0,0,0,,{\k32}Fire{\k124}flies, {\k78}a {\k22}mil{\k16}lion {\k16}lit{\k16}tle {\k56}pie{\k144}ces
+Dialogue: 0,0:00:16.14,0:00:21.90,Karaoke_Bottom,,0,0,0,,{\k28}Feeds {\k20}the {\k22}dy{\k14}ing {\k118}light, {\k62}and {\k34}brings {\k18}me {\k28}back {\k18}to {\k214}life
+Dialogue: 0,0:00:21.90,0:00:25.78,Karaoke_Top,,0,0,0,,{\k8}In {\k16}your {\k114}eyes, {\k64}I {\k18}see {\k20}some{\k18}thing {\k14}to {\k18}be{\k76}lieve {\k22}in
+Dialogue: 0,0:00:25.78,0:00:32.46,Karaoke_Bottom,,0,0,0,,{\k50}Your {\k58}hands {\k28}are {\k48}like {\k18}a {\k110}flame, {\k54}your {\k30}palm{\k6}s' {\k14}the {\k28}sweet{\k18}est {\k206}pain
+Dialogue: 0,0:00:32.46,0:00:35.16,Karaoke_Top,,0,0,0,,{\k18}Let {\k14}the {\k30}dark{\k34}ness {\k42}lead {\k30}us {\k14}in{\k6}to {\k14}the {\k68}light
+Dialogue: 0,0:00:35.16,0:00:38.04,Karaoke_Bottom,,0,0,0,,{\k20}Let {\k12}our {\k30}dreams {\k30}get {\k32}lost, {\k34}feel {\k18}the {\k10}tem{\k8}per{\k4}a{\k56}ture {\k34}rise
+Dialogue: 0,0:00:38.04,0:00:40.60,Karaoke_Top,,0,0,0,,{\k6}Ba{\k6}by, {\k34}tell {\k30}me {\k28}one {\k34}more {\k24}beau{\k14}ti{\k16}ful {\k64}lie
+Dialogue: 0,0:00:40.60,0:00:43.12,Karaoke_Bottom,,0,0,0,,{\k16}One {\k36}touch {\k40}and {\k30}I {\k26}ig{\k104}nite
+Dialogue: 0,0:00:43.12,0:00:45.84,Karaoke_Top,,0,0,0,,{\k22}Like {\k10}a {\k30}star{\k32}ship {\k50}speed{\k22}ing {\k22}in{\k14}to {\k16}the {\k54}night
+Dialogue: 0,0:00:45.84,0:00:48.48,Karaoke_Bottom,,0,0,0,,{\k20}You {\k20}and {\k20}I {\k34}get {\k32}lost {\k22}in {\k18}the {\k10}in{\k10}fi{\k12}nite {\k66}lights
+Dialogue: 0,0:00:48.48,0:00:51.26,Karaoke_Top,,0,0,0,,{\k14}Ba{\k14}by, {\k34}tell {\k32}me {\k32}one {\k34}more {\k24}beau{\k12}ti{\k18}ful {\k64}lie
+Dialogue: 0,0:00:51.26,0:00:56.94,Karaoke_Bottom,,0,0,0,,{\k18}One {\k36}touch {\k90}and {\k122}I {\k164}ig{\k138}nite
+Dialogue: 0,0:00:56.94,0:01:03.86,Karaoke_Top,,0,0,0,,{\k210}One {\k262}touch {\k72}and {\k46}I {\k26}ig{\k76}nite
+Dialogue: 0,0:01:03.86,0:01:15.16,Karaoke_Bottom,,0,0,0,,{\k120}One {\k502}touch {\k320}and {\k56}I {\k32}ig{\k100}nite
+Dialogue: 0,0:01:15.16,0:01:20.16,Karaoke_Top,,0,0,0,,{\k16}So {\k130}alive, {\k84}your {\k22}touch {\k12}is {\k18}like {\k14}the {\k50}day{\k154}light
+Dialogue: 0,0:01:20.16,0:01:25.78,Karaoke_Bottom,,0,0,0,,{\k40}Burn{\k16}ing {\k18}on {\k16}my {\k118}skin, {\k52}it {\k46}turns {\k20}me {\k18}on {\k218}again
+Dialogue: 0,0:01:25.78,0:01:30.58,Karaoke_Top,,0,0,0,,{\k20}You {\k38}and {\k98}I, {\k92}sur{\k22}vivors {\k12}of {\k16}the {\k52}same {\k130}kind
+Dialogue: 0,0:01:30.58,0:01:36.44,Karaoke_Bottom,,0,0,0,,{\k16}But {\k40}we're {\k24}the {\k18}on{\k16}ly {\k134}ones {\k74}danc{\k26}ing {\k28}on {\k170}the {\k40}sun
+Dialogue: 0,0:01:36.44,0:01:39.16,Karaoke_Top,,0,0,0,,{\k18}Let {\k16}the {\k32}dark{\k32}ness {\k44}lead {\k26}us {\k16}in{\k8}to {\k12}the {\k68}light
+Dialogue: 0,0:01:39.16,0:01:41.84,Karaoke_Bottom,,0,0,0,,{\k20}Let {\k12}our {\k30}dreams {\k34}get {\k28}lost, {\k24}feel {\k12}the {\k20}tem{\k14}per{\k4}a{\k18}ture {\k52}rise
+Dialogue: 0,0:01:41.84,0:01:44.60,Karaoke_Top,,0,0,0,,{\k14}Ba{\k16}by, {\k36}tell {\k34}me {\k26}one {\k34}more {\k24}beau{\k10}ti{\k18}ful {\k64}lie
+Dialogue: 0,0:01:44.60,0:01:47.12,Karaoke_Bottom,,0,0,0,,{\k16}One {\k38}touch {\k38}and {\k26}I {\k30}ig{\k104}nite
+Dialogue: 0,0:01:47.12,0:01:49.82,Karaoke_Top,,0,0,0,,{\k22}Like {\k10}a {\k30}star{\k32}ship {\k52}speed{\k20}ing {\k20}in{\k16}to {\k16}the {\k52}night
+Dialogue: 0,0:01:49.82,0:01:52.46,Karaoke_Bottom,,0,0,0,,{\k22}You {\k20}and {\k20}I {\k32}get {\k36}lost {\k20}in {\k12}the {\k6}in{\k8}fi{\k24}nite {\k64}lights
+Dialogue: 0,0:01:52.46,0:01:55.28,Karaoke_Top,,0,0,0,,{\k16}Ba{\k16}by, {\k30}tell {\k34}me {\k32}one {\k34}more {\k24}beau{\k12}ti{\k16}ful {\k68}lie
+Dialogue: 0,0:01:55.28,0:01:57.32,Karaoke_Bottom,,0,0,0,,{\k14}One {\k38}touch {\k40}and {\k28}I {\k28}ig{\k56}nite
+Dialogue: 0,0:02:05.94,0:02:07.98,Karaoke_Top,,0,0,0,,{\k16}One {\k68}touch {\k42}and {\k14}I {\k16}ig{\k48}nite
+Dialogue: 0,0:02:16.65,0:02:18.69,Karaoke_Bottom,,0,0,0,,{\k14}One {\k38}touch {\k48}and {\k36}I {\k14}ig{\k54}nite
+Dialogue: 0,0:02:18.69,0:02:24.49,Karaoke_Top,,0,0,0,,{\k56}Di{\k50}a{\k32}monds {\k24}are {\k30}for{\k18}ev{\k16}er, {\k56}but {\k34}all {\k26}we {\k36}need {\k16}is {\k34}just {\k152}tonight
+Dialogue: 0,0:02:24.49,0:02:29.49,Karaoke_Bottom,,0,0,0,,{\k34}We're {\k34}mon{\k16}u{\k24}men{\k34}tal {\k78}tremors {\k40}that {\k30}can {\k40}freeze {\k14}the {\k42}speed {\k12}of {\k102}life
+Dialogue: 0,0:02:29.49,0:02:34.93,Karaoke_Top,,0,0,0,,{\k26}Just {\k36}like {\k32}par{\k18}ti{\k32}cles {\k34}that's {\k46}fall{\k20}ing {\k56}from {\k18}heav{\k24}en {\k30}all {\k40}over {\k18}the {\k114}stars
+Dialogue: 0,0:02:34.93,0:02:40.61,Karaoke_Bottom,,0,0,0,,{\k22}Hear {\k24}you {\k54}call{\k30}ing {\k24}for {\k66}me, {\k64}hear {\k26}you {\k76}call{\k28}ing {\k18}me {\k20}home {\k56}from {\k60}afar
+Dialogue: 0,0:02:40.61,0:02:43.15,Karaoke_Top,,0,0,0,,{\k6}Let {\k10}the {\k36}dark{\k32}ness {\k42}lead {\k22}us {\k18}in{\k16}to {\k16}the {\k56}light
+Dialogue: 0,0:02:43.15,0:02:45.83,Karaoke_Bottom,,0,0,0,,{\k20}Let {\k12}our {\k34}dreams {\k32}get {\k28}lost, {\k24}feel {\k12}the {\k22}tem{\k12}per{\k2}a{\k20}ture {\k50}rise
+Dialogue: 0,0:02:45.83,0:02:48.57,Karaoke_Top,,0,0,0,,{\k14}Ba{\k16}by, {\k32}tell {\k34}me {\k28}one {\k36}more {\k20}beau{\k16}ti{\k18}ful {\k60}lie
+Dialogue: 0,0:02:48.57,0:02:50.61,Karaoke_Bottom,,0,0,0,,{\k18}One {\k42}touch {\k36}and {\k30}I {\k26}ig{\k52}nite
+Dialogue: 0,0:02:50.61,0:02:53.71,Karaoke_Top,,0,0,0,,{\k26}I {\k44}feel {\k18}the {\k36}heat {\k28}as {\k26}we {\k28}col{\k104}lide
+Dialogue: 0,0:02:53.71,0:02:56.29,Karaoke_Bottom,,0,0,0,,{\k28}Like {\k12}a {\k50}fever {\k18}that {\k36}feels {\k16}so {\k98}right
+Dialogue: 0,0:02:56.29,0:02:59.27,Karaoke_Top,,0,0,0,,{\k14}So {\k18}ba{\k16}by, {\k34}tell {\k32}me {\k32}one {\k34}more {\k24}beau{\k14}ti{\k12}ful {\k68}lie
+Dialogue: 0,0:02:59.27,0:03:00.57,Karaoke_Bottom,,0,0,0,,{\k16}One {\k38}touch {\k24}and {\k6}I {\k6}ig{\k40}nite
+Dialogue: 0,0:03:00.57,0:03:09.03,Karaoke_Top,,0,0,0,,{\k18}One {\k82}touch {\k78}and {\k64}I {\k20}ig{\k584}nite
+Dialogue: 0,0:03:11.27,0:03:12.75,Karaoke_Bottom,,0,0,0,,{\k16}One {\k40}touch {\k36}and {\k26}I {\k10}ig{\k20}nite
+Dialogue: 0,0:03:12.75,0:03:16.61,Karaoke_Top,,0,0,0,,{\k84}One {\k56}touch {\k32}and {\k34}I {\k40}ig{\k140}nite
+Dialogue: 0,0:03:16.61,0:03:21.93,Karaoke_Bottom,,0,0,0,,{\k14}One {\k136}touch {\k108}and {\k84}I {\k54}ig{\k136}nite
+Dialogue: 0,0:03:21.93,0:03:24.07,Karaoke_Top,,0,0,0,,{\k16}One {\k40}touch {\k42}and {\k42}I {\k18}ig{\k56}nite

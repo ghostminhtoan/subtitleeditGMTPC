@@ -11716,6 +11716,11 @@ public partial class MainViewModel :
         {
             _windowService.ShowWindow<SubtitleDraftWindow, SubtitleDraftViewModel>(Window, (window, vm) =>
             {
+                vm.CurrentLoadedVideoFileName = _videoFileName;
+                if (!string.IsNullOrEmpty(_videoFileName) && File.Exists(_videoFileName) && string.IsNullOrEmpty(vm.TxtAutoKaraokeMediaFile))
+                {
+                    vm.TxtAutoKaraokeMediaFile = _videoFileName;
+                }
                 vm.Initialize(GetUpdateSubtitle(), () => (GetUpdateSubtitle(), SelectedSubtitleFormat));
             });
         }

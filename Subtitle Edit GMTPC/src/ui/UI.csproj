@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
 		<OutputType>WinExe</OutputType>
 		<TargetFramework>net10.0</TargetFramework>
@@ -76,6 +76,10 @@
 		<AvaloniaResource Include="Assets\SpeechToText\*.txt" />
 		<AvaloniaResource Include="Assets\TextToSpeech\*.json" />
 		<Content Include="SE.ico" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<None Include="..\..\tools\karaoke_aligner\**" CopyToOutputDirectory="PreserveNewest" Link="tools\karaoke_aligner\%(RecursiveDir)%(Filename)%(Extension)" />
 	</ItemGroup>
 
 	<!--
