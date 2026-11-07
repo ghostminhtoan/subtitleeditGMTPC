@@ -40,11 +40,47 @@ JAPANESE_LOANWORDS = {
     'me': (['me'], ['みー']),
 }
 
+def detect_language(text):
+    vi_chars = set("àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴĐ")
+    if any(c in vi_chars for c in text):
+        return "vi"
+
+    if re.search(r'[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FAF]', text):
+        return "ja"
+
+    ja_romaji_markers = {
+        "kimi", "natsu", "owari", "shourai", "yume", "kibou", "wasurenai", "deaeru",
+        "shinjite", "saikou", "omoide", "deai", "kousaten", "issho", "kaerou",
+        "hontou", "totemo", "ureshiku", "hanabi", "yozora", "setsunaku", "kaze",
+        "jikan", "tomo", "nagareru", "bouken", "iroiro", "futari", "himitsu",
+        "kichi", "naka", "saigo", "arigatou", "sakende", "namida", "egao",
+        "sayounara", "natsuyasumi", "taiyou", "tsuki", "nakayoku", "kanashiku",
+        "sabishiku", "kenka", "totsuzen", "tegami", "denwa", "boku", "watashi",
+        "anata", "kono", "sono", "ano", "dake", "kara", "demo", "kokoro", "sekai",
+        "shunkan", "tsukisasaru", "tsumetai", "kodoku", "kurushindeta", "junpaku",
+        "tsubasa", "yasumete", "yasashiku", "nemutte", "ikitai", "negai", "umareta",
+        "deshou", "kane", "kirei", "fukaku", "jiyuu", "kiseki", "azukete", "saisho",
+        "kisu", "tsutawaru", "kodou", "mune", "aisuru", "kimochi", "hikiyosete",
+        "machigai", "kizutsuite", "tatakai", "soredemo", "owaranai", "dareka",
+        "mata", "wo", "wa", "ga", "ni", "de", "mo", "to", "te", "ta", "no"
+    }
+
+    words = re.findall(r'[A-Za-z]+', text.lower())
+    if words:
+        ja_count = sum(1 for w in words if w in ja_romaji_markers)
+        if ja_count >= 3 or (len(words) > 0 and (ja_count / len(words)) >= 0.15):
+            return "ja"
+
+    return "en"
+
 def split_into_syllables_ja(raw_token):
     raw_token_clean = raw_token.strip()
-    if '/' in raw_token_clean or ('-' in raw_token_clean and not raw_token_clean.startswith('-')):
-        sep = '/' if '/' in raw_token_clean else '-'
-        parts = [p for p in raw_token_clean.split(sep) if p]
+    if not raw_token_clean:
+        return []
+
+    # If user explicitly specified syllables using '/', respect that boundary
+    if '/' in raw_token_clean:
+        parts = [p for p in raw_token_clean.split('/') if p]
         res = []
         for p in parts:
             core = re.sub(r"[^A-Za-z0-9]", "", p)
@@ -52,12 +88,25 @@ def split_into_syllables_ja(raw_token):
             res.append({"original": p, "phonemes": hira})
         return res
 
-    m = re.match(r'^([^A-Za-z0-9\']*)([A-Za-z0-9\']+)([^A-Za-z0-9\']*)$', raw_token_clean)
+    # If word has hyphens (e.g. Juunen-go, kakushi-nagara), split and recursively tokenize each part
+    if '-' in raw_token_clean:
+        sub_words = raw_token_clean.split('-')
+        res = []
+        for idx, sub_w in enumerate(sub_words):
+            sub_res = split_into_syllables_ja(sub_w)
+            if idx < len(sub_words) - 1 and sub_res:
+                sub_res[-1]["original"] += "-"
+            res.extend(sub_res)
+        return res
+
+    # Extract punctuation prefix & suffix (quotes, parentheses, commas, etc.)
+    m = re.match(r'^([^A-Za-z0-9]*)([A-Za-z0-9\']+)([^A-Za-z0-9]*)$', raw_token_clean)
     if not m:
         return [{"original": raw_token_clean, "phonemes": ""}]
 
     prefix, core, suffix = m.groups()
-    core_lower = core.lower()
+    core_clean = core.replace("'", "")
+    core_lower = core_clean.lower()
 
     if core_lower in JAPANESE_LOANWORDS:
         syls, hiras = JAPANESE_LOANWORDS[core_lower]
@@ -69,22 +118,22 @@ def split_into_syllables_ja(raw_token):
 
     pattern = re.compile(
         r'(?i)'
-        r'(?:kya|kyu|kyo|gya|gyu|gyo|sha|shu|sho|ja|ju|jo|cha|chu|cho|nya|nyu|nyo|hya|hyu|hyo|bya|byu|byo|pya|pyu|pyo|mya|myu|myo|rya|ryu|ryo|tsu|chi|shi|sya|syu|syo|tya|tyu|tyo|dza|dzu|dzo)'
+        r'(?:tcha|tchu|tcho|kya|kyu|kyo|gya|gyu|gyo|sha|shu|sho|ja|ju|jo|cha|chu|cho|nya|nyu|nyo|hya|hyu|hyo|bya|byu|byo|pya|pyu|pyo|mya|myu|myo|rya|ryu|ryo|tsu|chi|shi|sya|syu|syo|tya|tyu|tyo|dza|dzu|dzo)'
         r'|'
         r'(?:kka|kki|kku|kke|kko|ssa|sshi|ssu|sse|sso|tta|tchi|ttsu|tte|tto|ppa|ppi|ppu|ppe|ppo)'
         r'|'
         r'(?:[ksthnhmrygwzdbpvfcj][aiueo])'
         r'|'
-        r'(?:[aiueo])'
+        r'[aiueo]'
         r'|'
         r'n(?=[^aiueoy]|$)'
     )
-    matches = list(pattern.finditer(core))
+    matches = list(pattern.finditer(core_clean))
     moras = []
     last_end = 0
     for match in matches:
         if match.start() > last_end:
-            extra = core[last_end:match.start()]
+            extra = core_clean[last_end:match.start()]
             if moras:
                 moras[-1] += extra
             else:
@@ -92,19 +141,26 @@ def split_into_syllables_ja(raw_token):
         moras.append(match.group())
         last_end = match.end()
 
-    if last_end < len(core):
-        extra = core[last_end:]
+    if last_end < len(core_clean):
+        extra = core_clean[last_end:]
         if moras:
             moras[-1] += extra
         else:
             moras.append(extra)
 
     if not moras:
-        moras = [core]
+        moras = [core_clean]
 
     res = []
     for i, mora in enumerate(moras):
-        txt = (prefix if i == 0 else "") + mora + (suffix if i == len(moras) - 1 else "")
+        # Restore quote if the original core had a leading or trailing quote (e.g. 'ta or sakende')
+        mora_txt = mora
+        if i == 0 and core.startswith("'"):
+            mora_txt = "'" + mora_txt
+        if i == len(moras) - 1 and core.endswith("'") and not mora_txt.endswith("'"):
+            mora_txt = mora_txt + "'"
+
+        txt = (prefix if i == 0 else "") + mora_txt + (suffix if i == len(moras) - 1 else "")
         hira = jaconv.kata2hira(jaconv.alphabet2kana(mora.lower()))
         res.append({"original": txt, "phonemes": hira})
     return res
@@ -183,7 +239,17 @@ def format_ass_time(seconds):
     secs = seconds % 60
     return f"{hours}:{minutes:02d}:{secs:05.2f}"
 
-def run_karaoke_pipeline(input_media, lyrics_path, output_ass, lang="en", ffmpeg_path="ffmpeg"):
+def run_karaoke_pipeline(input_media, lyrics_path, output_ass, lang="auto", ffmpeg_path="ffmpeg"):
+    with open(lyrics_path, "r", encoding="utf-8") as f:
+        raw_lines = [l.strip() for l in f.readlines() if l.strip()]
+    full_lyrics_text = " ".join(raw_lines)
+
+    detected = detect_language(full_lyrics_text)
+    if lang == "auto" or (lang == "en" and detected in ("ja", "vi")):
+        if detected != lang:
+            print(f"[!] Language auto-detected/corrected from '{lang}' to '{detected}' based on lyrics content.", flush=True)
+            lang = detected
+
     temp_dir = os.path.join(os.path.dirname(output_ass), "_temp_karaoke_" + str(os.getpid()))
     os.makedirs(temp_dir, exist_ok=True)
     
@@ -242,9 +308,6 @@ def run_karaoke_pipeline(input_media, lyrics_path, output_ass, lang="en", ffmpeg
             waveform = waveform.astype(np.float32) / 32768.0
         if len(waveform.shape) > 1:
             waveform = waveform.mean(axis=1)
-
-        with open(lyrics_path, "r", encoding="utf-8") as f:
-            raw_lines = [l.strip() for l in f.readlines() if l.strip()]
 
         vocab = processor.tokenizer.get_vocab()
         blank_id = processor.tokenizer.pad_token_id if processor.tokenizer.pad_token_id is not None else 0
@@ -518,7 +581,7 @@ if __name__ == "__main__":
     parser.add_argument("--input", required=True, help="Input media file (video or audio)")
     parser.add_argument("--lyrics", required=True, help="Input text lyrics file")
     parser.add_argument("--output", required=True, help="Output .ass file")
-    parser.add_argument("--lang", default="en", choices=["en", "vi", "ja"], help="Language: en, vi or ja")
+    parser.add_argument("--lang", default="auto", choices=["auto", "en", "vi", "ja"], help="Language: auto, en, vi or ja")
     parser.add_argument("--ffmpeg", default="ffmpeg", help="Path to ffmpeg executable")
     args = parser.parse_args()
 

@@ -133,6 +133,7 @@ public partial class SubtitleDraftWindow
             BorderBrush = new SolidColorBrush(Color.Parse("#3E3E42")),
             ItemsSource = new[]
             {
+                "🤖 Auto Detect (Recommended)",
                 "🇬🇧 English (wav2vec2)",
                 "🇻🇳 Vietnamese (wav2vec2)",
                 "🇯🇵 Japanese Romaji (wav2vec2)"

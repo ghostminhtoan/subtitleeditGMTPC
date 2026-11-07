@@ -144,9 +144,10 @@ public partial class SubtitleDraftViewModel
 
         var langCode = SelectedAutoKaraokeLangIndex switch
         {
-            1 => "vi",
-            2 => "ja",
-            _ => "en"
+            1 => "en",
+            2 => "vi",
+            3 => "ja",
+            _ => "auto"
         };
 
         var progress = new Progress<(double Percent, string Message)>(p =>
@@ -164,7 +165,8 @@ public partial class SubtitleDraftViewModel
             {
                 "ja" => "Japanese (Romaji)",
                 "vi" => "Vietnamese",
-                _ => "English"
+                "en" => "English",
+                _ => "Auto Detect (Recommended)"
             };
             AppendLog($"[*] Starting Auto Karaoke Transcript pipeline (Youka-style)...");
             AppendLog($"[*] File: {TxtAutoKaraokeMediaFile}");
