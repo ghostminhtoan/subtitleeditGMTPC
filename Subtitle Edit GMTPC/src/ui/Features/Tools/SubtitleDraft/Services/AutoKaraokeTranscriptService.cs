@@ -108,12 +108,12 @@ public static class AutoKaraokeTranscriptService
     {
         if (string.IsNullOrWhiteSpace(mediaPath) || !File.Exists(mediaPath))
         {
-            throw new FileNotFoundException("Không tìm thấy file video hoặc audio đầu vào.", mediaPath);
+            throw new FileNotFoundException("Input video or audio file not found.", mediaPath);
         }
 
         if (string.IsNullOrWhiteSpace(lyricsText))
         {
-            throw new ArgumentException("Nội dung lời bài hát không được để trống.", nameof(lyricsText));
+            throw new ArgumentException("Song lyrics cannot be empty.", nameof(lyricsText));
         }
 
         var pythonExe = FindPythonExecutable();
@@ -122,7 +122,7 @@ public static class AutoKaraokeTranscriptService
 
         if (string.IsNullOrEmpty(scriptPath) || !File.Exists(scriptPath))
         {
-            throw new FileNotFoundException("Không tìm thấy script 'auto_karaoke_engine.py' trong thư mục tools/karaoke_aligner.");
+            throw new FileNotFoundException("Cannot find engine script 'auto_karaoke_engine.py' in tools/karaoke_aligner folder.");
         }
 
         var workFolder = Path.Combine(Path.GetTempPath(), "se_auto_karaoke_" + Guid.NewGuid().ToString("N"));
@@ -209,7 +209,7 @@ public static class AutoKaraokeTranscriptService
         if (process.ExitCode != 0 || !File.Exists(tempAss))
         {
             var err = errorBuilder.ToString();
-            throw new InvalidOperationException($"Quá trình Auto Karaoke thất bại (Mã lỗi {process.ExitCode}): {err}");
+            throw new InvalidOperationException($"Auto Karaoke process failed (Exit code {process.ExitCode}): {err}");
         }
 
         var assContent = await File.ReadAllTextAsync(tempAss, Encoding.UTF8, cancellationToken).ConfigureAwait(false);

@@ -23,9 +23,9 @@ public partial class SubtitleDraftViewModel
     [ObservableProperty] private double _autoKaraokeProgress;
     [ObservableProperty] private bool _isAutoKaraokeRunning;
     [ObservableProperty] private int _selectedAutoKaraokeLangIndex; // 0: English, 1: Vietnamese
-    [ObservableProperty] private string _autoKaraokeStatus = "Sẵn sàng (Ready)";
-    [ObservableProperty] private string _txtAutoKaraokeLyricsCount = "0 dòng | 0 ký tự";
-    [ObservableProperty] private string _txtAutoKaraokeOutputCount = "0 dòng";
+    [ObservableProperty] private string _autoKaraokeStatus = "Ready";
+    [ObservableProperty] private string _txtAutoKaraokeLyricsCount = "0 lines | 0 chars";
+    [ObservableProperty] private string _txtAutoKaraokeOutputCount = "0 lines";
 
     private CancellationTokenSource? _autoKaraokeCts;
     public string? CurrentLoadedVideoFileName { get; set; }
@@ -35,19 +35,19 @@ public partial class SubtitleDraftViewModel
     {
         if (string.IsNullOrEmpty(value))
         {
-            TxtAutoKaraokeLyricsCount = "0 dòng | 0 ký tự";
+            TxtAutoKaraokeLyricsCount = "0 lines | 0 chars";
             return;
         }
 
         var lines = value.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries);
-        TxtAutoKaraokeLyricsCount = $"{lines.Length} dòng | {value.Length} ký tự";
+        TxtAutoKaraokeLyricsCount = $"{lines.Length} lines | {value.Length} chars";
     }
 
     partial void OnTxtAutoKaraokeOutputChanged(string value)
     {
         if (string.IsNullOrEmpty(value))
         {
-            TxtAutoKaraokeOutputCount = "0 dòng";
+            TxtAutoKaraokeOutputCount = "0 lines";
             return;
         }
 
@@ -61,7 +61,7 @@ public partial class SubtitleDraftViewModel
             }
         }
 
-        TxtAutoKaraokeOutputCount = diagCount > 0 ? $"{diagCount} câu hát Karaoke (ASS)" : $"{lines.Length} dòng";
+        TxtAutoKaraokeOutputCount = diagCount > 0 ? $"{diagCount} Karaoke lines (ASS)" : $"{lines.Length} lines";
     }
 
     [RelayCommand]
@@ -74,7 +74,7 @@ public partial class SubtitleDraftViewModel
 
         var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Chọn file Video hoặc Audio bài hát",
+            Title = "Select Song Video or Audio File",
             AllowMultiple = false,
             FileTypeFilter = new[]
             {
@@ -89,7 +89,7 @@ public partial class SubtitleDraftViewModel
         if (files.Count > 0)
         {
             TxtAutoKaraokeMediaFile = files[0].Path.LocalPath;
-            AutoKaraokeStatus = $"Đã nạp file: {Path.GetFileName(TxtAutoKaraokeMediaFile)}";
+            AutoKaraokeStatus = $"Loaded: {Path.GetFileName(TxtAutoKaraokeMediaFile)}";
         }
     }
 
@@ -99,12 +99,12 @@ public partial class SubtitleDraftViewModel
         if (!string.IsNullOrWhiteSpace(CurrentLoadedVideoFileName) && File.Exists(CurrentLoadedVideoFileName))
         {
             TxtAutoKaraokeMediaFile = CurrentLoadedVideoFileName;
-            ShowToast($"Đã lấy video hiện tại: {Path.GetFileName(CurrentLoadedVideoFileName)}");
-            AutoKaraokeStatus = $"Đang chọn video: {Path.GetFileName(CurrentLoadedVideoFileName)}";
+            ShowToast($"Current video selected: {Path.GetFileName(CurrentLoadedVideoFileName)}");
+            AutoKaraokeStatus = $"Current video: {Path.GetFileName(CurrentLoadedVideoFileName)}";
         }
         else
         {
-            ShowToast("Chưa có video nào đang mở trong Subtitle Edit!");
+            ShowToast("No video is currently opened in Subtitle Edit!");
         }
     }
 
@@ -113,13 +113,13 @@ public partial class SubtitleDraftViewModel
     {
         if (string.IsNullOrWhiteSpace(TxtAutoKaraokeMediaFile) || !File.Exists(TxtAutoKaraokeMediaFile))
         {
-            ShowToast("Vui lòng chọn file Video hoặc Audio trước!");
+            ShowToast("Please select a Video or Audio file first!");
             return;
         }
 
         if (string.IsNullOrWhiteSpace(TxtAutoKaraokeLyricsInput))
         {
-            ShowToast("Vui lòng nhập lời bài hát chuẩn (Lyrics)!");
+            ShowToast("Please enter accurate song lyrics!");
             return;
         }
 
@@ -127,7 +127,7 @@ public partial class SubtitleDraftViewModel
         AutoKaraokeProgress = 0;
         TxtAutoKaraokeLog = string.Empty;
         TxtAutoKaraokeOutput = string.Empty;
-        AutoKaraokeStatus = "Đang khởi tạo...";
+        AutoKaraokeStatus = "Initializing...";
 
         _autoKaraokeCts = new CancellationTokenSource();
         var token = _autoKaraokeCts.Token;
@@ -155,9 +155,9 @@ public partial class SubtitleDraftViewModel
 
         try
         {
-            AppendLog($"[*] Bắt đầu quy trình Auto Karaoke Transcript (Youka-style)...");
+            AppendLog($"[*] Starting Auto Karaoke Transcript pipeline (Youka-style)...");
             AppendLog($"[*] File: {TxtAutoKaraokeMediaFile}");
-            AppendLog($"[*] Ngôn ngữ: {(langCode == "vi" ? "Tiếng Việt" : "Tiếng Anh")}");
+            AppendLog($"[*] Language: {(langCode == "vi" ? "Vietnamese" : "English")}");
 
             var assResult = await AutoKaraokeTranscriptService.RunAutoKaraokeAsync(
                 TxtAutoKaraokeMediaFile,
@@ -171,26 +171,26 @@ public partial class SubtitleDraftViewModel
             {
                 TxtAutoKaraokeOutput = assResult;
                 AutoKaraokeProgress = 100;
-                AutoKaraokeStatus = "Hoàn tất 100%! Đã sinh phụ đề Karaoke ASS.";
-                ShowToast("Tự động đồng bộ Karaoke thành công!");
+                AutoKaraokeStatus = "Completed 100%! Karaoke ASS subtitle generated.";
+                ShowToast("Auto Karaoke synchronization completed!");
             });
         }
         catch (OperationCanceledException)
         {
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                AutoKaraokeStatus = "Đã hủy tác vụ.";
-                AppendLog("[!] Người dùng đã hủy tiến trình.");
-                ShowToast("Đã hủy quá trình Auto Karaoke.");
+                AutoKaraokeStatus = "Task cancelled.";
+                AppendLog("[!] Process was cancelled by user.");
+                ShowToast("Auto Karaoke process was cancelled.");
             });
         }
         catch (Exception ex)
         {
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                AutoKaraokeStatus = $"Lỗi: {ex.Message}";
-                AppendLog($"[LỖI] {ex}");
-                ShowToast($"Lỗi: {ex.Message}");
+                AutoKaraokeStatus = $"Error: {ex.Message}";
+                AppendLog($"[ERROR] {ex}");
+                ShowToast($"Error: {ex.Message}");
             });
         }
         finally
@@ -210,7 +210,7 @@ public partial class SubtitleDraftViewModel
         if (_autoKaraokeCts != null && !_autoKaraokeCts.IsCancellationRequested)
         {
             _autoKaraokeCts.Cancel();
-            AutoKaraokeStatus = "Đang dừng tiến trình...";
+            AutoKaraokeStatus = "Stopping process...";
         }
     }
 
@@ -219,11 +219,12 @@ public partial class SubtitleDraftViewModel
     {
         if (string.IsNullOrWhiteSpace(TxtAutoKaraokeOutput))
         {
-            ShowToast("Chưa có kết quả ASS để sao chép!");
+            ShowToast("No ASS result to copy!");
             return;
         }
 
         await CopyToClipboard(TxtAutoKaraokeOutput);
+        ShowToast("Copied all Karaoke ASS subtitles to Clipboard!");
     }
 
     [RelayCommand]
@@ -231,12 +232,12 @@ public partial class SubtitleDraftViewModel
     {
         if (string.IsNullOrWhiteSpace(TxtAutoKaraokeOutput))
         {
-            ShowToast("Chưa có kết quả để chuyển sang 1 to 2 Style!");
+            ShowToast("No ASS result to send to 1 to 2 Style!");
             return;
         }
 
         TxtOneToTwoStyleInput = TxtAutoKaraokeOutput;
-        ShowToast("Đã chuyển nội dung sang tab '1 to 2 Style Karaoke'!");
+        ShowToast("Transferred lyrics to '1 to 2 Style Karaoke' tab!");
         RequestSwitchTo1To2StyleTab?.Invoke("1 to 2");
     }
 
@@ -245,7 +246,7 @@ public partial class SubtitleDraftViewModel
     {
         if (string.IsNullOrWhiteSpace(TxtAutoKaraokeOutput))
         {
-            ShowToast("Chưa có nội dung ASS để lưu!");
+            ShowToast("No ASS content to save!");
             return;
         }
 
@@ -257,7 +258,7 @@ public partial class SubtitleDraftViewModel
 
         var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = "Lưu file phụ đề Karaoke ASS",
+            Title = "Save Karaoke ASS Subtitle File",
             SuggestedFileName = suggestedName,
             DefaultExtension = "ass",
             FileTypeChoices = new[]
@@ -271,7 +272,7 @@ public partial class SubtitleDraftViewModel
         {
             var savePath = file.Path.LocalPath;
             await File.WriteAllTextAsync(savePath, TxtAutoKaraokeOutput, Encoding.UTF8);
-            ShowToast($"Đã lưu file: {Path.GetFileName(savePath)}");
+            ShowToast($"Saved file: {Path.GetFileName(savePath)}");
         }
     }
 
@@ -289,7 +290,7 @@ public partial class SubtitleDraftViewModel
         if (!string.IsNullOrEmpty(clip))
         {
             TxtAutoKaraokeLyricsInput = clip;
-            ShowToast("Đã dán lời bài hát từ Clipboard!");
+            ShowToast("Pasted lyrics from Clipboard!");
         }
     }
 }

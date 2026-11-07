@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Nikse.SubtitleEdit.Logic;
 
 namespace Nikse.SubtitleEdit.Features.Tools.SubtitleDraft;
@@ -23,7 +24,7 @@ public partial class SubtitleDraftWindow
         };
 
         // =========================================================
-        // 1. HEADER TOOLBAR: File media, Ngôn ngữ, Tiến trình & Nút bấm
+        // 1. HEADER TOOLBAR: Media File, Language, Progress & Actions
         // =========================================================
         var headerBorder = new Border
         {
@@ -44,7 +45,7 @@ public partial class SubtitleDraftWindow
             }
         };
 
-        // Row 0: Chọn file Media
+        // Row 0: Select Media File (Grid column: 0=Label, 1=TextBox, 2=Current Video, 3=Other Video)
         var fileRow = new Grid
         {
             ColumnDefinitions =
@@ -59,7 +60,7 @@ public partial class SubtitleDraftWindow
 
         var lblMedia = new TextBlock
         {
-            Text = "🎵 File Video / Audio:",
+            Text = "🎵 Media File (Video / Audio):",
             FontSize = 11.5,
             FontWeight = FontWeight.SemiBold,
             Foreground = new SolidColorBrush(Color.Parse("#E0E0E0")),
@@ -71,29 +72,43 @@ public partial class SubtitleDraftWindow
         {
             Height = 28,
             FontSize = 11,
-            PlaceholderText = "Chọn đường dẫn file video hoặc audio bài hát (MP4, MKV, MP3, WAV, FLAC...)",
+            Background = new SolidColorBrush(Color.Parse("#1E1E1E")),
+            Foreground = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.Parse("#3E3E42")),
+            CaretBrush = Brushes.White,
+            PlaceholderText = "Select song video or audio file (MP4, MKV, MP3, WAV, FLAC...)...",
             VerticalContentAlignment = VerticalAlignment.Center,
             [!TextBox.TextProperty] = new Binding(nameof(vm.TxtAutoKaraokeMediaFile)) { Mode = BindingMode.TwoWay }
         };
 
-        var btnBrowse = UiUtil.MakeButton("📁 Chọn File...", vm.BrowseAutoKaraokeMediaCommand);
-        btnBrowse.FontSize = 11;
-        btnBrowse.Padding = new Thickness(8, 4);
-        btnBrowse.Margin = new Thickness(6, 0, 0, 0);
+        var btnCurrent = UiUtil.MakeButton("🎬 Current Video", vm.UseCurrentVideoCommand);
+        btnCurrent.FontSize = 11;
+        btnCurrent.Padding = new Thickness(10, 3);
+        btnCurrent.Height = 28;
+        btnCurrent.Margin = new Thickness(6, 0, 0, 0);
+        btnCurrent.Background = new SolidColorBrush(Color.Parse("#252526"));
+        btnCurrent.Foreground = Brushes.White;
+        btnCurrent.BorderBrush = new SolidColorBrush(Color.Parse("#3E3E42"));
+        btnCurrent.BorderThickness = new Thickness(1);
 
-        var btnUseCurrent = UiUtil.MakeButton("🎬 Dùng video hiện tại", vm.UseCurrentVideoCommand);
-        btnUseCurrent.FontSize = 11;
-        btnUseCurrent.Padding = new Thickness(8, 4);
-        btnUseCurrent.Margin = new Thickness(6, 0, 0, 0);
-        btnUseCurrent.Foreground = new SolidColorBrush(Color.Parse("#00BCF9"));
+        var btnOther = UiUtil.MakeButton("📁 Other Video...", vm.BrowseAutoKaraokeMediaCommand);
+        btnOther.FontSize = 11;
+        btnOther.Padding = new Thickness(10, 3);
+        btnOther.Height = 28;
+        btnOther.Margin = new Thickness(6, 0, 0, 0);
+        btnOther.Background = new SolidColorBrush(Color.Parse("#252526"));
+        btnOther.Foreground = Brushes.White;
+        btnOther.BorderBrush = new SolidColorBrush(Color.Parse("#3E3E42"));
+        btnOther.BorderThickness = new Thickness(1);
 
+        // Grid.Add signature: Add(control, row, column)
         fileRow.Add(lblMedia, 0, 0);
-        fileRow.Add(txtMedia, 1, 0);
-        fileRow.Add(btnBrowse, 2, 0);
-        fileRow.Add(btnUseCurrent, 3, 0);
+        fileRow.Add(txtMedia, 0, 1);
+        fileRow.Add(btnCurrent, 0, 2);
+        fileRow.Add(btnOther, 0, 3);
         headerGrid.Add(fileRow, 0, 0);
 
-        // Row 1: Ngôn ngữ, Bắt đầu, Dừng, ProgressBar, Status
+        // Row 1: Language ComboBox, Start Button, Stop Button, ProgressBar, Status Text
         var actionPanel = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
@@ -102,7 +117,7 @@ public partial class SubtitleDraftWindow
 
         var lblLang = new TextBlock
         {
-            Text = "🌐 Ngôn ngữ bài hát:",
+            Text = "🌐 Song Language:",
             FontSize = 11.5,
             Foreground = new SolidColorBrush(Color.Parse("#CCCCCC")),
             VerticalAlignment = VerticalAlignment.Center,
@@ -113,27 +128,76 @@ public partial class SubtitleDraftWindow
         {
             Height = 28,
             FontSize = 11,
+            Background = new SolidColorBrush(Color.Parse("#1E1E1E")),
+            Foreground = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.Parse("#3E3E42")),
             ItemsSource = new[]
             {
-                "🇬🇧 Tiếng Anh (English - wav2vec2)",
-                "🇻🇳 Tiếng Việt (Vietnamese - wav2vec2)"
+                "🇬🇧 English (wav2vec2)",
+                "🇻🇳 Vietnamese (wav2vec2)"
             },
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 10, 0),
             [!ComboBox.SelectedIndexProperty] = new Binding(nameof(vm.SelectedAutoKaraokeLangIndex)) { Mode = BindingMode.TwoWay }
         };
 
-        var btnStart = UiUtil.MakeButton("⚡ Bắt đầu Auto Karaoke (Youka)", vm.StartAutoKaraokeCommand);
+        // Dark Theme styling for ComboBox and ComboBoxItem (both unhovered and hovered)
+        cboLang.Styles.Add(new Style(x => x.OfType<ComboBox>())
+        {
+            Setters =
+            {
+                new Setter(ComboBox.BackgroundProperty, new SolidColorBrush(Color.Parse("#1E1E1E"))),
+                new Setter(ComboBox.ForegroundProperty, Brushes.White),
+                new Setter(ComboBox.BorderBrushProperty, new SolidColorBrush(Color.Parse("#3E3E42"))),
+            }
+        });
+        cboLang.Styles.Add(new Style(x => x.OfType<ComboBox>().Class(":pointerover"))
+        {
+            Setters =
+            {
+                new Setter(ComboBox.BackgroundProperty, new SolidColorBrush(Color.Parse("#2D2D30"))),
+                new Setter(ComboBox.ForegroundProperty, Brushes.White),
+                new Setter(ComboBox.BorderBrushProperty, new SolidColorBrush(Color.Parse("#0078D4"))),
+            }
+        });
+        cboLang.Styles.Add(new Style(x => x.OfType<ComboBoxItem>())
+        {
+            Setters =
+            {
+                new Setter(ComboBoxItem.BackgroundProperty, new SolidColorBrush(Color.Parse("#1E1E1E"))),
+                new Setter(ComboBoxItem.ForegroundProperty, Brushes.White),
+            }
+        });
+        cboLang.Styles.Add(new Style(x => x.OfType<ComboBoxItem>().Class(":pointerover"))
+        {
+            Setters =
+            {
+                new Setter(ComboBoxItem.BackgroundProperty, new SolidColorBrush(Color.Parse("#0078D4"))),
+                new Setter(ComboBoxItem.ForegroundProperty, Brushes.White),
+            }
+        });
+        cboLang.Styles.Add(new Style(x => x.OfType<ComboBoxItem>().Class(":selected"))
+        {
+            Setters =
+            {
+                new Setter(ComboBoxItem.BackgroundProperty, new SolidColorBrush(Color.Parse("#005A9E"))),
+                new Setter(ComboBoxItem.ForegroundProperty, Brushes.White),
+            }
+        });
+
+        var btnStart = UiUtil.MakeButton("⚡ Start Auto Karaoke (Youka)", vm.StartAutoKaraokeCommand);
         btnStart.FontSize = 11.5;
         btnStart.FontWeight = FontWeight.Bold;
-        btnStart.Padding = new Thickness(14, 5);
+        btnStart.Padding = new Thickness(14, 4);
+        btnStart.Height = 28;
         btnStart.Background = new SolidColorBrush(Color.Parse("#107C41"));
         btnStart.Foreground = Brushes.White;
         btnStart.Margin = new Thickness(0, 0, 6, 0);
 
-        var btnCancel = UiUtil.MakeButton("🛑 Dừng", vm.CancelAutoKaraokeCommand);
+        var btnCancel = UiUtil.MakeButton("🛑 Stop", vm.CancelAutoKaraokeCommand);
         btnCancel.FontSize = 11;
-        btnCancel.Padding = new Thickness(10, 5);
+        btnCancel.Padding = new Thickness(10, 4);
+        btnCancel.Height = 28;
         btnCancel.Background = new SolidColorBrush(Color.Parse("#8B0000"));
         btnCancel.Foreground = Brushes.White;
         btnCancel.Margin = new Thickness(0, 0, 12, 0);
@@ -169,7 +233,7 @@ public partial class SubtitleDraftWindow
         mainGrid.Add(headerBorder, 0, 0);
 
         // =========================================================
-        // 2. BODY: 2 CỘT (INPUT LYRICS & OUTPUT/LOG)
+        // 2. BODY: 2 COLUMNS (INPUT ACCURATE LYRICS & OUTPUT/LOG)
         // =========================================================
         var bodyGrid = new Grid
         {
@@ -180,7 +244,7 @@ public partial class SubtitleDraftWindow
             }
         };
 
-        // --- CỘT TRÁI: LỜI BÀI HÁT CHUẨN ---
+        // --- LEFT COLUMN: ACCURATE SONG LYRICS INPUT ---
         var lyricsHeaderPanel = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -196,12 +260,12 @@ public partial class SubtitleDraftWindow
             [!TextBlock.TextProperty] = new Binding(nameof(vm.TxtAutoKaraokeLyricsCount))
         };
 
-        var btnPasteLyrics = UiUtil.MakeButton("📋 Dán", vm.PasteAutoKaraokeLyricsCommand);
+        var btnPasteLyrics = UiUtil.MakeButton("📋 Paste", vm.PasteAutoKaraokeLyricsCommand);
         btnPasteLyrics.FontSize = 10.5;
         btnPasteLyrics.Padding = new Thickness(6, 2);
         btnPasteLyrics.Margin = new Thickness(0, 0, 4, 0);
 
-        var btnClearLyrics = UiUtil.MakeButton("🗑️ Xóa", vm.ClearAutoKaraokeLyricsCommand);
+        var btnClearLyrics = UiUtil.MakeButton("🗑️ Clear", vm.ClearAutoKaraokeLyricsCommand);
         btnClearLyrics.FontSize = 10.5;
         btnClearLyrics.Padding = new Thickness(6, 2);
 
@@ -210,22 +274,21 @@ public partial class SubtitleDraftWindow
         lyricsHeaderPanel.Children.Add(btnClearLyrics);
 
         var tbLyrics = CreateEditorTextBox(nameof(vm.TxtAutoKaraokeLyricsInput), isReadOnly: false, isConsolas: true);
-        tbLyrics.PlaceholderText = "Dán lời bài hát chuẩn (đã chỉnh sửa chính xác) vào đây...\n\nVí dụ:\nFireflies, a million little pieces\nFeeds the dying light, and brings me back to life\nIn your eyes, I see something to believe in\n\n(Hỗ trợ câu bè trong ngoặc: There's no one like you (no one like you))";
+        tbLyrics.PlaceholderText = "Paste accurate song lyrics here (one sentence per line)...\n\nExample:\nFireflies, a million little pieces\nFeeds the dying light, and brings me back to life\nIn your eyes, I see something to believe in\n\n(Backing vocals / harmonies in parentheses are supported: (Oh, yeah))";
 
         var lyricsHint = new TextBlock
         {
-            Text = "💡 Mỗi dòng là 1 câu hát. Có thể bao gồm lời bè trong ngoặc đơn (...). AI sẽ tự động tách vocal sạch và timing từng vần chuẩn Youka.",
+            Text = "💡 Each line is one sung line. Harmonies in parentheses like (Oh, yeah) are fully supported. AI will automatically separate vocals and align syllables.",
             FontSize = 10.5,
             Foreground = new SolidColorBrush(Color.Parse("#7F7F7F")),
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(2, 4, 2, 0)
         };
 
-        var leftPanel = WrapPanelBorder("📝 Lời bài hát chuẩn (Lyrics)", tbLyrics, lyricsHeaderPanel, lyricsHint);
+        var leftPanel = WrapPanelBorder("📝 Accurate Song Lyrics", tbLyrics, lyricsHeaderPanel, lyricsHint);
         leftPanel.Margin = new Thickness(0, 0, 4, 0);
-        bodyGrid.Add(leftPanel, 0, 0);
 
-        // --- CỘT PHẢI: OUTPUT ASS & CONSOLE LOG (TABCONTROL) ---
+        // --- RIGHT COLUMN: OUTPUT ASS & CONSOLE LOG (TABCONTROL) ---
         var outputTabControl = new TabControl
         {
             Background = new SolidColorBrush(Color.Parse("#1E1E1E")),
@@ -234,7 +297,7 @@ public partial class SubtitleDraftWindow
             Margin = new Thickness(4, 0, 0, 0)
         };
 
-        // Tab Con 1: Phụ đề Karaoke ASS
+        // Sub Tab 1: Karaoke ASS Subtitle
         var tbAssOutput = CreateEditorTextBox(nameof(vm.TxtAutoKaraokeOutput), isReadOnly: true, isConsolas: true);
 
         var assHeaderRight = new TextBlock
@@ -251,7 +314,7 @@ public partial class SubtitleDraftWindow
             HorizontalAlignment = HorizontalAlignment.Right
         };
 
-        var btnCopyAss = UiUtil.MakeButton("📋 Sao chép ASS", vm.CopyAutoKaraokeAssCommand);
+        var btnCopyAss = UiUtil.MakeButton("📋 Copy ASS", vm.CopyAutoKaraokeAssCommand);
         btnCopyAss.FontSize = 11;
         btnCopyAss.FontWeight = FontWeight.SemiBold;
         btnCopyAss.Background = new SolidColorBrush(Color.Parse("#0078D4"));
@@ -259,7 +322,7 @@ public partial class SubtitleDraftWindow
         btnCopyAss.Padding = new Thickness(10, 4);
         btnCopyAss.Margin = new Thickness(0, 0, 6, 0);
 
-        var btnSendTo1To2 = UiUtil.MakeButton("➡️ Chuyển sang 1 to 2 Style", vm.SendAutoKaraokeToOneToTwoStyleCommand);
+        var btnSendTo1To2 = UiUtil.MakeButton("➡️ Send to 1 to 2 Style", vm.SendAutoKaraokeToOneToTwoStyleCommand);
         btnSendTo1To2.FontSize = 11;
         btnSendTo1To2.FontWeight = FontWeight.SemiBold;
         btnSendTo1To2.Background = new SolidColorBrush(Color.Parse("#6B29A6"));
@@ -267,7 +330,7 @@ public partial class SubtitleDraftWindow
         btnSendTo1To2.Padding = new Thickness(10, 4);
         btnSendTo1To2.Margin = new Thickness(0, 0, 6, 0);
 
-        var btnSaveAss = UiUtil.MakeButton("💾 Lưu file .ASS...", vm.SaveAutoKaraokeAssCommand);
+        var btnSaveAss = UiUtil.MakeButton("💾 Save .ASS File...", vm.SaveAutoKaraokeAssCommand);
         btnSaveAss.FontSize = 11;
         btnSaveAss.Padding = new Thickness(10, 4);
 
@@ -275,33 +338,33 @@ public partial class SubtitleDraftWindow
         assActionBar.Children.Add(btnSendTo1To2);
         assActionBar.Children.Add(btnSaveAss);
 
-        var assPanel = WrapPanelBorder("🎤 Phụ đề Karaoke ASS (Youka-style)", tbAssOutput, assHeaderRight, assActionBar);
+        var assPanel = WrapPanelBorder("🎤 Karaoke ASS Subtitle (Youka-style)", tbAssOutput, assHeaderRight, assActionBar);
 
         var tabItemAss = new TabItem
         {
-            Header = "🎤 Phụ đề Karaoke ASS",
+            Header = "🎤 Karaoke ASS Subtitle",
             FontSize = 11.5,
             Content = assPanel
         };
 
-        // Tab Con 2: Console Log
+        // Sub Tab 2: Console Log
         var tbLogOutput = CreateEditorTextBox(nameof(vm.TxtAutoKaraokeLog), isReadOnly: true, isConsolas: true);
         tbLogOutput.Background = new SolidColorBrush(Color.Parse("#121212"));
         tbLogOutput.Foreground = new SolidColorBrush(Color.Parse("#4EC9B0"));
 
         var logHint = new TextBlock
         {
-            Text = "Nhật ký AI: Demucs vocal separation -> CTC Forced Alignment -> Syllable segmentation.",
+            Text = "AI Pipeline: Demucs vocal separation -> CTC Forced Alignment -> Syllable segmentation.",
             FontSize = 10.5,
             Foreground = new SolidColorBrush(Color.Parse("#888888")),
             VerticalAlignment = VerticalAlignment.Center
         };
 
-        var logPanel = WrapPanelBorder("📜 Nhật ký Console AI", tbLogOutput, logHint);
+        var logPanel = WrapPanelBorder("📜 AI Console Log", tbLogOutput, logHint);
 
         var tabItemLog = new TabItem
         {
-            Header = "📜 Nhật ký Console AI",
+            Header = "📜 AI Console Log",
             FontSize = 11.5,
             Content = logPanel
         };
@@ -310,7 +373,9 @@ public partial class SubtitleDraftWindow
         outputTabControl.Items.Add(tabItemLog);
         outputTabControl.SelectedItem = tabItemAss;
 
-        bodyGrid.Add(outputTabControl, 1, 0);
+        // Correct Grid positioning: Add(control, row, column)
+        bodyGrid.Add(leftPanel, 0, 0);         // row 0, column 0 (Left: Accurate Lyrics Input)
+        bodyGrid.Add(outputTabControl, 0, 1);    // row 0, column 1 (Right: Output ASS & Logs)
         mainGrid.Add(bodyGrid, 1, 0);
 
         return mainGrid;
