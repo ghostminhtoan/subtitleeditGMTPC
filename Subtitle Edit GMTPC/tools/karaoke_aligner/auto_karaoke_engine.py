@@ -1,5 +1,11 @@
 import os
 import sys
+
+if hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(encoding='utf-8')
+if hasattr(sys.stderr, 'reconfigure'):
+    sys.stderr.reconfigure(encoding='utf-8')
+
 import re
 import argparse
 import subprocess
@@ -40,6 +46,12 @@ CUSTOM_SYLLABLES_EN = {
     'infinite': ['in', 'fi', 'nite'],
     'monumental': ['mon', 'u', 'men', 'tal'],
     'particles': ['par', 'ti', 'cles'],
+    'heartache': ['heart', 'ache'],
+    'mistake': ['mis', 'take'],
+    'desire': ['de', 'sire'],
+    'falling': ['fal', 'ling'],
+    'distance': ['dis', 'tance'],
+    'believe': ['be', 'lieve'],
 }
 
 def log_progress(percent, msg):
@@ -86,7 +98,7 @@ def run_karaoke_pipeline(input_media, lyrics_path, output_ass, lang="en", ffmpeg
     os.makedirs(temp_dir, exist_ok=True)
     
     try:
-        log_progress(5, "Đang trích xuất audio từ file media...")
+        log_progress(5, "Extracting audio from media file...")
         raw_16k_wav = os.path.join(temp_dir, "extracted_16k.wav")
         cmd_extract = [
             ffmpeg_path, "-y", "-i", input_media,
@@ -94,7 +106,7 @@ def run_karaoke_pipeline(input_media, lyrics_path, output_ass, lang="en", ffmpeg
         ]
         subprocess.run(cmd_extract, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
-        log_progress(15, "Đang tách vocal bằng Demucs AI (loại bỏ beat nhạc)...")
+        log_progress(15, "Separating vocals with Demucs AI...")
         separated_dir = os.path.join(temp_dir, "separated")
         cmd_demucs = [
             sys.executable, "-m", "demucs",
@@ -103,24 +115,24 @@ def run_karaoke_pipeline(input_media, lyrics_path, output_ass, lang="en", ffmpeg
         ]
         proc = subprocess.Popen(cmd_demucs, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         for line in proc.stdout:
-            # Parse progress bar từ demucs nếu có
+            # Parse progress bar from demucs
             m = re.search(r"(\d+)%\|", line)
             if m:
                 p_val = 15 + int(int(m.group(1)) * 0.45) # 15% -> 60%
-                log_progress(p_val, f"Đang tách vocal: {m.group(1)}%")
+                log_progress(p_val, f"Separating vocals: {m.group(1)}%")
         proc.wait()
 
         vocals_raw = os.path.join(separated_dir, "htdemucs", "extracted_16k", "vocals.wav")
         if not os.path.exists(vocals_raw):
-            log_progress(60, "Sử dụng audio trực tiếp...")
+            log_progress(60, "Using extracted audio directly...")
             clean_vocals_16k = raw_16k_wav
         else:
-            log_progress(60, "Chuẩn hóa âm thanh vocal...")
+            log_progress(60, "Normalizing vocal audio...")
             clean_vocals_16k = os.path.join(temp_dir, "vocals_16k.wav")
             subprocess.run([ffmpeg_path, "-y", "-i", vocals_raw, "-vn", "-ar", "16000", "-ac", "1", clean_vocals_16k],
                            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
-        log_progress(65, "Khởi động mô hình căn chỉnh âm học (Forced Alignment)...")
+        log_progress(65, "Loading acoustic forced alignment model...")
         device = "cuda" if torch.cuda.is_available() else "cpu"
         model_name = "facebook/wav2vec2-base-960h" if lang == "en" else "nguyenvulebinh/wav2vec2-base-vietnamese-250h"
         
@@ -175,7 +187,7 @@ def run_karaoke_pipeline(input_media, lyrics_path, output_ass, lang="en", ffmpeg
             lines_hierarchy.append({"original_line": line, "words": line_words})
 
         num_tokens = len(tokens)
-        log_progress(75, f"Tính toán xác suất âm vị ({num_tokens} tokens)...")
+        log_progress(75, f"Computing phoneme emission probabilities ({num_tokens} tokens)...")
 
         input_values = torch.tensor(waveform, dtype=torch.float32).unsqueeze(0).to(device)
         with torch.no_grad():
@@ -186,7 +198,7 @@ def run_karaoke_pipeline(input_media, lyrics_path, output_ass, lang="en", ffmpeg
         audio_duration = len(waveform) / sample_rate
         time_per_frame = audio_duration / num_frames
 
-        log_progress(82, "Đang căn chỉnh ma trận Trellis CTC theo từng âm tiết...")
+        log_progress(82, "Aligning syllable-level CTC Trellis matrix...")
         num_states = 2 * num_tokens + 1
         state_tokens = torch.zeros(num_states, dtype=torch.long)
         for i in range(num_tokens):
@@ -214,7 +226,7 @@ def run_karaoke_pipeline(input_media, lyrics_path, output_ass, lang="en", ffmpeg
             max_prev = torch.maximum(torch.maximum(c_stay, c_adv1), c_adv2)
             trellis[t] = max_prev + emits
 
-        log_progress(90, "Truy vết đường đi tối ưu (Backtracking)...")
+        log_progress(90, "Backtracking optimal Viterbi path...")
         candidates_end = [num_states - 1, num_states - 2]
         best_s = candidates_end[0] if trellis[-1, candidates_end[0]] > trellis[-1, candidates_end[1]] else candidates_end[1]
         
@@ -277,7 +289,7 @@ def run_karaoke_pipeline(input_media, lyrics_path, output_ass, lang="en", ffmpeg
                 "is_word_end": cur_is_word_end
             })
 
-        log_progress(95, "Đang tạo phụ đề ASS Karaoke 2 Style hoàn chỉnh...")
+        log_progress(95, "Generating 2-Style ASS Karaoke subtitles...")
         line_raw_bounds = []
         for l_idx in range(len(lines_hierarchy)):
             syl_items = line_syl_frames.get(l_idx, [])
@@ -376,7 +388,7 @@ def run_karaoke_pipeline(input_media, lyrics_path, output_ass, lang="en", ffmpeg
         with open(output_ass, "w", encoding="utf-8") as f:
             f.write("\n".join(ass_lines))
 
-        log_progress(100, f"Đồng bộ thành công! Đã tạo {len(ass_lines)-18} dòng phụ đề Karaoke ASS.")
+        log_progress(100, f"Sync complete! Generated {len(ass_lines)-18} Karaoke ASS dialogue lines.")
         print(f"[✓] SUCCESS: {output_ass}")
 
     finally:

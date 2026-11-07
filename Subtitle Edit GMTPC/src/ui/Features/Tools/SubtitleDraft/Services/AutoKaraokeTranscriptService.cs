@@ -152,6 +152,8 @@ public static class AutoKaraokeTranscriptService
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
+        startInfo.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+        startInfo.EnvironmentVariables["PYTHONUTF8"] = "1";
 
         using var process = new Process { StartInfo = startInfo };
         var errorBuilder = new StringBuilder();
