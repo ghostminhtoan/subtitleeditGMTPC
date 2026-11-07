@@ -134,7 +134,8 @@ public partial class SubtitleDraftWindow
             ItemsSource = new[]
             {
                 "🇬🇧 English (wav2vec2)",
-                "🇻🇳 Vietnamese (wav2vec2)"
+                "🇻🇳 Vietnamese (wav2vec2)",
+                "🇯🇵 Japanese Romaji (wav2vec2)"
             },
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 10, 0),
@@ -274,11 +275,11 @@ public partial class SubtitleDraftWindow
         lyricsHeaderPanel.Children.Add(btnClearLyrics);
 
         var tbLyrics = CreateEditorTextBox(nameof(vm.TxtAutoKaraokeLyricsInput), isReadOnly: false, isConsolas: true);
-        tbLyrics.PlaceholderText = "Paste accurate song lyrics here (one sentence per line)...\n\nExample:\nFireflies, a million little pieces\nFeeds the dying light, and brings me back to life\nIn your eyes, I see something to believe in\n\n(Backing vocals / harmonies in parentheses are supported: (Oh, yeah))";
+        tbLyrics.PlaceholderText = "Paste accurate song lyrics here (one sentence per line)...\n\nSupported Languages & Examples:\n- English: Fireflies, a million little pieces\n- Vietnamese: Em oi dung khoc bong toi se qua di\n- Japanese Romaji: Machigaeta, yume wo miteta dake\n  (Support custom mora split: sai/gou or sa/i/go/u)\n\n(Backing vocals / harmonies in parentheses are supported: (Oh, yeah))";
 
         var lyricsHint = new TextBlock
         {
-            Text = "💡 Each line is one sung line. Harmonies in parentheses like (Oh, yeah) are fully supported. AI will automatically separate vocals and align syllables.",
+            Text = "💡 Each line is one sung line. Harmonies in parentheses like (Oh, yeah) are supported. For Japanese Romaji, syllables/moras are aligned automatically, or customizable using '/' (e.g. sai/gou or sa/i/go/u).",
             FontSize = 10.5,
             Foreground = new SolidColorBrush(Color.Parse("#7F7F7F")),
             TextWrapping = TextWrapping.Wrap,

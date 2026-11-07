@@ -16,8 +16,98 @@ import torch
 from transformers import Wav2Vec2Processor, Wav2Vec2ForCTC
 from collections import defaultdict
 import pyphen
+import jaconv
 
 dic_en = pyphen.Pyphen(lang='en_US')
+
+JAPANESE_LOANWORDS = {
+    'listen': (['Lis', 'ten'], ['り', 'すん']),
+    'to': (['to'], ['と']),
+    'my': (['my'], ['まい']),
+    'love': (['love'], ['らぶ']),
+    'heart': (['heart'], ['はあと']),
+    'kisu': (['KI', 'SU'], ['き', 'す']),
+    'kiss': (['kiss'], ['きす']),
+    'yeah': (['yeah'], ['いえ']),
+    'baby': (['ba', 'by'], ['べい', 'びー']),
+    'one': (['one'], ['わん']),
+    'two': (['two'], ['つー']),
+    'three': (['three'], ['すりー']),
+    'go': (['go'], ['ごー']),
+    'no': (['no'], ['のー']),
+    'oh': (['oh'], ['おー']),
+    'you': (['you'], ['ゆー']),
+    'me': (['me'], ['みー']),
+}
+
+def split_into_syllables_ja(raw_token):
+    raw_token_clean = raw_token.strip()
+    if '/' in raw_token_clean or ('-' in raw_token_clean and not raw_token_clean.startswith('-')):
+        sep = '/' if '/' in raw_token_clean else '-'
+        parts = [p for p in raw_token_clean.split(sep) if p]
+        res = []
+        for p in parts:
+            core = re.sub(r"[^A-Za-z0-9]", "", p)
+            hira = jaconv.kata2hira(jaconv.alphabet2kana(core.lower())) if core else ""
+            res.append({"original": p, "phonemes": hira})
+        return res
+
+    m = re.match(r'^([^A-Za-z0-9\']*)([A-Za-z0-9\']+)([^A-Za-z0-9\']*)$', raw_token_clean)
+    if not m:
+        return [{"original": raw_token_clean, "phonemes": ""}]
+
+    prefix, core, suffix = m.groups()
+    core_lower = core.lower()
+
+    if core_lower in JAPANESE_LOANWORDS:
+        syls, hiras = JAPANESE_LOANWORDS[core_lower]
+        res = []
+        for i, (s, h) in enumerate(zip(syls, hiras)):
+            txt = (prefix if i == 0 else "") + s + (suffix if i == len(syls) - 1 else "")
+            res.append({"original": txt, "phonemes": h})
+        return res
+
+    pattern = re.compile(
+        r'(?i)'
+        r'(?:kya|kyu|kyo|gya|gyu|gyo|sha|shu|sho|ja|ju|jo|cha|chu|cho|nya|nyu|nyo|hya|hyu|hyo|bya|byu|byo|pya|pyu|pyo|mya|myu|myo|rya|ryu|ryo|tsu|chi|shi|sya|syu|syo|tya|tyu|tyo|dza|dzu|dzo)'
+        r'|'
+        r'(?:kka|kki|kku|kke|kko|ssa|sshi|ssu|sse|sso|tta|tchi|ttsu|tte|tto|ppa|ppi|ppu|ppe|ppo)'
+        r'|'
+        r'(?:[ksthnhmrygwzdbpvfcj][aiueo])'
+        r'|'
+        r'(?:[aiueo])'
+        r'|'
+        r'n(?=[^aiueoy]|$)'
+    )
+    matches = list(pattern.finditer(core))
+    moras = []
+    last_end = 0
+    for match in matches:
+        if match.start() > last_end:
+            extra = core[last_end:match.start()]
+            if moras:
+                moras[-1] += extra
+            else:
+                moras.append(extra)
+        moras.append(match.group())
+        last_end = match.end()
+
+    if last_end < len(core):
+        extra = core[last_end:]
+        if moras:
+            moras[-1] += extra
+        else:
+            moras.append(extra)
+
+    if not moras:
+        moras = [core]
+
+    res = []
+    for i, mora in enumerate(moras):
+        txt = (prefix if i == 0 else "") + mora + (suffix if i == len(moras) - 1 else "")
+        hira = jaconv.kata2hira(jaconv.alphabet2kana(mora.lower()))
+        res.append({"original": txt, "phonemes": hira})
+    return res
 
 CUSTOM_SYLLABLES_EN = {
     'fireflies': ['Fire', 'flies'],
@@ -134,7 +224,14 @@ def run_karaoke_pipeline(input_media, lyrics_path, output_ass, lang="en", ffmpeg
 
         log_progress(65, "Loading acoustic forced alignment model...")
         device = "cuda" if torch.cuda.is_available() else "cpu"
-        model_name = "facebook/wav2vec2-base-960h" if lang == "en" else "nguyenvulebinh/wav2vec2-base-vietnamese-250h"
+        if lang == "en":
+            model_name = "facebook/wav2vec2-base-960h"
+        elif lang == "vi":
+            model_name = "nguyenvulebinh/wav2vec2-base-vietnamese-250h"
+        elif lang == "ja":
+            model_name = "vumichien/wav2vec2-large-xlsr-japanese-hiragana"
+        else:
+            model_name = "facebook/wav2vec2-base-960h"
         
         processor = Wav2Vec2Processor.from_pretrained(model_name)
         model = Wav2Vec2ForCTC.from_pretrained(model_name).to(device)
@@ -162,22 +259,41 @@ def run_karaoke_pipeline(input_media, lyrics_path, output_ass, lang="en", ffmpeg
             words = line.split()
             line_words = []
             for word_idx, w in enumerate(words):
-                syl_list = split_into_syllables_en(w) if lang == "en" else [w]
-                syl_objs = []
-                for syl_idx, syl in enumerate(syl_list):
-                    clean_syl = clean_token(syl)
-                    syl_tokens = []
-                    for char_idx, ch in enumerate(clean_syl):
-                        tok_id = vocab.get(ch, None)
-                        if tok_id is not None:
-                            syl_tokens.append(tok_id)
-                            token_meta.append((line_idx, word_idx, syl_idx, char_idx, ch, False))
-                    syl_objs.append({
-                        "original": syl,
-                        "clean": clean_syl,
-                        "token_count": len(syl_tokens)
-                    })
-                    tokens.extend(syl_tokens)
+                if lang == "ja":
+                    syl_items = split_into_syllables_ja(w)
+                    syl_objs = []
+                    for syl_idx, item in enumerate(syl_items):
+                        syl_text = item["original"]
+                        phonemes = item["phonemes"]
+                        syl_tokens = []
+                        for char_idx, ch in enumerate(phonemes):
+                            tok_id = vocab.get(ch, None)
+                            if tok_id is not None:
+                                syl_tokens.append(tok_id)
+                                token_meta.append((line_idx, word_idx, syl_idx, char_idx, ch, False))
+                        syl_objs.append({
+                            "original": syl_text,
+                            "clean": phonemes,
+                            "token_count": len(syl_tokens)
+                        })
+                        tokens.extend(syl_tokens)
+                else:
+                    syl_list = split_into_syllables_en(w) if lang == "en" else [w]
+                    syl_objs = []
+                    for syl_idx, syl in enumerate(syl_list):
+                        clean_syl = clean_token(syl)
+                        syl_tokens = []
+                        for char_idx, ch in enumerate(clean_syl):
+                            tok_id = vocab.get(ch, None)
+                            if tok_id is not None:
+                                syl_tokens.append(tok_id)
+                                token_meta.append((line_idx, word_idx, syl_idx, char_idx, ch, False))
+                        syl_objs.append({
+                            "original": syl,
+                            "clean": clean_syl,
+                            "token_count": len(syl_tokens)
+                        })
+                        tokens.extend(syl_tokens)
                 
                 if space_id is not None and word_idx < len(words) - 1:
                     tokens.append(space_id)
@@ -402,7 +518,7 @@ if __name__ == "__main__":
     parser.add_argument("--input", required=True, help="Input media file (video or audio)")
     parser.add_argument("--lyrics", required=True, help="Input text lyrics file")
     parser.add_argument("--output", required=True, help="Output .ass file")
-    parser.add_argument("--lang", default="en", choices=["en", "vi"], help="Language: en or vi")
+    parser.add_argument("--lang", default="en", choices=["en", "vi", "ja"], help="Language: en, vi or ja")
     parser.add_argument("--ffmpeg", default="ffmpeg", help="Path to ffmpeg executable")
     args = parser.parse_args()
 

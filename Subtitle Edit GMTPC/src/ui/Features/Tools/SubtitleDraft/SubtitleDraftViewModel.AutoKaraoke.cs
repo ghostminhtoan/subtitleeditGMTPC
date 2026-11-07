@@ -142,7 +142,12 @@ public partial class SubtitleDraftViewModel
             });
         }
 
-        var langCode = SelectedAutoKaraokeLangIndex == 1 ? "vi" : "en";
+        var langCode = SelectedAutoKaraokeLangIndex switch
+        {
+            1 => "vi",
+            2 => "ja",
+            _ => "en"
+        };
 
         var progress = new Progress<(double Percent, string Message)>(p =>
         {
@@ -155,9 +160,15 @@ public partial class SubtitleDraftViewModel
 
         try
         {
+            var langName = langCode switch
+            {
+                "ja" => "Japanese (Romaji)",
+                "vi" => "Vietnamese",
+                _ => "English"
+            };
             AppendLog($"[*] Starting Auto Karaoke Transcript pipeline (Youka-style)...");
             AppendLog($"[*] File: {TxtAutoKaraokeMediaFile}");
-            AppendLog($"[*] Language: {(langCode == "vi" ? "Vietnamese" : "English")}");
+            AppendLog($"[*] Language: {langName}");
 
             var assResult = await AutoKaraokeTranscriptService.RunAutoKaraokeAsync(
                 TxtAutoKaraokeMediaFile,
