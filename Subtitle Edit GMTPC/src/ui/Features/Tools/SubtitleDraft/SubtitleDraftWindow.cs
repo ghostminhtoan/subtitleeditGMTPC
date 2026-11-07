@@ -692,6 +692,9 @@ public partial class SubtitleDraftWindow : Window
         grid.Add(p1, 0, 0);
         grid.Add(p2, 0, 1);
         grid.Add(p3, 0, 2);
+
+        KaraokeSelectionSyncHelper.Attach(tbIn, tbOut, tbEdit, () => vm.CurrentVietMappingResult);
+
         return grid;
     }
 
@@ -753,6 +756,9 @@ public partial class SubtitleDraftWindow : Window
         grid.Add(p1, 0, 0);
         grid.Add(p2, 0, 1);
         grid.Add(p3, 0, 2);
+
+        KaraokeSelectionSyncHelper.Attach(tbIn, tbOut, tbEdit, () => vm.CurrentEngMappingResult);
+
         return grid;
     }
 
@@ -814,6 +820,9 @@ public partial class SubtitleDraftWindow : Window
         grid.Add(p1, 0, 0);
         grid.Add(p2, 0, 1);
         grid.Add(p3, 0, 2);
+
+        KaraokeSelectionSyncHelper.Attach(tbIn, tbOut, tbEdit, () => vm.CurrentJapMappingResult);
+
         return grid;
     }
 

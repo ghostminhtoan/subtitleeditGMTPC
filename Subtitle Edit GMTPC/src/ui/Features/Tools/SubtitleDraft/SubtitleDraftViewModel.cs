@@ -28,6 +28,11 @@ public partial class SubtitleDraftViewModel : ObservableObject
 
     private CancellationTokenSource? _toastCts;
 
+    // --- MAPPINGS FOR CARET SELECTION & AUTO-JUMP ---
+    public KaraokeVietnameseService.KaraokeMappingResult? CurrentVietMappingResult { get; private set; }
+    public KaraokeVietnameseService.KaraokeMappingResult? CurrentEngMappingResult { get; private set; }
+    public KaraokeVietnameseService.KaraokeMappingResult? CurrentJapMappingResult { get; private set; }
+
     // --- ZERO TIME ---
     [ObservableProperty] private string _txtZeroInput = string.Empty;
     [ObservableProperty] private string _txtZeroOutput = string.Empty;
@@ -543,6 +548,7 @@ public partial class SubtitleDraftViewModel : ObservableObject
             TxtKaraokeVietCount = string.Empty;
             TxtKaraokeVietOutput = string.Empty;
             TxtKaraokeVietEditable = string.Empty;
+            CurrentVietMappingResult = null;
             return;
         }
 
@@ -550,6 +556,7 @@ public partial class SubtitleDraftViewModel : ObservableObject
         TxtKaraokeVietCount = $"({lines.Length} dòng)";
 
         var res = KaraokeVietnameseService.ProcessLyricsWithMapping(TxtKaraokeVietInput, _currentVietRules, _customVietRules);
+        CurrentVietMappingResult = res;
         TxtKaraokeVietOutput = res.FormattedOutput;
         TxtKaraokeVietEditable = res.FormattedOutput;
     }
@@ -712,6 +719,7 @@ public partial class SubtitleDraftViewModel : ObservableObject
             TxtKaraokeEngCount = string.Empty;
             TxtKaraokeEngOutput = string.Empty;
             TxtKaraokeEngEditable = string.Empty;
+            CurrentEngMappingResult = null;
             return;
         }
 
@@ -719,6 +727,7 @@ public partial class SubtitleDraftViewModel : ObservableObject
         TxtKaraokeEngCount = $"({lines.Length} dòng)";
 
         var res = KaraokeVietnameseService.ProcessLyricsWithMapping(TxtKaraokeEngInput, _currentEngRules, _customEngRules);
+        CurrentEngMappingResult = res;
         TxtKaraokeEngOutput = res.FormattedOutput;
         TxtKaraokeEngEditable = res.FormattedOutput;
     }
@@ -891,6 +900,7 @@ public partial class SubtitleDraftViewModel : ObservableObject
             TxtKaraokeJapCount = string.Empty;
             TxtKaraokeJapOutput = string.Empty;
             TxtKaraokeJapEditable = string.Empty;
+            CurrentJapMappingResult = null;
             return;
         }
 
@@ -898,6 +908,7 @@ public partial class SubtitleDraftViewModel : ObservableObject
         TxtKaraokeJapCount = $"({lines.Length} dòng)";
 
         var res = KaraokeVietnameseService.ProcessLyricsWithMapping(TxtKaraokeJapInput, _currentJapRules, _customJapRules, true);
+        CurrentJapMappingResult = res;
         TxtKaraokeJapOutput = res.FormattedOutput;
         TxtKaraokeJapEditable = res.FormattedOutput;
     }
