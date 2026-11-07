@@ -23,6 +23,8 @@ public partial class SubtitleDraftWindow : Window
         _vm = vm;
         DataContext = vm;
         vm.Window = this;
+        Activated += (_, _) => vm.OnWindowActivated();
+        Closed += (_, _) => vm.DisposeRulesWatchers();
 
         Title = "Subtitle draft GMTPC - Phụ đề .SRT / .ASS";
         Width = 1150;

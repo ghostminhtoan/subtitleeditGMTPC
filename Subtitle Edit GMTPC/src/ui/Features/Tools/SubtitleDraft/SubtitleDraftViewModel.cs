@@ -108,6 +108,7 @@ public partial class SubtitleDraftViewModel : ObservableObject
 
     public SubtitleDraftViewModel()
     {
+        InitializeRulesAndWatchers();
     }
 
     private Func<(Subtitle? Subtitle, SubtitleFormat? Format)>? _getMainWindowSubtitleProvider;
@@ -233,8 +234,120 @@ public partial class SubtitleDraftViewModel : ObservableObject
     private async Task CopyZero() => await CopyToClipboard(TxtZeroOutput);
 
     // ==========================================
-    // HELPER METHODS FOR RULES & FILE DIALOGS
+    // HELPER METHODS FOR RULES & FILE WATCHERS
     // ==========================================
+    private readonly List<FileSystemWatcher> _rulesWatchers = new();
+    private System.Threading.Timer? _rulesDebounceTimer;
+
+    private DateTime _lastJapWordListModifiedUtc = DateTime.MinValue;
+    private DateTime _lastJapCustomSongModifiedUtc = DateTime.MinValue;
+    private DateTime _lastEngWordListModifiedUtc = DateTime.MinValue;
+    private DateTime _lastEngCustomSongModifiedUtc = DateTime.MinValue;
+    private DateTime _lastVietWordListModifiedUtc = DateTime.MinValue;
+    private DateTime _lastVietCustomSongModifiedUtc = DateTime.MinValue;
+
+    public void InitializeRulesAndWatchers()
+    {
+        CheckAndReloadKaraokeJapRules(force: true, showToast: false);
+        CheckAndReloadKaraokeEngRules(force: true, showToast: false);
+        CheckAndReloadKaraokeVietRules(force: true, showToast: false);
+        SetupWatchers();
+    }
+
+    private void SetupWatchers()
+    {
+        try
+        {
+            var baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            if (Directory.Exists(baseDir))
+            {
+                var wBase = new FileSystemWatcher(baseDir, "*.txt")
+                {
+                    NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.CreationTime,
+                    EnableRaisingEvents = true
+                };
+                wBase.Changed += (_, _) => TriggerRulesDebouncedReload();
+                wBase.Created += (_, _) => TriggerRulesDebouncedReload();
+                wBase.Renamed += (_, _) => TriggerRulesDebouncedReload();
+                _rulesWatchers.Add(wBase);
+            }
+
+            var japDir = Path.Combine(baseDir, "japanese word rules karaoke");
+            if (!Directory.Exists(japDir)) Directory.CreateDirectory(japDir);
+            var wJap = new FileSystemWatcher(japDir, "*.txt")
+            {
+                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.CreationTime,
+                EnableRaisingEvents = true
+            };
+            wJap.Changed += (_, _) => TriggerRulesDebouncedReload();
+            wJap.Created += (_, _) => TriggerRulesDebouncedReload();
+            wJap.Renamed += (_, _) => TriggerRulesDebouncedReload();
+            _rulesWatchers.Add(wJap);
+        }
+        catch (Exception ex)
+        {
+            SeLogger.Error(ex, "Lỗi setup FileSystemWatcher cho Karaoke rules");
+        }
+    }
+
+    private void TriggerRulesDebouncedReload()
+    {
+        _rulesDebounceTimer?.Dispose();
+        _rulesDebounceTimer = new System.Threading.Timer(_ =>
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                CheckAndReloadKaraokeJapRules(force: false, showToast: true);
+                CheckAndReloadKaraokeEngRules(force: false, showToast: true);
+                CheckAndReloadKaraokeVietRules(force: false, showToast: true);
+            });
+        }, null, 250, Timeout.Infinite);
+    }
+
+    public void OnWindowActivated()
+    {
+        CheckAndReloadKaraokeJapRules(force: false, showToast: false);
+        CheckAndReloadKaraokeEngRules(force: false, showToast: false);
+        CheckAndReloadKaraokeVietRules(force: false, showToast: false);
+    }
+
+    public void DisposeRulesWatchers()
+    {
+        try
+        {
+            _rulesDebounceTimer?.Dispose();
+            foreach (var w in _rulesWatchers)
+            {
+                try { w.Dispose(); } catch { }
+            }
+            _rulesWatchers.Clear();
+        }
+        catch { }
+    }
+
+    private static string? SafeReadAllTextWithRetry(string filePath, int maxRetries = 6, int delayMs = 150)
+    {
+        for (int i = 0; i < maxRetries; i++)
+        {
+            try
+            {
+                if (!File.Exists(filePath)) return null;
+                using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var reader = new StreamReader(stream, Encoding.UTF8, true);
+                return reader.ReadToEnd();
+            }
+            catch (IOException)
+            {
+                Thread.Sleep(delayMs);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+        return null;
+    }
+
     private static void OpenInNotepad(string filePath)
     {
         try
@@ -313,6 +426,56 @@ public partial class SubtitleDraftViewModel : ObservableObject
     private string GetVietWordListPath() => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "vietnamese word list rules.txt");
     private string GetVietCustomSongPath() => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "vietnamese custom song list rules.txt");
 
+    public bool CheckAndReloadKaraokeVietRules(bool force = false, bool showToast = false)
+    {
+        bool changed = false;
+        string changedName = "";
+
+        var wordPath = GetVietWordListPath();
+        if (File.Exists(wordPath))
+        {
+            var wt = File.GetLastWriteTimeUtc(wordPath);
+            if (force || wt != _lastVietWordListModifiedUtc)
+            {
+                var content = SafeReadAllTextWithRetry(wordPath);
+                if (content != null && (force || content != _currentVietRules))
+                {
+                    _currentVietRules = content;
+                    _lastVietWordListModifiedUtc = wt;
+                    changed = true;
+                    changedName = "Vietnamese Word List";
+                }
+            }
+        }
+
+        var customPath = GetVietCustomSongPath();
+        if (File.Exists(customPath))
+        {
+            var wt = File.GetLastWriteTimeUtc(customPath);
+            if (force || wt != _lastVietCustomSongModifiedUtc)
+            {
+                var content = SafeReadAllTextWithRetry(customPath);
+                if (content != null && (force || content != _customVietRules))
+                {
+                    _customVietRules = content;
+                    _lastVietCustomSongModifiedUtc = wt;
+                    changed = true;
+                    changedName = "Vietnamese Custom Song Rules";
+                }
+            }
+        }
+
+        if (changed)
+        {
+            ProcessKaraokeViet();
+            if (showToast && !string.IsNullOrEmpty(changedName))
+            {
+                ShowToast($"🔄 Đã tự động cập nhật {changedName}!");
+            }
+        }
+        return changed;
+    }
+
     partial void OnTxtKaraokeVietInputChanged(string value)
     {
         ProcessKaraokeViet();
@@ -362,6 +525,7 @@ public partial class SubtitleDraftViewModel : ObservableObject
     private void EditWordListViet()
     {
         var path = GetVietWordListPath();
+        CheckAndReloadKaraokeVietRules(force: false, showToast: false);
         OpenInNotepad(path);
         ShowToast("✏️ Đang mở Vietnamese Word List để chỉnh sửa!");
     }
@@ -374,6 +538,7 @@ public partial class SubtitleDraftViewModel : ObservableObject
         {
             try { File.WriteAllText(path, "# Vietnamese Custom Song Split Rules (Format: word:part1/part2)\n"); } catch { }
         }
+        CheckAndReloadKaraokeVietRules(force: false, showToast: false);
         OpenInNotepad(path);
         ShowToast("🎵 Đang mở Vietnamese Custom Song List!");
     }
@@ -426,6 +591,60 @@ public partial class SubtitleDraftViewModel : ObservableObject
     private string GetEngWordListPath() => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "word list rules.txt");
     private string GetEngCustomSongPath() => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "custom song list rules.txt");
 
+    public bool CheckAndReloadKaraokeEngRules(bool force = false, bool showToast = false)
+    {
+        bool changed = false;
+        string changedName = "";
+
+        var wordPath = GetEngWordListPath();
+        if (File.Exists(wordPath))
+        {
+            var wt = File.GetLastWriteTimeUtc(wordPath);
+            if (force || wt != _lastEngWordListModifiedUtc)
+            {
+                var content = SafeReadAllTextWithRetry(wordPath);
+                if (content != null && (force || content != _currentEngRules))
+                {
+                    _currentEngRules = content;
+                    _lastEngWordListModifiedUtc = wt;
+                    changed = true;
+                    changedName = "English Word List";
+                }
+            }
+        }
+        else if (string.IsNullOrEmpty(_currentEngRules))
+        {
+            _currentEngRules = WordListRules.DefaultRules;
+        }
+
+        var customPath = GetEngCustomSongPath();
+        if (File.Exists(customPath))
+        {
+            var wt = File.GetLastWriteTimeUtc(customPath);
+            if (force || wt != _lastEngCustomSongModifiedUtc)
+            {
+                var content = SafeReadAllTextWithRetry(customPath);
+                if (content != null && (force || content != _customEngRules))
+                {
+                    _customEngRules = content;
+                    _lastEngCustomSongModifiedUtc = wt;
+                    changed = true;
+                    changedName = "English Custom Song Rules";
+                }
+            }
+        }
+
+        if (changed)
+        {
+            ProcessKaraokeEng();
+            if (showToast && !string.IsNullOrEmpty(changedName))
+            {
+                ShowToast($"🔄 Đã tự động cập nhật {changedName}!");
+            }
+        }
+        return changed;
+    }
+
     partial void OnTxtKaraokeEngInputChanged(string value)
     {
         ProcessKaraokeEng();
@@ -474,6 +693,7 @@ public partial class SubtitleDraftViewModel : ObservableObject
         {
             try { File.WriteAllText(path, WordListRules.DefaultRules); } catch { }
         }
+        CheckAndReloadKaraokeEngRules(force: false, showToast: false);
         OpenInNotepad(path);
         ShowToast("✏️ Đang mở Word List để chỉnh sửa!");
     }
@@ -486,6 +706,7 @@ public partial class SubtitleDraftViewModel : ObservableObject
         {
             try { File.WriteAllText(path, "# Custom Song Split Rules (Format: word:part1/part2)\n# Ví dụ:\n# howling:how/ling\n"); } catch { }
         }
+        CheckAndReloadKaraokeEngRules(force: false, showToast: false);
         OpenInNotepad(path);
         ShowToast("🎵 Đang mở Custom Song List!");
     }
@@ -549,6 +770,60 @@ public partial class SubtitleDraftViewModel : ObservableObject
         return Path.Combine(dir, "japanese custom song list rules.txt");
     }
 
+    public bool CheckAndReloadKaraokeJapRules(bool force = false, bool showToast = false)
+    {
+        bool changed = false;
+        string changedName = "";
+
+        var wordPath = GetJapWordListPath();
+        if (File.Exists(wordPath))
+        {
+            var wt = File.GetLastWriteTimeUtc(wordPath);
+            if (force || wt != _lastJapWordListModifiedUtc)
+            {
+                var content = SafeReadAllTextWithRetry(wordPath);
+                if (content != null && (force || content != _currentJapRules))
+                {
+                    _currentJapRules = content;
+                    _lastJapWordListModifiedUtc = wt;
+                    changed = true;
+                    changedName = "Japanese Word List";
+                }
+            }
+        }
+        else if (string.IsNullOrEmpty(_currentJapRules))
+        {
+            _currentJapRules = JapaneseWordListRules.DefaultRules;
+        }
+
+        var customPath = GetJapCustomSongPath();
+        if (File.Exists(customPath))
+        {
+            var wt = File.GetLastWriteTimeUtc(customPath);
+            if (force || wt != _lastJapCustomSongModifiedUtc)
+            {
+                var content = SafeReadAllTextWithRetry(customPath);
+                if (content != null && (force || content != _customJapRules))
+                {
+                    _customJapRules = content;
+                    _lastJapCustomSongModifiedUtc = wt;
+                    changed = true;
+                    changedName = "Japanese Custom Song Rules";
+                }
+            }
+        }
+
+        if (changed)
+        {
+            ProcessKaraokeJap();
+            if (showToast && !string.IsNullOrEmpty(changedName))
+            {
+                ShowToast($"🔄 Đã tự động cập nhật {changedName}!");
+            }
+        }
+        return changed;
+    }
+
     partial void OnTxtKaraokeJapInputChanged(string value)
     {
         ProcessKaraokeJap();
@@ -597,6 +872,7 @@ public partial class SubtitleDraftViewModel : ObservableObject
         {
             try { File.WriteAllText(path, JapaneseWordListRules.DefaultRules); } catch { }
         }
+        CheckAndReloadKaraokeJapRules(force: false, showToast: false);
         OpenInNotepad(path);
         ShowToast("✏️ Đang mở Japanese Word List để chỉnh sửa!");
     }
@@ -609,6 +885,7 @@ public partial class SubtitleDraftViewModel : ObservableObject
         {
             try { File.WriteAllText(path, "# Japanese Custom Song Split Rules (Format: word:part1/part2)\n# nanairo:na/na/i/ro\n"); } catch { }
         }
+        CheckAndReloadKaraokeJapRules(force: false, showToast: false);
         OpenInNotepad(path);
         ShowToast("🎵 Đang mở Japanese Custom Song List!");
     }
