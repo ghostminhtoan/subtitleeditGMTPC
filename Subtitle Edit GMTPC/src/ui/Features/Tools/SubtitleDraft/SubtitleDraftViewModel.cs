@@ -248,10 +248,65 @@ public partial class SubtitleDraftViewModel : ObservableObject
 
     public void InitializeRulesAndWatchers()
     {
+        EnsureDefaultCustomSongFiles();
         CheckAndReloadKaraokeJapRules(force: true, showToast: false);
         CheckAndReloadKaraokeEngRules(force: true, showToast: false);
         CheckAndReloadKaraokeVietRules(force: true, showToast: false);
         SetupWatchers();
+    }
+
+    private void EnsureDefaultCustomSongFiles()
+    {
+        try
+        {
+            // Japanese: nanairo:na/na/i/ro không có dấu #
+            var japCustomPath = GetJapCustomSongPath();
+            var japDir = Path.GetDirectoryName(japCustomPath);
+            if (!string.IsNullOrEmpty(japDir) && !Directory.Exists(japDir)) Directory.CreateDirectory(japDir);
+
+            if (!File.Exists(japCustomPath))
+            {
+                File.WriteAllText(japCustomPath, "# Japanese Custom Song Split Rules (Format: word:part1/part2)\r\nnanairo:na/na/i/ro\r\n");
+            }
+            else
+            {
+                var text = SafeReadAllTextWithRetry(japCustomPath);
+                if (text != null && (text.Contains("# nanairo:na/na/i/ro") || text.Contains("#nanairo:na/na/i/ro")))
+                {
+                    text = text.Replace("# nanairo:na/na/i/ro", "nanairo:na/na/i/ro")
+                               .Replace("#nanairo:na/na/i/ro", "nanairo:na/na/i/ro");
+                    File.WriteAllText(japCustomPath, text);
+                }
+            }
+
+            // English: howling:how/ling không có dấu #
+            var engCustomPath = GetEngCustomSongPath();
+            if (!File.Exists(engCustomPath))
+            {
+                File.WriteAllText(engCustomPath, "# Custom Song Split Rules (Format: word:part1/part2)\r\nhowling:how/ling\r\n");
+            }
+            else
+            {
+                var text = SafeReadAllTextWithRetry(engCustomPath);
+                if (text != null && (text.Contains("# howling:how/ling") || text.Contains("#howling:how/ling")))
+                {
+                    text = text.Replace("# howling:how/ling", "howling:how/ling")
+                               .Replace("#howling:how/ling", "howling:how/ling");
+                    File.WriteAllText(engCustomPath, text);
+                }
+            }
+
+            // Vietnamese
+            var vietCustomPath = GetVietCustomSongPath();
+            if (!File.Exists(vietCustomPath))
+            {
+                File.WriteAllText(vietCustomPath, "# Vietnamese Custom Song Split Rules (Format: word:part1/part2)\r\n");
+            }
+        }
+        catch (Exception ex)
+        {
+            SeLogger.Error(ex, "Lỗi EnsureDefaultCustomSongFiles");
+        }
     }
 
     private void SetupWatchers()
@@ -704,7 +759,7 @@ public partial class SubtitleDraftViewModel : ObservableObject
         var path = GetEngCustomSongPath();
         if (!File.Exists(path))
         {
-            try { File.WriteAllText(path, "# Custom Song Split Rules (Format: word:part1/part2)\n# Ví dụ:\n# howling:how/ling\n"); } catch { }
+            try { File.WriteAllText(path, "# Custom Song Split Rules (Format: word:part1/part2)\r\nhowling:how/ling\r\n"); } catch { }
         }
         CheckAndReloadKaraokeEngRules(force: false, showToast: false);
         OpenInNotepad(path);
@@ -883,7 +938,7 @@ public partial class SubtitleDraftViewModel : ObservableObject
         var path = GetJapCustomSongPath();
         if (!File.Exists(path))
         {
-            try { File.WriteAllText(path, "# Japanese Custom Song Split Rules (Format: word:part1/part2)\n# nanairo:na/na/i/ro\n"); } catch { }
+            try { File.WriteAllText(path, "# Japanese Custom Song Split Rules (Format: word:part1/part2)\r\nnanairo:na/na/i/ro\r\n"); } catch { }
         }
         CheckAndReloadKaraokeJapRules(force: false, showToast: false);
         OpenInNotepad(path);
