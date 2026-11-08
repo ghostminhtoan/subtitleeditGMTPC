@@ -12,6 +12,7 @@ import subprocess
 import shutil
 import numpy as np
 import scipy.io.wavfile as wavfile
+import scipy.signal as signal
 import torch
 from transformers import Wav2Vec2Processor, Wav2Vec2ForCTC
 from collections import defaultdict
@@ -19,6 +20,92 @@ import pyphen
 import jaconv
 
 dic_en = pyphen.Pyphen(lang='en_US')
+
+def extract_acoustic_features(waveform, sample_rate=16000):
+    """
+    Extracts acoustic dynamics from vocal waveform:
+    1. Short-Time RMS Energy Envelope (100 fps = 10ms hop) for vocal release / pause detection.
+    2. Spectral Flux + High-Frequency Content Onset Detection Function (ODF) for note attack detection.
+    """
+    if len(waveform) == 0:
+        return np.array([]), [], -60.0
+
+    hop_length = int(sample_rate * 0.01) # 160 samples = 10ms
+    win_length = int(sample_rate * 0.032) # 512 samples = 32ms
+
+    num_frames = max(1, (len(waveform) - win_length) // hop_length + 1)
+    rms_env = np.zeros(num_frames, dtype=np.float32)
+
+    for i in range(num_frames):
+        seg = waveform[i * hop_length : i * hop_length + win_length]
+        rms_env[i] = np.sqrt(np.mean(seg ** 2) + 1e-12)
+
+    rms_db = 20.0 * np.log10(rms_env + 1e-6)
+    peak_db = float(np.max(rms_db)) if len(rms_db) > 0 else -60.0
+    silence_thresh_db = max(peak_db - 34.0, -42.0)
+
+    try:
+        f, t_stft, Zxx = signal.stft(waveform, fs=sample_rate, nperseg=win_length, noverlap=win_length - hop_length)
+        mag = np.abs(Zxx)
+
+        # Spectral flux: positive difference between successive spectral frames
+        diff = np.maximum(0.0, mag[:, 1:] - mag[:, :-1])
+        sf = np.sum(diff, axis=0)
+
+        # High Frequency Content: emphasize consonant and plosive attacks
+        freq_weights = np.linspace(1.0, 4.0, mag.shape[0])[:, None]
+        hfc = np.sum(mag[:, 1:] * freq_weights, axis=0)
+
+        # Normalize and blend
+        sf_norm = (sf - np.mean(sf)) / (np.std(sf) + 1e-6)
+        hfc_norm = (hfc - np.mean(hfc)) / (np.std(hfc) + 1e-6)
+        odf = np.maximum(0.0, sf_norm + 0.6 * hfc_norm)
+
+        odf_thresh = np.mean(odf) + 0.5 * np.std(odf)
+        peaks, _ = signal.find_peaks(odf, height=odf_thresh, distance=5) # min 50ms distance
+        onset_times = [float(p * 0.01) for p in peaks]
+    except Exception as e:
+        print(f"[!] Warning: Onset extraction fallback: {e}", flush=True)
+        onset_times = []
+
+    return rms_db, onset_times, silence_thresh_db
+
+def snap_to_onset(target_t, onset_times, window_left=0.06, window_right=0.04):
+    """
+    Snaps target timestamp to nearest acoustic onset within [target_t - window_left, target_t + window_right].
+    """
+    if not onset_times:
+        return target_t
+    valid = [o for o in onset_times if (target_t - window_left) <= o <= (target_t + window_right)]
+    if not valid:
+        return target_t
+    return min(valid, key=lambda o: abs(o - target_t))
+
+def find_vocal_release(start_t, max_end_t, rms_db, silence_thresh_db, frame_dur=0.01):
+    """
+    Scans backward from max_end_t to find where vocal energy actually stopped before pause/breath.
+    """
+    if len(rms_db) == 0 or max_end_t <= start_t:
+        return max_end_t
+    start_frame = max(0, int(start_t / frame_dur))
+    end_frame = min(len(rms_db) - 1, int(max_end_t / frame_dur))
+    if end_frame <= start_frame:
+        return max_end_t
+
+    consecutive_silent = 0
+    cutoff_frame = end_frame
+    for f in range(end_frame, start_frame, -1):
+        if rms_db[f] < silence_thresh_db:
+            consecutive_silent += 1
+            if consecutive_silent >= 4: # 40ms of silence
+                cutoff_frame = f
+        else:
+            if consecutive_silent >= 4:
+                break
+            consecutive_silent = 0
+
+    release_t = (cutoff_frame + 2) * frame_dur
+    return max(start_t + 0.1, min(max_end_t, release_t))
 
 JAPANESE_LOANWORDS = {
     'listen': (['Lis', 'ten'], ['り', 'すん']),
@@ -149,6 +236,7 @@ def split_into_syllables_ja(raw_token):
         moras = [core_clean]
 
     res = []
+    vowels = set("aiueo")
     for i, mora in enumerate(moras):
         mora_txt = mora
         if i == 0 and core.startswith("'"):
@@ -158,7 +246,17 @@ def split_into_syllables_ja(raw_token):
 
         txt = (prefix if i == 0 else "") + mora_txt + (suffix if i == len(moras) - 1 else "")
         hira = jaconv.kata2hira(jaconv.alphabet2kana(mora.lower()))
-        res.append({"original": txt, "phonemes": hira})
+
+        is_elongation = False
+        mora_lower = mora.lower()
+        if i > 0 and mora_lower in vowels:
+            prev_mora = moras[i - 1].lower()
+            if prev_mora and prev_mora[-1] == mora_lower:
+                is_elongation = True
+        elif mora in ("ー", "〜", "~"):
+            is_elongation = True
+
+        res.append({"original": txt, "phonemes": hira, "is_elongation": is_elongation})
     return res
 
 CUSTOM_SYLLABLES_EN = {
@@ -435,6 +533,10 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
         if len(waveform.shape) > 1:
             waveform = waveform.mean(axis=1)
 
+        log_progress(70, "Extracting acoustic dynamics (RMS Energy Envelope & Spectral Onset Peaks)...")
+        rms_db, onset_times, silence_thresh_db = extract_acoustic_features(waveform, sample_rate)
+        print(f"[*] Acoustic analysis: {len(onset_times)} onset peaks detected, dynamic silence threshold = {silence_thresh_db:.1f} dBFS", flush=True)
+
         vocab = processor.tokenizer.get_vocab()
         blank_id = processor.tokenizer.pad_token_id if processor.tokenizer.pad_token_id is not None else 0
         space_token = "|" if "|" in vocab else " "
@@ -464,11 +566,14 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
                         tid = vocab.get(ch, None)
                         if tid is not None:
                             syl_toks.append(tid)
-                    is_sokuon = item["original"] in ("tta", "tte", "tto", "kka", "kki", "kku", "kke", "kko", "ppa", "ppi", "ppu", "ppe", "ppo", "ssa", "sshi", "ssu", "sse", "sso")
+                    orig_lower = item["original"].lower()
+                    is_sokuon = orig_lower in ("tta", "tte", "tto", "kka", "kki", "kku", "kke", "kko", "ppa", "ppi", "ppu", "ppe", "ppo", "ssa", "sshi", "ssu", "sse", "sso", "っ")
+                    is_elongation = item.get("is_elongation", False) or orig_lower in ("ー", "〜", "~")
                     syl_objs.append({
                         "original": item["original"],
                         "tokens": syl_toks,
-                        "is_sokuon": is_sokuon
+                        "is_sokuon": is_sokuon,
+                        "is_elongation": is_elongation
                     })
                     l_mora_count += 1
                 words_data.append({"original": w, "syllables": syl_objs})
@@ -589,13 +694,31 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
         for l_idx in range(len(raw_lines)):
             lf = line_frames[l_idx]
             if lf:
-                l_start = lf[0] * time_per_frame
-                l_end = (lf[-1] + 1) * time_per_frame
+                raw_st = lf[0] * time_per_frame
+                # Apply CTC latency lookback (-30ms) and snap to nearest acoustic onset
+                st_lookback = max(0.0, raw_st - 0.03)
+                l_start = snap_to_onset(st_lookback, onset_times, window_left=0.06, window_right=0.04)
+
+                raw_et = (lf[-1] + 1) * time_per_frame
+                # Trim vocal release via RMS energy envelope so sentence doesn't bleed into pause/breath
+                l_end = find_vocal_release(l_start, raw_et, rms_db, silence_thresh_db)
             else:
                 # Fallback if no frames were mapped to this line
                 prev_end = all_sentences[-1]["end_time"] if all_sentences else 0.0
                 l_start = prev_end + 0.3
                 l_end = l_start + max(1.5, len(lines_info[l_idx]["words"]) * 0.4)
+
+            # Ensure monotonic ordering with previous sentence
+            if all_sentences:
+                prev_end = all_sentences[-1]["end_time"]
+                if l_start < prev_end + 0.04:
+                    l_start = prev_end + 0.04
+                    if l_end <= l_start:
+                        l_end = l_start + max(1.0, len(lines_info[l_idx]["words"]) * 0.3)
+
+            # Compute sentence alignment confidence from Trellis emissions
+            sent_lps = [log_probs[t, state_tokens[s]].item() for t, s in path if (s % 2 == 1) and (token_meta[(s-1)//2][0] == l_idx)]
+            conf = float(np.exp(np.mean(sent_lps)) * 100.0) if sent_lps else 80.0
 
             words_data = []
             for w_idx, w_obj in enumerate(lines_info[l_idx]["words"]):
@@ -607,6 +730,7 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
                         "original": s_obj["original"],
                         "frames": sf,
                         "is_sokuon": s_obj["is_sokuon"],
+                        "is_elongation": s_obj.get("is_elongation", False),
                         "tpf": time_per_frame
                     })
                 words_data.append({
@@ -623,20 +747,25 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
                 "text": lines_info[l_idx]["line"],
                 "start_time": l_start,
                 "end_time": l_end,
+                "confidence": conf,
                 "words": words_data
             })
-            print(f"  Sentence {l_idx:02d}: {format_ass_time(l_start)} -> {format_ass_time(l_end)} ({l_end-l_start:04.2f}s) | {lines_info[l_idx]['line']}", flush=True)
+            print(f"  Sentence {l_idx:02d}: {format_ass_time(l_start)} -> {format_ass_time(l_end)} ({l_end-l_start:04.2f}s) | Conf: {conf:4.1f}% | {lines_info[l_idx]['line']}", flush=True)
 
-        # Smooth small breath pauses (< 0.5s) between consecutive sentences
+        # Smooth only tiny jitter gaps (< 0.08s) between consecutive sentences, preserving natural breath pauses
         for i in range(len(all_sentences) - 1):
             cur = all_sentences[i]
             nxt = all_sentences[i + 1]
             gap = nxt["start_time"] - cur["end_time"]
-            if 0 < gap <= 0.5:
+            if 0 < gap <= 0.08:
                 cur["end_time"] = nxt["start_time"]
+            elif gap < 0: # Overlap protection
+                mid = (cur["end_time"] + nxt["start_time"]) / 2.0
+                cur["end_time"] = max(cur["start_time"] + 0.2, mid)
+                nxt["start_time"] = max(cur["end_time"] + 0.04, mid + 0.02)
 
-        # --- TIER 2: STAGE 2 (WORD-LEVEL ALIGNMENT) ---
-        log_progress(88, "[Stage 2/3] Performing Word-level timing within fixed sentence boundaries...")
+        # --- TIER 2: STAGE 2 (WORD-LEVEL ALIGNMENT WITH ONSET SNAPPING & SILENCE TRIMMING) ---
+        log_progress(88, "[Stage 2/3] Performing Word-level timing within acoustic sentence boundaries...")
         for sent in all_sentences:
             l_start = sent["start_time"]
             l_end = sent["end_time"]
@@ -651,16 +780,24 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
                 wf_next = w_nxt["frames"]
                 tpf = w_cur["tpf"]
                 if wf_cur and wf_next:
-                    t_cur_end = (wf_cur[-1] + 1) * tpf
-                    t_nxt_start = wf_next[0] * tpf
-                    b_t = (t_cur_end + t_nxt_start) / 2.0 if t_nxt_start >= t_cur_end else t_cur_end
+                    t_cur_end_raw = (wf_cur[-1] + 1) * tpf
+                    t_nxt_start_raw = max(0.0, wf_next[0] * tpf - 0.03) # CTC lookback
+                    t_nxt_start = snap_to_onset(t_nxt_start_raw, onset_times, window_left=0.06, window_right=0.04)
+
+                    # If there's an acoustic gap between words, trim vocal release
+                    if t_nxt_start > t_cur_end_raw + 0.06:
+                        t_cur_release = find_vocal_release(word_boundaries[-1], t_cur_end_raw + 0.03, rms_db, silence_thresh_db)
+                        b_t = min(t_cur_release, t_nxt_start - 0.04)
+                    else:
+                        b_t = t_nxt_start
                 elif wf_next:
-                    b_t = wf_next[0] * tpf
+                    t_nxt_start_raw = max(0.0, wf_next[0] * tpf - 0.03)
+                    b_t = snap_to_onset(t_nxt_start_raw, onset_times, window_left=0.06, window_right=0.04)
                 elif wf_cur:
-                    b_t = (wf_cur[-1] + 1) * tpf
+                    b_t = find_vocal_release(word_boundaries[-1], (wf_cur[-1] + 1) * tpf, rms_db, silence_thresh_db)
                 else:
                     b_t = word_boundaries[-1] + 0.3
-                b_t = max(word_boundaries[-1] + 0.08, min(l_end - 0.08 * (num_words - 1 - w_i), b_t))
+                b_t = max(word_boundaries[-1] + 0.06, min(l_end - 0.06 * (num_words - 1 - w_i), b_t))
                 word_boundaries.append(b_t)
             word_boundaries.append(l_end)
 
@@ -713,9 +850,11 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
                     raw_durations = []
                     for s_info in syls:
                         sf = s_info["frames"]
-                        dur_s = max(0.08, len(sf) * tpf) if sf else 0.18
-                        if s_info["is_sokuon"]:
-                            dur_s = min(dur_s, 0.12)
+                        dur_s = max(0.06, len(sf) * tpf) if sf else 0.15
+                        if s_info.get("is_sokuon", False):
+                            dur_s = min(dur_s, 0.08) # Sokuon (っ) is a brief acoustic stop
+                        elif s_info.get("is_elongation", False):
+                            dur_s = dur_s * 1.3 # Prolonged / extended vowel
                         raw_durations.append(dur_s)
                     sum_raw = sum(raw_durations)
                     dur_cs_list = [max(1, int(round((d / sum_raw) * total_word_cs))) for d in raw_durations]
