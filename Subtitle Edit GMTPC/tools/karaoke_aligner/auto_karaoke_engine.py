@@ -453,7 +453,9 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
                 elif lang == "en":
                     syl_items = [{"original": s, "phonemes": clean_token(s)} for s in split_into_syllables_en(w)]
                 else:
-                    syl_items = [{"original": w, "phonemes": clean_token(w)}]
+                    # Vietnamese / other languages: Keep lowercase accented letters, remove punctuation
+                    clean_w = re.sub(r'[.,?!;:\"\'()\-–]', '', w).lower()
+                    syl_items = [{"original": w, "phonemes": clean_w}]
 
                 syl_objs = []
                 for s_idx, item in enumerate(syl_items):
@@ -473,224 +475,164 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
             lines_info.append({"line": line, "words": words_data})
             line_moras.append(max(1, l_mora_count))
 
-        # --- TIER 1: STAGE 1 (SENTENCE-LEVEL ALIGNMENT) ---
-        log_progress(72, "[Stage 1/3] Detecting song sections and musical interludes...")
+        # --- TIER 1: STAGE 1 (SENTENCE-LEVEL ALIGNMENT WITH NON-LYRIC ABSORPTION) ---
+        log_progress(72, "[Stage 1/3] Computing Acoustic Emission for Sentence-level Alignment...")
         total_audio_dur = len(waveform) / sample_rate
-        hop_rms = int(0.05 * sample_rate)
-        win_rms = int(0.10 * sample_rate)
-        energy = [np.sqrt(np.mean(waveform[i:i+win_rms]**2)) for i in range(0, len(waveform) - win_rms, hop_rms)]
-        energy = np.array(energy)
-        t_axis = np.arange(len(energy)) * 0.05
 
-        silence_thresh = 0.015
-        is_silent = energy < silence_thresh
+        with torch.no_grad():
+            wav_tensor = torch.tensor(waveform).unsqueeze(0).to(device)
+            logits = model(wav_tensor).logits
+            log_probs = torch.nn.functional.log_softmax(logits, dim=-1)[0].cpu()
 
-        clean_silent = is_silent.copy()
-        for i in range(len(clean_silent)):
-            if not clean_silent[i]:
-                left_s = np.where(clean_silent[:i])[0]
-                right_s = np.where(clean_silent[i:])[0]
-                if len(left_s) > 0 and len(right_s) > 0:
-                    l_idx = left_s[-1]
-                    r_idx = i + right_s[0]
-                    if (r_idx - l_idx) * 0.05 < 3.0:
-                        clean_silent[i] = True
+        num_frames = log_probs.shape[0]
+        time_per_frame = total_audio_dur / num_frames
 
-        interludes = []
-        in_silence = False
-        s_start = 0
-        for i, silent in enumerate(clean_silent):
-            if silent and not in_silence:
-                in_silence = True
-                s_start = t_axis[i]
-            elif not silent and in_silence:
-                in_silence = False
-                s_end = t_axis[i]
-                if (s_end - s_start) >= 9.0:
-                    interludes.append((s_start, s_end))
-        if in_silence and (t_axis[-1] - s_start) >= 9.0:
-            interludes.append((s_start, t_axis[-1]))
+        # Build tokens with space tokens inside words and inter-sentence boundary tokens
+        tokens = []
+        token_meta = [] # (l_idx, w_idx, s_idx, tid, is_sp)
 
-        windows = []
-        for k in range(len(interludes) - 1):
-            ws = max(0.0, interludes[k][1] - 0.5)
-            we = min(total_audio_dur, interludes[k + 1][0] + 0.5)
-            if (we - ws) >= 5.0:
-                windows.append((ws, we))
+        for l_idx in range(len(raw_lines)):
+            words = lines_info[l_idx]["words"]
+            for w_idx, w_obj in enumerate(words):
+                for s_idx, s_obj in enumerate(w_obj["syllables"]):
+                    for tid in s_obj["tokens"]:
+                        tokens.append(tid)
+                        token_meta.append((l_idx, w_idx, s_idx, tid, False))
+                if space_id is not None and w_idx < len(words) - 1:
+                    tokens.append(space_id)
+                    token_meta.append((l_idx, w_idx, -1, space_id, True))
+            # Boundary token between sentences
+            if space_id is not None and l_idx < len(raw_lines) - 1:
+                tokens.append(space_id)
+                token_meta.append((l_idx, -1, -1, space_id, True))
 
-        if not windows:
-            windows = [(0.0, total_audio_dur)]
+        num_tokens = len(tokens)
+        num_states = 2 * num_tokens + 1
+        state_tokens = torch.zeros(num_states, dtype=torch.long)
+        is_inter_sentence = torch.zeros(num_states, dtype=torch.bool)
 
-        num_lines = len(line_moras)
-        num_wins = len(windows)
-        total_moras = sum(line_moras)
-        total_dur = sum(we - ws for ws, we in windows)
-        avg_rate = total_moras / max(1.0, total_dur)
+        for i in range(num_tokens):
+            state_tokens[2 * i] = blank_id
+            state_tokens[2 * i + 1] = tokens[i]
+        state_tokens[2 * num_tokens] = blank_id
 
-        print(f"[!] Detected {num_wins} song sections separated by major interludes.", flush=True)
-        for idx, (ws, we) in enumerate(windows):
-            print(f"    Section {idx}: {ws:05.1f}s - {we:05.1f}s (dur: {we-ws:04.1f}s)", flush=True)
+        # Flag intro, outro and inter-sentence states to absorb long ad-libs, backing vocals, interludes
+        for i in range(num_tokens):
+            l_idx, w_idx, s_idx, tid, is_sp = token_meta[i]
+            if w_idx == -1: # inter-sentence boundary
+                is_inter_sentence[2 * i] = True
+                is_inter_sentence[2 * i + 1] = True
+                is_inter_sentence[2 * i + 2] = True
+        is_inter_sentence[0] = True # intro absorption
+        is_inter_sentence[-1] = True # outro absorption
 
-        # Dynamic Programming to partition sentences across sections
-        dp = np.full((num_wins + 1, num_lines + 1), float("inf"))
-        parent = np.zeros((num_wins + 1, num_lines + 1), dtype=int)
-        dp[0, 0] = 0.0
+        mask_adv2 = torch.zeros(num_states, dtype=torch.bool)
+        for i in range(1, num_tokens):
+            if tokens[i] != tokens[i - 1]:
+                mask_adv2[2 * i + 1] = True
 
-        for w in range(1, num_wins + 1):
-            w_dur = windows[w - 1][1] - windows[w - 1][0]
-            for i in range(1, num_lines + 1):
-                for j in range(0, i):
-                    if dp[w - 1, j] < float("inf"):
-                        m_count = sum(line_moras[j:i])
-                        sec_rate = m_count / max(0.5, w_dur)
-                        cost = ((sec_rate - avg_rate) / avg_rate)**2 * w_dur
-                        if dp[w - 1, j] + cost < dp[w, i]:
-                            dp[w, i] = dp[w - 1, j] + cost
-                            parent[w, i] = j
+        log_progress(78, "[Stage 1/3] Performing CTC Trellis Alignment (Absorbing ad-libs & interludes)...")
+        trellis = torch.full((num_frames, num_states), -float("inf"))
+        trellis[0, 0] = log_probs[0, blank_id]
+        trellis[0, 1] = log_probs[0, tokens[0]]
 
-        cur = num_lines
-        cuts = [cur]
-        for w in range(num_wins, 0, -1):
-            cur = parent[w, cur]
-            cuts.append(cur)
-        cuts.reverse()
+        # CTC Trellis with non-lyric floor penalty
+        for t in range(1, num_frames):
+            emits = log_probs[t, state_tokens].clone()
+            # In non-lyric / inter-sentence states, bound blank penalty to absorb backing vocals & instrumental
+            emits = torch.where(is_inter_sentence, torch.maximum(emits, torch.tensor(-1.5)), emits)
 
-        for w in range(num_wins):
-            ls = cuts[w]
-            le = cuts[w + 1]
-            print(f"    Section {w} assigned Lines {ls:02d}..{le-1:02d} ({le-ls} lines)", flush=True)
+            c_stay = trellis[t - 1]
+            c_adv1 = torch.cat([torch.tensor([-float("inf")]), trellis[t - 1, :-1]])
+            c_adv2 = torch.cat([torch.tensor([-float("inf"), -float("inf")]), trellis[t - 1, :-2]])
+            c_adv2 = torch.where(mask_adv2, c_adv2, torch.tensor(-float("inf")))
 
-        log_progress(78, "[Stage 1/3] Performing Section-level CTC Trellis for exact sentence timing...")
+            max_prev = torch.maximum(torch.maximum(c_stay, c_adv1), c_adv2)
+            trellis[t] = max_prev + emits
+
+        candidates_end = [num_states - 1, num_states - 2]
+        best_s = candidates_end[0] if trellis[-1, candidates_end[0]] > trellis[-1, candidates_end[1]] else candidates_end[1]
+
+        cur_s = best_s
+        path = []
+        for t in range(num_frames - 1, -1, -1):
+            path.append((t, cur_s))
+            if t == 0:
+                break
+            s = cur_s
+            score_stay = trellis[t - 1, s]
+            score_adv1 = trellis[t - 1, s - 1] if s > 0 else -float("inf")
+            score_adv2 = trellis[t - 1, s - 2] if s > 1 and mask_adv2[s] else -float("inf")
+            best_cand = max(score_stay, score_adv1, score_adv2)
+            if best_cand == score_stay:
+                cur_s = s
+            elif best_cand == score_adv1:
+                cur_s = s - 1
+            else:
+                cur_s = s - 2
+        path.reverse()
+
+        line_frames = defaultdict(list)
+        word_frames = defaultdict(lambda: defaultdict(list))
+        syl_frames = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+
+        for t_rel, s in path:
+            if s % 2 == 1:
+                tok_idx = (s - 1) // 2
+                l_idx, w_idx, s_idx, tid, is_sp = token_meta[tok_idx]
+                if not is_sp and w_idx >= 0:
+                    line_frames[l_idx].append(t_rel)
+                    word_frames[l_idx][w_idx].append(t_rel)
+                    syl_frames[l_idx][w_idx][s_idx].append(t_rel)
+
         all_sentences = []
+        for l_idx in range(len(raw_lines)):
+            lf = line_frames[l_idx]
+            if lf:
+                l_start = lf[0] * time_per_frame
+                l_end = (lf[-1] + 1) * time_per_frame
+            else:
+                # Fallback if no frames were mapped to this line
+                prev_end = all_sentences[-1]["end_time"] if all_sentences else 0.0
+                l_start = prev_end + 0.3
+                l_end = l_start + max(1.5, len(lines_info[l_idx]["words"]) * 0.4)
 
-        for w in range(num_wins):
-            start_line = cuts[w]
-            end_line = cuts[w + 1]
-            if start_line >= end_line:
-                continue
-            ws, we = windows[w]
-            wav_sec = waveform[int(ws * sample_rate):int(we * sample_rate)]
-            with torch.no_grad():
-                logits_sec = model(torch.tensor(wav_sec).unsqueeze(0).to(device)).logits
-                log_probs_sec = torch.nn.functional.log_softmax(logits_sec, dim=-1)[0].cpu()
-
-            num_frames_sec = log_probs_sec.shape[0]
-            time_per_frame = (len(wav_sec) / sample_rate) / num_frames_sec
-
-            tokens = []
-            token_meta = []
-            for l_idx in range(start_line, end_line):
-                words = lines_info[l_idx]["words"]
-                for w_idx, w_obj in enumerate(words):
-                    for s_idx, s_obj in enumerate(w_obj["syllables"]):
-                        for tid in s_obj["tokens"]:
-                            tokens.append(tid)
-                            token_meta.append((l_idx, w_idx, s_idx, tid, False))
-                    if space_id is not None and w_idx < len(words) - 1:
-                        tokens.append(space_id)
-                        token_meta.append((l_idx, w_idx, -1, space_id, True))
-
-            num_tokens = len(tokens)
-            num_states = 2 * num_tokens + 1
-            state_tokens = torch.zeros(num_states, dtype=torch.long)
-            for i in range(num_tokens):
-                state_tokens[2 * i] = blank_id
-                state_tokens[2 * i + 1] = tokens[i]
-            state_tokens[2 * num_tokens] = blank_id
-
-            mask_adv2 = torch.zeros(num_states, dtype=torch.bool)
-            for i in range(1, num_tokens):
-                if tokens[i] != tokens[i - 1]:
-                    mask_adv2[2 * i + 1] = True
-
-            trellis = torch.full((num_frames_sec, num_states), -float("inf"))
-            trellis[0, 0] = log_probs_sec[0, blank_id]
-            trellis[0, 1] = log_probs_sec[0, tokens[0]]
-
-            for t in range(1, num_frames_sec):
-                emits = log_probs_sec[t, state_tokens]
-                c_stay = trellis[t - 1]
-                c_adv1 = torch.cat([torch.tensor([-float("inf")]), trellis[t - 1, :-1]])
-                c_adv2 = torch.cat([torch.tensor([-float("inf"), -float("inf")]), trellis[t - 1, :-2]])
-                c_adv2 = torch.where(mask_adv2, c_adv2, torch.tensor(-float("inf")))
-                max_prev = torch.maximum(torch.maximum(c_stay, c_adv1), c_adv2)
-                trellis[t] = max_prev + emits
-
-            candidates_end = [num_states - 1, num_states - 2]
-            best_s = candidates_end[0] if trellis[-1, candidates_end[0]] > trellis[-1, candidates_end[1]] else candidates_end[1]
-            cur_s = best_s
-            path = []
-            for t in range(num_frames_sec - 1, -1, -1):
-                path.append((t, cur_s))
-                if t == 0:
-                    break
-                s = cur_s
-                score_stay = trellis[t - 1, s]
-                score_adv1 = trellis[t - 1, s - 1] if s > 0 else -float("inf")
-                score_adv2 = trellis[t - 1, s - 2] if s > 1 and mask_adv2[s] else -float("inf")
-                best_cand = max(score_stay, score_adv1, score_adv2)
-                if best_cand == score_stay:
-                    cur_s = s
-                elif best_cand == score_adv1:
-                    cur_s = s - 1
-                else:
-                    cur_s = s - 2
-            path.reverse()
-
-            line_frames = defaultdict(list)
-            word_frames = defaultdict(lambda: defaultdict(list))
-            syl_frames = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
-
-            for t_rel, s in path:
-                if s % 2 == 1:
-                    tok_idx = (s - 1) // 2
-                    l_idx, w_idx, s_idx, tid, is_sp = token_meta[tok_idx]
-                    if not is_sp:
-                        line_frames[l_idx].append(t_rel)
-                        word_frames[l_idx][w_idx].append(t_rel)
-                        syl_frames[l_idx][w_idx][s_idx].append(t_rel)
-
-            for l_idx in range(start_line, end_line):
-                lf = line_frames[l_idx]
-                l_start = ws + lf[0] * time_per_frame
-                l_end = ws + (lf[-1] + 1) * time_per_frame
-
-                words_data = []
-                for w_idx, w_obj in enumerate(lines_info[l_idx]["words"]):
-                    wf = word_frames[l_idx][w_idx]
-                    syl_data = []
-                    for s_idx, s_obj in enumerate(w_obj["syllables"]):
-                        sf = syl_frames[l_idx][w_idx][s_idx]
-                        syl_data.append({
-                            "original": s_obj["original"],
-                            "frames": sf,
-                            "is_sokuon": s_obj["is_sokuon"],
-                            "tpf": time_per_frame
-                        })
-                    words_data.append({
-                        "word_idx": w_idx,
-                        "original": w_obj["original"],
-                        "frames": wf,
-                        "syllables": syl_data,
-                        "tpf": time_per_frame,
-                        "sec_ws": ws
+            words_data = []
+            for w_idx, w_obj in enumerate(lines_info[l_idx]["words"]):
+                wf = word_frames[l_idx][w_idx]
+                syl_data = []
+                for s_idx, s_obj in enumerate(w_obj["syllables"]):
+                    sf = syl_frames[l_idx][w_idx][s_idx]
+                    syl_data.append({
+                        "original": s_obj["original"],
+                        "frames": sf,
+                        "is_sokuon": s_obj["is_sokuon"],
+                        "tpf": time_per_frame
                     })
-
-                all_sentences.append({
-                    "line_idx": l_idx,
-                    "text": lines_info[l_idx]["line"],
-                    "start_time": l_start,
-                    "end_time": l_end,
-                    "words": words_data
+                words_data.append({
+                    "word_idx": w_idx,
+                    "original": w_obj["original"],
+                    "frames": wf,
+                    "syllables": syl_data,
+                    "tpf": time_per_frame,
+                    "sec_ws": 0.0
                 })
-                print(f"  Sentence {l_idx:02d}: {format_ass_time(l_start)} -> {format_ass_time(l_end)} ({l_end-l_start:04.2f}s) | {lines_info[l_idx]['line']}", flush=True)
 
-        # Smooth small breath pauses (< 0.6s) between lines in the same section
+            all_sentences.append({
+                "line_idx": l_idx,
+                "text": lines_info[l_idx]["line"],
+                "start_time": l_start,
+                "end_time": l_end,
+                "words": words_data
+            })
+            print(f"  Sentence {l_idx:02d}: {format_ass_time(l_start)} -> {format_ass_time(l_end)} ({l_end-l_start:04.2f}s) | {lines_info[l_idx]['line']}", flush=True)
+
+        # Smooth small breath pauses (< 0.5s) between consecutive sentences
         for i in range(len(all_sentences) - 1):
             cur = all_sentences[i]
             nxt = all_sentences[i + 1]
             gap = nxt["start_time"] - cur["end_time"]
-            if 0 < gap <= 0.6:
+            if 0 < gap <= 0.5:
                 cur["end_time"] = nxt["start_time"]
 
         # --- TIER 2: STAGE 2 (WORD-LEVEL ALIGNMENT) ---
@@ -708,15 +650,14 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
                 wf_cur = w_cur["frames"]
                 wf_next = w_nxt["frames"]
                 tpf = w_cur["tpf"]
-                sec_ws = w_cur["sec_ws"]
                 if wf_cur and wf_next:
-                    t_cur_end = sec_ws + (wf_cur[-1] + 1) * tpf
-                    t_nxt_start = sec_ws + wf_next[0] * tpf
+                    t_cur_end = (wf_cur[-1] + 1) * tpf
+                    t_nxt_start = wf_next[0] * tpf
                     b_t = (t_cur_end + t_nxt_start) / 2.0 if t_nxt_start >= t_cur_end else t_cur_end
                 elif wf_next:
-                    b_t = sec_ws + wf_next[0] * tpf
+                    b_t = wf_next[0] * tpf
                 elif wf_cur:
-                    b_t = sec_ws + (wf_cur[-1] + 1) * tpf
+                    b_t = (wf_cur[-1] + 1) * tpf
                 else:
                     b_t = word_boundaries[-1] + 0.3
                 b_t = max(word_boundaries[-1] + 0.08, min(l_end - 0.08 * (num_words - 1 - w_i), b_t))
