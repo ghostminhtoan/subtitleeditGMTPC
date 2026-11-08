@@ -1,4 +1,4 @@
-﻿#nullable disable
+#nullable disable
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -49,6 +49,106 @@ namespace Nikse.SubtitleEdit.Features.Tools.SubtitleDraft.Services
             }
 
             return sb.ToString().TrimEnd();
+        }
+
+        /// <summary>
+        /// Service split karaoke ASS: tach mot dong karaoke chua cac the {\k...} thanh tung dong am tiet rieng le
+        /// Quy tac:
+        /// - Dau cau co am tiet chua ∞ o dau
+        /// - Cac am tiet tiep theo ket thuc bang ♫ neu co khoang trang phia sau (cuoi tu)
+        /// - Am tiet cuoi cau khong co ♫
+        /// - Thoi gian moi am tiet duoc tinh tu start time cong don voi thoi luong {\k...}
+        /// </summary>
+        public static string ProcessKaraokeSplit(string input, bool includeSymbols = true)
+        {
+            if (string.IsNullOrWhiteSpace(input)) return string.Empty;
+
+            var sb = new StringBuilder();
+            var lines = input.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
+            var kRegex = new Regex(@"\{(?:\\[kK][of]?(\d+))\}([^{]*)", RegexOptions.Compiled);
+
+            foreach (var rawLine in lines)
+            {
+                var trimmed = rawLine.Trim();
+                if (!trimmed.StartsWith("Dialogue:", StringComparison.OrdinalIgnoreCase) &&
+                    !trimmed.StartsWith("Dialogue :", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Giữ nguyên các dòng ASS header, style, comment, khoảng trắng...
+                    sb.AppendLine(rawLine);
+                    continue;
+                }
+
+                var parsed = ParseDialogueLine(trimmed);
+                if (parsed == null)
+                {
+                    sb.AppendLine(rawLine);
+                    continue;
+                }
+
+                var matches = kRegex.Matches(parsed.RawText);
+                if (matches.Count == 0)
+                {
+                    // Dòng Dialogue thông thường không chứa {\k...}
+                    sb.AppendLine(rawLine);
+                    continue;
+                }
+
+                int currentCs = ParseAssTimeToCs(parsed.StartTime);
+                int count = matches.Count;
+
+                for (int i = 0; i < count; i++)
+                {
+                    var match = matches[i];
+                    int durCs = 0;
+                    if (int.TryParse(match.Groups[1].Value, out int parsedCs))
+                    {
+                        durCs = parsedCs;
+                    }
+                    if (durCs <= 0) durCs = 1;
+
+                    int startCs = currentCs;
+                    int endCs = startCs + durCs;
+                    currentCs = endCs;
+
+                    string textChunk = match.Groups[2].Value;
+                    bool hasSpace = textChunk.EndsWith(" ") || textChunk.EndsWith("\t");
+                    string cleanText = textChunk.Trim();
+
+                    if (includeSymbols)
+                    {
+                        if (i == 0)
+                        {
+                            cleanText = "∞" + cleanText;
+                        }
+                        if (hasSpace && i < count - 1)
+                        {
+                            cleanText = cleanText + "♫";
+                        }
+                    }
+
+                    string startTimeStr = CsToAssTime(startCs);
+                    string endTimeStr = CsToAssTime(endCs);
+
+                    sb.AppendLine($"Dialogue: {parsed.Layer},{startTimeStr},{endTimeStr},{parsed.Style},{parsed.Name},{parsed.MarginL},{parsed.MarginR},{parsed.MarginV},{parsed.Effect},{cleanText}");
+                }
+            }
+
+            return sb.ToString().TrimEnd();
+        }
+
+        /// <summary>
+        /// Format thoi gian ASS tu centiseconds (H:MM:SS.cc)
+        /// </summary>
+        public static string CsToAssTime(int totalCs)
+        {
+            if (totalCs < 0) totalCs = 0;
+            int h = totalCs / 360000;
+            int rem = totalCs % 360000;
+            int m = rem / 6000;
+            rem %= 6000;
+            int s = rem / 100;
+            int cs = rem % 100;
+            return $"{h}:{m:D2}:{s:D2}.{cs:D2}";
         }
 
         /// <summary>

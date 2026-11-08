@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -8,6 +8,13 @@ namespace Nikse.SubtitleEdit.Features.Tools.SubtitleDraft.Services;
 
 public static class OneToTwoStyleKaraokeService
 {
+    public enum OneToTwoLayoutMode
+    {
+        TopBottom = 0,
+        Top1Top2 = 1,
+        Bottom1Bottom2 = 2
+    }
+
     public class OneToTwoResult
     {
         public string Output { get; set; } = string.Empty;
@@ -51,7 +58,8 @@ public static class OneToTwoStyleKaraokeService
         int overlapMs,
         string styleName1,
         string styleName2,
-        bool compensateK)
+        bool compensateK,
+        OneToTwoLayoutMode layoutMode = OneToTwoLayoutMode.TopBottom)
     {
         var result = new OneToTwoResult();
         if (string.IsNullOrWhiteSpace(rawInput))
@@ -59,11 +67,43 @@ public static class OneToTwoStyleKaraokeService
             return result;
         }
 
-        if (vertical1 <= 0) vertical1 = 70;
-        if (vertical2 <= 0) vertical2 = 25;
+        if (vertical1 <= 0)
+        {
+            vertical1 = layoutMode switch
+            {
+                OneToTwoLayoutMode.Top1Top2 => 35,
+                OneToTwoLayoutMode.Bottom1Bottom2 => 65,
+                _ => 70
+            };
+        }
+        if (vertical2 <= 0)
+        {
+            vertical2 = layoutMode switch
+            {
+                OneToTwoLayoutMode.Top1Top2 => 75,
+                OneToTwoLayoutMode.Bottom1Bottom2 => 25,
+                _ => 25
+            };
+        }
         if (overlapMs < 0) overlapMs = 1200;
-        if (string.IsNullOrWhiteSpace(styleName1)) styleName1 = "Karaoke_Top";
-        if (string.IsNullOrWhiteSpace(styleName2)) styleName2 = "Karaoke_Bottom";
+        if (string.IsNullOrWhiteSpace(styleName1))
+        {
+            styleName1 = layoutMode switch
+            {
+                OneToTwoLayoutMode.Top1Top2 => "Karaoke_Top1",
+                OneToTwoLayoutMode.Bottom1Bottom2 => "Karaoke_Bottom1",
+                _ => "Karaoke_Top"
+            };
+        }
+        if (string.IsNullOrWhiteSpace(styleName2))
+        {
+            styleName2 = layoutMode switch
+            {
+                OneToTwoLayoutMode.Top1Top2 => "Karaoke_Top2",
+                OneToTwoLayoutMode.Bottom1Bottom2 => "Karaoke_Bottom2",
+                _ => "Karaoke_Bottom"
+            };
+        }
 
         var lines = rawInput.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
         var headerLines = new List<string>();
@@ -219,7 +259,7 @@ public static class OneToTwoStyleKaraokeService
         }
 
         var sb = new StringBuilder();
-        sb.AppendLine(EnsureAssHeaderAndStyles(headerLines, styleName1, vertical1, styleName2, vertical2));
+        sb.AppendLine(EnsureAssHeaderAndStyles(headerLines, styleName1, vertical1, styleName2, vertical2, layoutMode));
 
         foreach (var t in tokens)
         {
@@ -237,9 +277,22 @@ public static class OneToTwoStyleKaraokeService
             }
         }
 
+        string modeLabel1 = layoutMode switch
+        {
+            OneToTwoLayoutMode.Top1Top2 => "Top 1",
+            OneToTwoLayoutMode.Bottom1Bottom2 => "Bottom 1",
+            _ => "Top"
+        };
+        string modeLabel2 = layoutMode switch
+        {
+            OneToTwoLayoutMode.Top1Top2 => "Top 2",
+            OneToTwoLayoutMode.Bottom1Bottom2 => "Bottom 2",
+            _ => "Bottom"
+        };
+
         result.Output = sb.ToString().TrimEnd();
-        result.VerseStats = $"📊 Verse: {currentVerse} | Dòng: {dialogues.Count} (Top: {topCount}, Bottom: {bottomCount})";
-        result.Summary = $"✅ Hoàn thành 2-Style Karaoke: {currentVerse} Verse, {dialogues.Count} câu ({topCount} Top V:{vertical1}, {bottomCount} Bottom V:{vertical2}), Overlap: {overlapMs}ms{(compensateK ? ", Bù thẻ {\\k} chờ: BẬT" : "")}";
+        result.VerseStats = $"📊 Verse: {currentVerse} | Dòng: {dialogues.Count} ({modeLabel1}: {topCount}, {modeLabel2}: {bottomCount})";
+        result.Summary = $"✅ Hoàn thành 2-Style Karaoke: {currentVerse} Verse, {dialogues.Count} câu ({topCount} {modeLabel1} V:{vertical1}, {bottomCount} {modeLabel2} V:{vertical2}), Overlap: {overlapMs}ms{(compensateK ? ", Bù thẻ {\\k} chờ: BẬT" : "")}";
         return result;
     }
 
@@ -351,12 +404,15 @@ public static class OneToTwoStyleKaraokeService
         }
     }
 
-    private static string EnsureAssHeaderAndStyles(List<string> headers, string s1, int v1, string s2, int v2)
+    private static string EnsureAssHeaderAndStyles(List<string> headers, string s1, int v1, string s2, int v2, OneToTwoLayoutMode layoutMode = OneToTwoLayoutMode.TopBottom)
     {
         if (headers.Count > 0 && headers.Any(h => h.Contains("[V4+ Styles]", StringComparison.OrdinalIgnoreCase)))
         {
             return string.Join("\r\n", headers);
         }
+
+        int align1 = (layoutMode == OneToTwoLayoutMode.Bottom1Bottom2) ? 2 : 8;
+        int align2 = (layoutMode == OneToTwoLayoutMode.Top1Top2) ? 8 : 2;
 
         var sb = new StringBuilder();
         sb.AppendLine("[Script Info]");
@@ -368,8 +424,8 @@ public static class OneToTwoStyleKaraokeService
         sb.AppendLine();
         sb.AppendLine("[V4+ Styles]");
         sb.AppendLine("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding");
-        sb.AppendLine($"Style: {s1},Arial,54,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,2,8,30,30,{v1},1");
-        sb.AppendLine($"Style: {s2},Arial,54,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,2,2,30,30,{v2},1");
+        sb.AppendLine($"Style: {s1},Arial,54,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,2,{align1},30,30,{v1},1");
+        sb.AppendLine($"Style: {s2},Arial,54,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,2,{align2},30,30,{v2},1");
         sb.AppendLine();
         sb.AppendLine("[Events]");
         sb.AppendLine("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text");

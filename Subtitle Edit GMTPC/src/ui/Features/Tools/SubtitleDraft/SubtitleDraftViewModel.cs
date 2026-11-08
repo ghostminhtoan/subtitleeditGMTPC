@@ -76,8 +76,11 @@ public partial class SubtitleDraftViewModel : ObservableObject
     [ObservableProperty] private string _txtKaraokeMergeOutput = string.Empty;
     [ObservableProperty] private string _txtKaraokeMergeCount = string.Empty;
     [ObservableProperty] private bool _chkKaraokeMergeIncludeK = true;
+    [ObservableProperty] private int _selectedKaraokeMergeModeIndex; // 0: Gộp (Merge), 1: Tách (Split)
+    [ObservableProperty] private bool _chkKaraokeSplitIncludeSymbols = true; // Thêm ∞ ở đầu câu và ♫ ở cuối từ
 
     // --- 1 TO 2 STYLE KARAOKE ---
+    [ObservableProperty] private int _selectedOneToTwoLayoutModeIndex; // 0: Top - Bottom, 1: Top 1 - Top 2, 2: Bottom 1 - Bottom 2
     [ObservableProperty] private string _txtOneToTwoStyleVertical1 = "70";
     [ObservableProperty] private string _txtOneToTwoStyleVertical2 = "25";
     [ObservableProperty] private string _txtOneToTwoStyleOverlapMs = "1200";
@@ -1093,6 +1096,16 @@ public partial class SubtitleDraftViewModel : ObservableObject
         ProcessKaraokeMerge();
     }
 
+    partial void OnSelectedKaraokeMergeModeIndexChanged(int value)
+    {
+        ProcessKaraokeMerge();
+    }
+
+    partial void OnChkKaraokeSplitIncludeSymbolsChanged(bool value)
+    {
+        ProcessKaraokeMerge();
+    }
+
     private void ProcessKaraokeMerge()
     {
         if (string.IsNullOrWhiteSpace(TxtKaraokeMergeInput))
@@ -1106,7 +1119,51 @@ public partial class SubtitleDraftViewModel : ObservableObject
         int diagCount = lines.Count(l => l.Trim().StartsWith("Dialogue:", StringComparison.OrdinalIgnoreCase));
         TxtKaraokeMergeCount = $"({diagCount} dialogue lines)";
 
-        TxtKaraokeMergeOutput = KaraokeMergeService.ProcessKaraokeMerge(TxtKaraokeMergeInput, ChkKaraokeMergeIncludeK);
+        if (SelectedKaraokeMergeModeIndex == 1)
+        {
+            TxtKaraokeMergeOutput = KaraokeMergeService.ProcessKaraokeSplit(TxtKaraokeMergeInput, ChkKaraokeSplitIncludeSymbols);
+        }
+        else
+        {
+            TxtKaraokeMergeOutput = KaraokeMergeService.ProcessKaraokeMerge(TxtKaraokeMergeInput, ChkKaraokeMergeIncludeK);
+        }
+    }
+
+    [RelayCommand]
+    private void MergeKaraoke()
+    {
+        SelectedKaraokeMergeModeIndex = 0;
+        ProcessKaraokeMerge();
+        ShowToast("🔀 Đã gộp các dòng karaoke thành câu hoàn chỉnh!");
+    }
+
+    [RelayCommand]
+    private void SplitKaraoke()
+    {
+        SelectedKaraokeMergeModeIndex = 1;
+        ProcessKaraokeMerge();
+        ShowToast("✂️ Đã tách câu karaoke thành từng dòng âm tiết!");
+    }
+
+    [RelayCommand]
+    private async Task PasteInputKaraokeMerge()
+    {
+        if (Window == null) return;
+        var text = await ClipboardHelper.GetTextAsync(Window);
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            TxtKaraokeMergeInput = text;
+            ShowToast("📋 Đã dán nội dung từ Clipboard!");
+        }
+    }
+
+    [RelayCommand]
+    private void ClearKaraokeMerge()
+    {
+        TxtKaraokeMergeInput = string.Empty;
+        TxtKaraokeMergeOutput = string.Empty;
+        TxtKaraokeMergeCount = string.Empty;
+        ShowToast("🧹 Đã xóa nội dung!");
     }
 
     [RelayCommand]
@@ -1115,6 +1172,32 @@ public partial class SubtitleDraftViewModel : ObservableObject
     // ==========================================
     // 1 TO 2 STYLE KARAOKE LOGIC
     // ==========================================
+    partial void OnSelectedOneToTwoLayoutModeIndexChanged(int value)
+    {
+        switch (value)
+        {
+            case 1: // Top 1 - Top 2
+                TxtOneToTwoStyleName1 = "Karaoke_Top1";
+                TxtOneToTwoStyleName2 = "Karaoke_Top2";
+                TxtOneToTwoStyleVertical1 = "35";
+                TxtOneToTwoStyleVertical2 = "75";
+                break;
+            case 2: // Bottom 1 - Bottom 2
+                TxtOneToTwoStyleName1 = "Karaoke_Bottom1";
+                TxtOneToTwoStyleName2 = "Karaoke_Bottom2";
+                TxtOneToTwoStyleVertical1 = "65";
+                TxtOneToTwoStyleVertical2 = "25";
+                break;
+            default: // Top - Bottom
+                TxtOneToTwoStyleName1 = "Karaoke_Top";
+                TxtOneToTwoStyleName2 = "Karaoke_Bottom";
+                TxtOneToTwoStyleVertical1 = "70";
+                TxtOneToTwoStyleVertical2 = "25";
+                break;
+        }
+        RunOneToTwo();
+    }
+
     partial void OnTxtOneToTwoStyleInputChanged(string value) => RunOneToTwo();
     partial void OnTxtOneToTwoStyleVertical1Changed(string value) => RunOneToTwo();
     partial void OnTxtOneToTwoStyleVertical2Changed(string value) => RunOneToTwo();
@@ -1134,7 +1217,8 @@ public partial class SubtitleDraftViewModel : ObservableObject
             v1, v2, overlap,
             TxtOneToTwoStyleName1,
             TxtOneToTwoStyleName2,
-            ChkOneToTwoStyleCompensateK);
+            ChkOneToTwoStyleCompensateK,
+            (OneToTwoStyleKaraokeService.OneToTwoLayoutMode)SelectedOneToTwoLayoutModeIndex);
 
         TxtOneToTwoStyleOutput = res.Output;
         TxtOneToTwoStyleInputCount = $"({res.TotalDialogues} câu)";

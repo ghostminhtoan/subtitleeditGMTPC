@@ -383,7 +383,7 @@ public partial class SubtitleDraftWindow : Window
         var subEng = MakeSubTab("🇬🇧 Karaoke English", MakeSubTabKaraokeEng(vm));
         var subJap = MakeSubTab("🗾 Karaoke Japanese", MakeSubTabKaraokeJap(vm));
         var subJapRomaji = MakeSubTab("🇯🇵 Japanese to Romaji", MakeSubTabJapToRomaji(vm));
-        var subMerge = MakeSubTab("🔀 Karaoke Merge", MakeSubTabKaraokeMerge(vm));
+        var subMerge = MakeSubTab("🔀 Karaoke Merge / Split", MakeSubTabKaraokeMerge(vm));
         var sub1to2 = MakeSubTab("🎤 1 to 2 Style Karaoke", MakeSubTabOneToTwoStyle(vm));
         var subSync = MakeSubTab("🎵 Karaoke Sync", MakeSubTabKaraokeSync(vm));
         var subEffect = MakeSubTab("✨ Effect", MakeSubTabEffect(vm));
@@ -948,11 +948,105 @@ public partial class SubtitleDraftWindow : Window
     }
 
     // -------------------------------------------------------------
-    // SUBTAB 6: KARAOKE MERGE
+    // SUBTAB 6: KARAOKE MERGE & SPLIT
     // -------------------------------------------------------------
     private Control MakeSubTabKaraokeMerge(SubtitleDraftViewModel vm)
     {
-        var grid = new Grid
+        var mainGrid = new Grid
+        {
+            RowDefinitions =
+            {
+                new RowDefinition { Height = GridLength.Auto }, // Toolbar
+                new RowDefinition { Height = new GridLength(1, GridUnitType.Star) } // Body
+            }
+        };
+
+        // Top Toolbar
+        var toolWrap = new WrapPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(4, 2, 4, 4)
+        };
+
+        var lblMode = new TextBlock
+        {
+            Text = "Chế độ:",
+            FontSize = 11,
+            Foreground = new SolidColorBrush(Color.Parse("#AAAAAA")),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 4, 0)
+        };
+
+        var cmbMode = new ComboBox
+        {
+            Background = new SolidColorBrush(Color.Parse("#2D2D2D")),
+            Foreground = Brushes.White,
+            FontSize = 11,
+            Height = 24,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0)
+        };
+        cmbMode.Items.Add(new ComboBoxItem { Content = new TextBlock { Text = "🔀 Gộp câu (Merge - các dòng âm tiết thành 1 câu {\\k})", Foreground = Brushes.White, FontSize = 11 } });
+        cmbMode.Items.Add(new ComboBoxItem { Content = new TextBlock { Text = "✂️ Tách từ (Split - câu {\\k} thành từng dòng âm tiết)", Foreground = Brushes.White, FontSize = 11 } });
+        cmbMode.Bind(SelectingItemsControl.SelectedIndexProperty, new Binding(nameof(vm.SelectedKaraokeMergeModeIndex)) { Mode = BindingMode.TwoWay });
+
+        var btnMerge = UiUtil.MakeButton("🔀 Merge", vm.MergeKaraokeCommand);
+        btnMerge.FontSize = 10.5;
+        btnMerge.Padding = new Thickness(8, 2);
+        btnMerge.Margin = new Thickness(0, 0, 4, 0);
+        btnMerge.Background = new SolidColorBrush(Color.Parse("#238636"));
+        btnMerge.Foreground = Brushes.White;
+
+        var btnSplit = UiUtil.MakeButton("✂️ Split", vm.SplitKaraokeCommand);
+        btnSplit.FontSize = 10.5;
+        btnSplit.Padding = new Thickness(8, 2);
+        btnSplit.Margin = new Thickness(0, 0, 8, 0);
+        btnSplit.Background = new SolidColorBrush(Color.Parse("#8957E5"));
+        btnSplit.Foreground = Brushes.White;
+
+        var chkK = new CheckBox
+        {
+            Content = "Thẻ karaoke {\\k...}",
+            Foreground = new SolidColorBrush(Color.Parse("#CCCCCC")),
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0),
+            [!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.ChkKaraokeMergeIncludeK)) { Mode = BindingMode.TwoWay }
+        };
+        ToolTip.SetTip(chkK, "Bật/tắt chèn thẻ {\\k...} khi thực hiện Gộp câu (Merge)");
+
+        var chkSymbols = new CheckBox
+        {
+            Content = "Ký hiệu ∞ / ♫",
+            Foreground = new SolidColorBrush(Color.Parse("#CCCCCC")),
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0),
+            [!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.ChkKaraokeSplitIncludeSymbols)) { Mode = BindingMode.TwoWay }
+        };
+        ToolTip.SetTip(chkSymbols, "Thêm ký hiệu ∞ ở đầu câu và ♫ ở cuối từ khi thực hiện Tách từ (Split)");
+
+        var countText = new TextBlock
+        {
+            FontSize = 11,
+            Foreground = new SolidColorBrush(Color.Parse("#888888")),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(4, 0, 0, 0),
+            [!TextBlock.TextProperty] = new Binding(nameof(vm.TxtKaraokeMergeCount))
+        };
+
+        toolWrap.Children.Add(lblMode);
+        toolWrap.Children.Add(cmbMode);
+        toolWrap.Children.Add(btnMerge);
+        toolWrap.Children.Add(btnSplit);
+        toolWrap.Children.Add(chkK);
+        toolWrap.Children.Add(chkSymbols);
+        toolWrap.Children.Add(countText);
+
+        mainGrid.Add(toolWrap, 0, 0);
+
+        // Body 2 columns
+        var bodyGrid = new Grid
         {
             ColumnDefinitions =
             {
@@ -961,36 +1055,31 @@ public partial class SubtitleDraftWindow : Window
             }
         };
 
-        var countText = new TextBlock
-        {
-            FontSize = 11,
-            Foreground = new SolidColorBrush(Color.Parse("#888888")),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 0, 0),
-            [!TextBlock.TextProperty] = new Binding(nameof(vm.TxtKaraokeMergeCount))
-        };
+        var leftBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        var btnPaste = UiUtil.MakeButton("📋 Dán", vm.PasteInputKaraokeMergeCommand);
+        btnPaste.FontSize = 10;
+        btnPaste.Padding = new Thickness(6, 2);
+        var btnClr = UiUtil.MakeButton("🧹 Xóa", vm.ClearKaraokeMergeCommand);
+        btnClr.FontSize = 10;
+        btnClr.Padding = new Thickness(6, 2);
+        leftBtns.Children.Add(btnPaste);
+        leftBtns.Children.Add(btnClr);
 
         var tbIn = CreateEditorTextBox(nameof(vm.TxtKaraokeMergeInput), isConsolas: true);
-        var p1 = WrapPanelBorder("📄 Input Karaoke Lines (ASS Dialogue)", tbIn, countText);
-
-        var chkK = new CheckBox
-        {
-            Content = "Thẻ karaoke {\\k...}",
-            Foreground = new SolidColorBrush(Color.Parse("#CCCCCC")),
-            FontSize = 11.5,
-            [!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.ChkKaraokeMergeIncludeK)) { Mode = BindingMode.TwoWay }
-        };
+        var p1 = WrapPanelBorder("📄 Input ASS Dialogue (Từng dòng hoặc câu {\\k...})", tbIn, leftBtns);
 
         var tbOut = CreateEditorTextBox(nameof(vm.TxtKaraokeMergeOutput), isReadOnly: true, isConsolas: true);
-        var btnCopy = UiUtil.MakeButton("📋 Copy Merged", vm.CopyKaraokeMergeCommand);
+        var btnCopy = UiUtil.MakeButton("📋 Copy Output", vm.CopyKaraokeMergeCommand);
         btnCopy.Background = new SolidColorBrush(Color.Parse("#0078D4"));
         btnCopy.Foreground = Brushes.White;
 
-        var p2 = WrapPanelBorder("✅ Merged Output", tbOut, chkK, btnCopy);
+        var p2 = WrapPanelBorder("✅ Output Result", tbOut, null, btnCopy);
 
-        grid.Add(p1, 0, 0);
-        grid.Add(p2, 0, 1);
-        return grid;
+        bodyGrid.Add(p1, 0, 0);
+        bodyGrid.Add(p2, 0, 1);
+        mainGrid.Add(bodyGrid, 1, 0);
+
+        return mainGrid;
     }
 
     // -------------------------------------------------------------
@@ -1014,10 +1103,34 @@ public partial class SubtitleDraftWindow : Window
             Margin = new Thickness(4, 2, 4, 4),
         };
 
-        toolWrap.Children.Add(MakeFieldPair("V1 (Trên):", nameof(vm.TxtOneToTwoStyleVertical1), 38));
-        toolWrap.Children.Add(MakeFieldPair("V2 (Dưới):", nameof(vm.TxtOneToTwoStyleVertical2), 38));
+        var lblLayout = new TextBlock
+        {
+            Text = "Layout:",
+            FontSize = 11,
+            Foreground = new SolidColorBrush(Color.Parse("#AAAAAA")),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 3, 0)
+        };
+        var cmbLayoutMode = new ComboBox
+        {
+            Background = new SolidColorBrush(Color.Parse("#2D2D2D")),
+            Foreground = Brushes.White,
+            FontSize = 11,
+            Height = 24,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0)
+        };
+        cmbLayoutMode.Items.Add(new ComboBoxItem { Content = new TextBlock { Text = "Top - Bottom", Foreground = Brushes.White, FontSize = 11 } });
+        cmbLayoutMode.Items.Add(new ComboBoxItem { Content = new TextBlock { Text = "Top 1 - Top 2", Foreground = Brushes.White, FontSize = 11 } });
+        cmbLayoutMode.Items.Add(new ComboBoxItem { Content = new TextBlock { Text = "Bottom 1 - Bottom 2", Foreground = Brushes.White, FontSize = 11 } });
+        cmbLayoutMode.Bind(SelectingItemsControl.SelectedIndexProperty, new Binding(nameof(vm.SelectedOneToTwoLayoutModeIndex)) { Mode = BindingMode.TwoWay });
+
+        toolWrap.Children.Add(lblLayout);
+        toolWrap.Children.Add(cmbLayoutMode);
+        toolWrap.Children.Add(MakeFieldPair("V1:", nameof(vm.TxtOneToTwoStyleVertical1), 38));
+        toolWrap.Children.Add(MakeFieldPair("V2:", nameof(vm.TxtOneToTwoStyleVertical2), 38));
         toolWrap.Children.Add(MakeFieldPair("Overlap(ms):", nameof(vm.TxtOneToTwoStyleOverlapMs), 46));
-        toolWrap.Children.Add(MakeFieldPair("Style 1:", nameof(vm.TxtOneToTwoStyleName1), 75));
+        toolWrap.Children.Add(MakeFieldPair("Style 1:", nameof(vm.TxtOneToTwoStyleName1), 85));
         toolWrap.Children.Add(MakeFieldPair("Style 2:", nameof(vm.TxtOneToTwoStyleName2), 85));
 
         var chkComp = new CheckBox
