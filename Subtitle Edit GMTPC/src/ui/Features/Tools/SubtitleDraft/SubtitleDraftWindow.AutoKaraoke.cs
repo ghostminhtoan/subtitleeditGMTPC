@@ -233,7 +233,7 @@ public partial class SubtitleDraftWindow
 
         headerGrid.Add(actionPanel, 1, 0);
 
-        // Row 2: Stems Export Toolbar (Vocal & Background)
+        // Row 2: Stems Export Toolbar & Multi-Track Remux
         var exportPanel = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
@@ -243,32 +243,159 @@ public partial class SubtitleDraftWindow
 
         var lblStems = new TextBlock
         {
-            Text = "🎧 Stems Export:",
+            Text = "🎧 Stems:",
             FontSize = 11,
             FontWeight = FontWeight.SemiBold,
             Foreground = new SolidColorBrush(Color.Parse("#E0E0E0")),
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 0)
+            Margin = new Thickness(0, 0, 6, 0)
         };
 
         var chkVocal = new CheckBox
         {
-            Content = "🎙️ Vocal (.wav)",
+            Content = "🎙️ Vocal",
             FontSize = 11,
             Foreground = Brushes.White,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 10, 0),
+            Margin = new Thickness(0, 0, 6, 0),
             [!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.ChkExportVocal)) { Mode = BindingMode.TwoWay }
         };
 
         var chkBackground = new CheckBox
         {
-            Content = "🎹 Background / Beat (.wav)",
+            Content = "🎹 Beat",
             FontSize = 11,
             Foreground = Brushes.White,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 10, 0),
+            Margin = new Thickness(0, 0, 6, 0),
             [!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.ChkExportBackground)) { Mode = BindingMode.TwoWay }
+        };
+
+        var btnStemsOnly = UiUtil.MakeButton("⚡ Separate Stems", vm.ExportStemsOnlyCommand);
+        btnStemsOnly.FontSize = 10.5;
+        btnStemsOnly.FontWeight = FontWeight.SemiBold;
+        btnStemsOnly.Padding = new Thickness(8, 2);
+        btnStemsOnly.Height = 26;
+        btnStemsOnly.Background = new SolidColorBrush(Color.Parse("#005A9E"));
+        btnStemsOnly.Foreground = Brushes.White;
+        btnStemsOnly.Margin = new Thickness(0, 0, 8, 0);
+
+        // --- CỤM MULTI-TRACK REMUX (BỐ CỤC CHUẨN THEO THIẾT KẾ ẢNH MẪU) ---
+        var sepTracks = new Border
+        {
+            Width = 1,
+            Height = 22,
+            Background = new SolidColorBrush(Color.Parse("#3A3F4B")),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(4, 0, 8, 0)
+        };
+
+        var tracksBox = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0)
+        };
+
+        var lblTracksHeader = new TextBlock
+        {
+            Text = "Tracks",
+            FontSize = 11.5,
+            FontWeight = FontWeight.Bold,
+            Foreground = new SolidColorBrush(Color.Parse("#00D2FF")),
+            Margin = new Thickness(2, 0, 0, 2)
+        };
+
+        var tracksPanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Spacing = 4
+        };
+
+        // Checkbox 1: Background + Vocal (Màu cam vàng #FF9E3B)
+        var chkTrack1 = new CheckBox
+        {
+            Content = new TextBlock
+            {
+                Text = "1",
+                FontWeight = FontWeight.Bold,
+                FontSize = 12,
+                Foreground = new SolidColorBrush(Color.Parse("#FF9E3B"))
+            },
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 2, 0),
+            [!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.ChkRemuxTrack1)) { Mode = BindingMode.TwoWay }
+        };
+        ToolTip.SetTip(chkTrack1, "Track 1: Full (Background + Vocal)");
+
+        // Checkbox 2: Vocal Only (Màu xanh cyan/sky #00BFFF)
+        var chkTrack2 = new CheckBox
+        {
+            Content = new TextBlock
+            {
+                Text = "2",
+                FontWeight = FontWeight.Bold,
+                FontSize = 12,
+                Foreground = new SolidColorBrush(Color.Parse("#00BFFF"))
+            },
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 2, 0),
+            [!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.ChkRemuxTrack2)) { Mode = BindingMode.TwoWay }
+        };
+        ToolTip.SetTip(chkTrack2, "Track 2: Vocal Only");
+
+        // Checkbox 3: Background Only (Màu xám sáng #E0E0E0)
+        var chkTrack3 = new CheckBox
+        {
+            Content = new TextBlock
+            {
+                Text = "3",
+                FontWeight = FontWeight.Bold,
+                FontSize = 12,
+                Foreground = new SolidColorBrush(Color.Parse("#E0E0E0"))
+            },
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 4, 0),
+            [!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.ChkRemuxTrack3)) { Mode = BindingMode.TwoWay }
+        };
+        ToolTip.SetTip(chkTrack3, "Track 3: Background (Instrumental / Beat)");
+
+        tracksPanel.Children.Add(chkTrack1);
+        tracksPanel.Children.Add(chkTrack2);
+        tracksPanel.Children.Add(chkTrack3);
+
+        tracksBox.Children.Add(lblTracksHeader);
+        tracksBox.Children.Add(tracksPanel);
+
+        var btnRemuxVideo = UiUtil.MakeButton("🎬 Remux Video", vm.RemuxVideoOnlyCommand);
+        btnRemuxVideo.FontSize = 10.5;
+        btnRemuxVideo.FontWeight = FontWeight.SemiBold;
+        btnRemuxVideo.Padding = new Thickness(10, 2);
+        btnRemuxVideo.Height = 26;
+        btnRemuxVideo.Background = new SolidColorBrush(Color.Parse("#6E40C9"));
+        btnRemuxVideo.Foreground = Brushes.White;
+        btnRemuxVideo.Margin = new Thickness(0, 0, 8, 0);
+        ToolTip.SetTip(btnRemuxVideo, "Remux video with selected audio tracks (Track 1: Full, Track 2: Vocal, Track 3: Background)");
+
+        var chkAutoRemuxSync = new CheckBox
+        {
+            Content = "Remux on Sync",
+            FontSize = 10.5,
+            Foreground = new SolidColorBrush(Color.Parse("#B0B0B0")),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0),
+            [!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.ChkEnableRemux)) { Mode = BindingMode.TwoWay }
+        };
+        ToolTip.SetTip(chkAutoRemuxSync, "Automatically remux video with selected audio tracks when running Auto Karaoke Sync");
+
+        var sepFolder = new Border
+        {
+            Width = 1,
+            Height = 22,
+            Background = new SolidColorBrush(Color.Parse("#3A3F4B")),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(2, 0, 8, 0)
         };
 
         var btnExportFolder = UiUtil.MakeButton("📁 Folder...", vm.BrowseExportFolderCommand);
@@ -283,31 +410,29 @@ public partial class SubtitleDraftWindow
         btnOpenFolder.Height = 26;
         btnOpenFolder.Margin = new Thickness(0, 0, 8, 0);
 
-        var btnStemsOnly = UiUtil.MakeButton("⚡ Separate Stems Only", vm.ExportStemsOnlyCommand);
-        btnStemsOnly.FontSize = 10.5;
-        btnStemsOnly.FontWeight = FontWeight.SemiBold;
-        btnStemsOnly.Padding = new Thickness(10, 2);
-        btnStemsOnly.Height = 26;
-        btnStemsOnly.Background = new SolidColorBrush(Color.Parse("#005A9E"));
-        btnStemsOnly.Foreground = Brushes.White;
-        btnStemsOnly.Margin = new Thickness(0, 0, 8, 0);
-
         var txtFolderHint = new TextBlock
         {
             FontSize = 10.5,
             Foreground = new SolidColorBrush(Color.Parse("#888888")),
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxWidth = 320,
+            MaxWidth = 260,
             [!TextBlock.TextProperty] = new Binding(nameof(vm.DisplayExportFolder))
         };
 
         exportPanel.Children.Add(lblStems);
         exportPanel.Children.Add(chkVocal);
         exportPanel.Children.Add(chkBackground);
+        exportPanel.Children.Add(btnStemsOnly);
+
+        exportPanel.Children.Add(sepTracks);
+        exportPanel.Children.Add(tracksBox);
+        exportPanel.Children.Add(btnRemuxVideo);
+        exportPanel.Children.Add(chkAutoRemuxSync);
+
+        exportPanel.Children.Add(sepFolder);
         exportPanel.Children.Add(btnExportFolder);
         exportPanel.Children.Add(btnOpenFolder);
-        exportPanel.Children.Add(btnStemsOnly);
         exportPanel.Children.Add(txtFolderHint);
 
         headerGrid.Add(exportPanel, 2, 0);

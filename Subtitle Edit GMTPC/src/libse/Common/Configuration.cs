@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 
 namespace Nikse.SubtitleEdit.Core.Common
@@ -12,7 +12,7 @@ namespace Nikse.SubtitleEdit.Core.Common
             {
                 if (string.IsNullOrEmpty(_baseDirectory))
                 {
-                    if (OperatingSystem.IsWindows())
+                    if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows))
                     {
                         return Path.Combine(AppContext.BaseDirectory, ".portable");
                     }
@@ -30,7 +30,7 @@ namespace Nikse.SubtitleEdit.Core.Common
             {
                 if (string.IsNullOrEmpty(_dataDirectory))
                 {
-                    if (OperatingSystem.IsWindows())
+                    if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows))
                     {
                         return Path.Combine(AppContext.BaseDirectory, ".portable");
                     }

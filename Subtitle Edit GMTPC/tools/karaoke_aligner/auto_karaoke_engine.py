@@ -235,8 +235,75 @@ def format_ass_time(seconds):
     secs = seconds % 60
     return f"{hours}:{minutes:02d}:{secs:05.2f}"
 
+def remux_multitrack_video(input_media, raw_audio_wav, vocals_raw, no_vocals_raw,
+                           output_path, remux_tracks, ffmpeg_path="ffmpeg"):
+    """
+    Remux video with selectable audio tracks:
+      Track 1: background + vocal (raw extracted audio)
+      Track 2: vocal (extracted acapella)
+      Track 3: background (instrumental / beat)
+    """
+    if isinstance(remux_tracks, str):
+        tracks = [int(t.strip()) for t in remux_tracks.split(",") if t.strip().isdigit()]
+    elif isinstance(remux_tracks, (list, tuple, set)):
+        tracks = [int(t) for t in remux_tracks]
+    else:
+        tracks = [1, 2]
+
+    if not tracks:
+        print("[!] No tracks selected for remuxing. Skipping remux.", flush=True)
+        return
+
+    cmd = [ffmpeg_path, "-y", "-i", input_media]
+    input_indices = {}
+
+    curr_input_idx = 1
+    if 1 in tracks and os.path.exists(raw_audio_wav):
+        cmd.extend(["-i", raw_audio_wav])
+        input_indices[1] = curr_input_idx
+        curr_input_idx += 1
+    if 2 in tracks and os.path.exists(vocals_raw):
+        cmd.extend(["-i", vocals_raw])
+        input_indices[2] = curr_input_idx
+        curr_input_idx += 1
+    if 3 in tracks and os.path.exists(no_vocals_raw):
+        cmd.extend(["-i", no_vocals_raw])
+        input_indices[3] = curr_input_idx
+        curr_input_idx += 1
+
+    # Map video stream (optional, tolerates audio-only input)
+    cmd.extend(["-map", "0:v:0?"])
+
+    track_metadata = {
+        1: "Full (Vocal + Background)",
+        2: "Vocal",
+        3: "Background (Instrumental)"
+    }
+
+    stream_audio_idx = 0
+    for t in sorted(input_indices.keys()):
+        inp_idx = input_indices[t]
+        cmd.extend(["-map", f"{inp_idx}:a:0"])
+        cmd.extend([
+            f"-metadata:s:a:{stream_audio_idx}", f"title={track_metadata[t]}",
+            f"-metadata:s:a:{stream_audio_idx}", f"handler_name={track_metadata[t]}"
+        ])
+        stream_audio_idx += 1
+
+    cmd.extend(["-c:v", "copy", "-c:a", "aac", "-b:a", "320k"])
+    os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+    cmd.append(output_path)
+
+    print(f"[*] Executing FFmpeg remux: {' '.join(cmd)}", flush=True)
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if res.returncode != 0:
+        print(f"[!] FFmpeg remux stderr: {res.stderr}", flush=True)
+        res.check_returncode()
+    print(f"[✓] Remuxed Multi-Track Video: {output_path}", flush=True)
+
 def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="auto", ffmpeg_path="ffmpeg",
-                         export_vocal=None, export_background=None, stems_only=False):
+                         export_vocal=None, export_background=None, stems_only=False,
+                         remux_output=None, remux_tracks=None, remux_only=False):
     """
     3-Tier Hierarchical Auto Karaoke Pipeline with Vocal/Background Stems Export:
       1. Vocal Separation: Demucs AI extracts high-fidelity vocals & no_vocals (background).
@@ -302,10 +369,23 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
                            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             print(f"[✓] Exported Background Track: {export_background}", flush=True)
 
-        # If stems-only mode was requested, we are done
-        if stems_only:
-            log_progress(100, "Vocal and Background separation complete!")
-            print("[✓] Stems separation completed successfully.", flush=True)
+        # --- REMUX MULTI-TRACK VIDEO IF REQUESTED ---
+        if remux_output and remux_tracks:
+            log_progress(65, f"Remuxing video with audio tracks ({remux_tracks})...")
+            remux_multitrack_video(
+                input_media=input_media,
+                raw_audio_wav=raw_audio_wav,
+                vocals_raw=vocals_raw,
+                no_vocals_raw=no_vocals_raw,
+                output_path=remux_output,
+                remux_tracks=remux_tracks,
+                ffmpeg_path=ffmpeg_path
+            )
+
+        # If stems-only or remux-only mode was requested, we are done
+        if stems_only or remux_only:
+            log_progress(100, "Processing complete!")
+            print("[✓] Process completed successfully.", flush=True)
             return
 
         if not lyrics_path or not os.path.exists(lyrics_path):
@@ -735,7 +815,7 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
             pass
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Subtitle Edit GMTPC Auto Karaoke Aligner Engine (3-Tier Hierarchical with Stems Export)")
+    parser = argparse.ArgumentParser(description="Subtitle Edit GMTPC Auto Karaoke Aligner Engine (3-Tier Hierarchical with Stems Export & Remux)")
     parser.add_argument("--input", required=True, help="Input media file (video or audio)")
     parser.add_argument("--lyrics", default=None, help="Input text lyrics file")
     parser.add_argument("--output", default=None, help="Output .ass file")
@@ -744,6 +824,9 @@ if __name__ == "__main__":
     parser.add_argument("--export-vocal", default=None, help="Path to export extracted vocal file")
     parser.add_argument("--export-background", default=None, help="Path to export background/instrumental file")
     parser.add_argument("--stems-only", action="store_true", help="Only separate and export vocal/background without lyrics alignment")
+    parser.add_argument("--remux-output", default=None, help="Path to export remuxed multi-track video file")
+    parser.add_argument("--remux-tracks", default=None, help="Comma-separated track numbers to remux: 1 (BG+Vocal), 2 (Vocal), 3 (BG)")
+    parser.add_argument("--remux-only", action="store_true", help="Only remux multi-track video without lyrics alignment")
     args = parser.parse_args()
 
     run_karaoke_pipeline(
@@ -754,5 +837,8 @@ if __name__ == "__main__":
         ffmpeg_path=args.ffmpeg,
         export_vocal=args.export_vocal,
         export_background=args.export_background,
-        stems_only=args.stems_only
+        stems_only=args.stems_only,
+        remux_output=args.remux_output,
+        remux_tracks=args.remux_tracks,
+        remux_only=args.remux_only
     )
