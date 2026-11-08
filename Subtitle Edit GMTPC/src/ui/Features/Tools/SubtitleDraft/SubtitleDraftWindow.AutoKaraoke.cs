@@ -41,6 +41,7 @@ public partial class SubtitleDraftWindow
             RowDefinitions =
             {
                 new RowDefinition { Height = GridLength.Auto },
+                new RowDefinition { Height = GridLength.Auto },
                 new RowDefinition { Height = GridLength.Auto }
             }
         };
@@ -231,6 +232,85 @@ public partial class SubtitleDraftWindow
         actionPanel.Children.Add(txtStatus);
 
         headerGrid.Add(actionPanel, 1, 0);
+
+        // Row 2: Stems Export Toolbar (Vocal & Background)
+        var exportPanel = new WrapPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 6, 0, 0)
+        };
+
+        var lblStems = new TextBlock
+        {
+            Text = "🎧 Stems Export:",
+            FontSize = 11,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = new SolidColorBrush(Color.Parse("#E0E0E0")),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0)
+        };
+
+        var chkVocal = new CheckBox
+        {
+            Content = "🎙️ Vocal (.wav)",
+            FontSize = 11,
+            Foreground = Brushes.White,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 10, 0),
+            [!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.ChkExportVocal)) { Mode = BindingMode.TwoWay }
+        };
+
+        var chkBackground = new CheckBox
+        {
+            Content = "🎹 Background / Beat (.wav)",
+            FontSize = 11,
+            Foreground = Brushes.White,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 10, 0),
+            [!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.ChkExportBackground)) { Mode = BindingMode.TwoWay }
+        };
+
+        var btnExportFolder = UiUtil.MakeButton("📁 Folder...", vm.BrowseExportFolderCommand);
+        btnExportFolder.FontSize = 10.5;
+        btnExportFolder.Padding = new Thickness(8, 2);
+        btnExportFolder.Height = 26;
+        btnExportFolder.Margin = new Thickness(0, 0, 4, 0);
+
+        var btnOpenFolder = UiUtil.MakeButton("📂 Open", vm.OpenExportFolderCommand);
+        btnOpenFolder.FontSize = 10.5;
+        btnOpenFolder.Padding = new Thickness(8, 2);
+        btnOpenFolder.Height = 26;
+        btnOpenFolder.Margin = new Thickness(0, 0, 8, 0);
+
+        var btnStemsOnly = UiUtil.MakeButton("⚡ Separate Stems Only", vm.ExportStemsOnlyCommand);
+        btnStemsOnly.FontSize = 10.5;
+        btnStemsOnly.FontWeight = FontWeight.SemiBold;
+        btnStemsOnly.Padding = new Thickness(10, 2);
+        btnStemsOnly.Height = 26;
+        btnStemsOnly.Background = new SolidColorBrush(Color.Parse("#005A9E"));
+        btnStemsOnly.Foreground = Brushes.White;
+        btnStemsOnly.Margin = new Thickness(0, 0, 8, 0);
+
+        var txtFolderHint = new TextBlock
+        {
+            FontSize = 10.5,
+            Foreground = new SolidColorBrush(Color.Parse("#888888")),
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 320,
+            [!TextBlock.TextProperty] = new Binding(nameof(vm.DisplayExportFolder))
+        };
+
+        exportPanel.Children.Add(lblStems);
+        exportPanel.Children.Add(chkVocal);
+        exportPanel.Children.Add(chkBackground);
+        exportPanel.Children.Add(btnExportFolder);
+        exportPanel.Children.Add(btnOpenFolder);
+        exportPanel.Children.Add(btnStemsOnly);
+        exportPanel.Children.Add(txtFolderHint);
+
+        headerGrid.Add(exportPanel, 2, 0);
         headerBorder.Child = headerGrid;
         mainGrid.Add(headerBorder, 0, 0);
 

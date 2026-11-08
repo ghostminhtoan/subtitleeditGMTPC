@@ -102,6 +102,8 @@ public static class AutoKaraokeTranscriptService
         string mediaPath,
         string lyricsText,
         string langCode,
+        string? exportVocalPath,
+        string? exportBackgroundPath,
         IProgress<(double Percent, string Message)>? progress,
         Action<string>? logAction,
         CancellationToken cancellationToken)
@@ -133,11 +135,25 @@ public static class AutoKaraokeTranscriptService
 
         await File.WriteAllTextAsync(tempLyrics, lyricsText, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
 
-        var arguments = $"\"{scriptPath}\" --input \"{mediaPath}\" --lyrics \"{tempLyrics}\" --output \"{tempAss}\" --lang \"{langCode}\" --ffmpeg \"{ffmpegExe}\"";
+        var argsBuilder = new StringBuilder();
+        argsBuilder.Append($"\"{scriptPath}\" --input \"{mediaPath}\" --lyrics \"{tempLyrics}\" --output \"{tempAss}\" --lang \"{langCode}\" --ffmpeg \"{ffmpegExe}\"");
+
+        if (!string.IsNullOrWhiteSpace(exportVocalPath))
+        {
+            argsBuilder.Append($" --export-vocal \"{exportVocalPath}\"");
+        }
+        if (!string.IsNullOrWhiteSpace(exportBackgroundPath))
+        {
+            argsBuilder.Append($" --export-background \"{exportBackgroundPath}\"");
+        }
+
+        var arguments = argsBuilder.ToString();
 
         logAction?.Invoke($"[INFO] Python: {pythonExe}");
         logAction?.Invoke($"[INFO] FFmpeg: {ffmpegExe}");
         logAction?.Invoke($"[INFO] Script: {scriptPath}");
+        if (!string.IsNullOrWhiteSpace(exportVocalPath)) logAction?.Invoke($"[INFO] Export Vocal: {exportVocalPath}");
+        if (!string.IsNullOrWhiteSpace(exportBackgroundPath)) logAction?.Invoke($"[INFO] Export Background: {exportBackgroundPath}");
         logAction?.Invoke($"[INFO] Starting process...");
 
         var startInfo = new ProcessStartInfo
@@ -226,5 +242,123 @@ public static class AutoKaraokeTranscriptService
         }
 
         return assContent;
+    }
+
+    public static async Task RunExportStemsOnlyAsync(
+        string mediaPath,
+        string vocalPath,
+        string backgroundPath,
+        IProgress<(double Percent, string Message)>? progress,
+        Action<string>? logAction,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(mediaPath) || !File.Exists(mediaPath))
+        {
+            throw new FileNotFoundException("Input video or audio file not found.", mediaPath);
+        }
+
+        var pythonExe = FindPythonExecutable();
+        var ffmpegExe = FindFfmpegExecutable();
+        var scriptPath = FindEngineScript();
+
+        if (string.IsNullOrEmpty(scriptPath) || !File.Exists(scriptPath))
+        {
+            throw new FileNotFoundException("Cannot find engine script 'auto_karaoke_engine.py' in tools/karaoke_aligner folder.");
+        }
+
+        var argsBuilder = new StringBuilder();
+        argsBuilder.Append($"\"{scriptPath}\" --input \"{mediaPath}\" --stems-only --ffmpeg \"{ffmpegExe}\"");
+
+        if (!string.IsNullOrWhiteSpace(vocalPath))
+        {
+            argsBuilder.Append($" --export-vocal \"{vocalPath}\"");
+        }
+        if (!string.IsNullOrWhiteSpace(backgroundPath))
+        {
+            argsBuilder.Append($" --export-background \"{backgroundPath}\"");
+        }
+
+        var arguments = argsBuilder.ToString();
+
+        logAction?.Invoke($"[INFO] Python: {pythonExe}");
+        logAction?.Invoke($"[INFO] FFmpeg: {ffmpegExe}");
+        logAction?.Invoke($"[INFO] Script: {scriptPath}");
+        if (!string.IsNullOrWhiteSpace(vocalPath)) logAction?.Invoke($"[INFO] Target Vocal: {vocalPath}");
+        if (!string.IsNullOrWhiteSpace(backgroundPath)) logAction?.Invoke($"[INFO] Target Background: {backgroundPath}");
+        logAction?.Invoke($"[INFO] Starting Demucs stems separation...");
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = pythonExe,
+            Arguments = arguments,
+            WorkingDirectory = Path.GetDirectoryName(scriptPath) ?? string.Empty,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        startInfo.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+        startInfo.EnvironmentVariables["PYTHONUTF8"] = "1";
+
+        using var process = new Process { StartInfo = startInfo };
+        var errorBuilder = new StringBuilder();
+
+        process.OutputDataReceived += (_, e) =>
+        {
+            if (string.IsNullOrWhiteSpace(e.Data)) return;
+
+            var line = e.Data.Trim();
+            if (line.StartsWith("PROGRESS:", StringComparison.OrdinalIgnoreCase))
+            {
+                var parts = line.Split(':', 3);
+                if (parts.Length >= 3 && double.TryParse(parts[1], out var pct))
+                {
+                    progress?.Report((pct, parts[2]));
+                    logAction?.Invoke($"[{pct:0}%] {parts[2]}");
+                    return;
+                }
+            }
+
+            logAction?.Invoke(line);
+        };
+
+        process.ErrorDataReceived += (_, e) =>
+        {
+            if (string.IsNullOrWhiteSpace(e.Data)) return;
+            errorBuilder.AppendLine(e.Data);
+            logAction?.Invoke($"[DEBUG] {e.Data}");
+        };
+
+        process.Start();
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(true);
+                }
+            }
+            catch
+            {
+                // Ignore kill errors on cancel
+            }
+            throw;
+        }
+
+        if (process.ExitCode != 0)
+        {
+            var err = errorBuilder.ToString();
+            throw new InvalidOperationException($"Stems separation failed (Exit code {process.ExitCode}): {err}");
+        }
     }
 }

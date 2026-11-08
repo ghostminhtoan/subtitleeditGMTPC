@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -22,10 +23,24 @@ public partial class SubtitleDraftViewModel
     [ObservableProperty] private string _txtAutoKaraokeLog = string.Empty;
     [ObservableProperty] private double _autoKaraokeProgress;
     [ObservableProperty] private bool _isAutoKaraokeRunning;
-    [ObservableProperty] private int _selectedAutoKaraokeLangIndex; // 0: English, 1: Vietnamese
+    [ObservableProperty] private int _selectedAutoKaraokeLangIndex; // 0: Auto, 1: English, 2: Vietnamese, 3: Japanese
     [ObservableProperty] private string _autoKaraokeStatus = "Ready";
     [ObservableProperty] private string _txtAutoKaraokeLyricsCount = "0 lines | 0 chars";
     [ObservableProperty] private string _txtAutoKaraokeOutputCount = "0 lines";
+
+    // --- EXPORT STEMS (VOCAL & BACKGROUND) ---
+    [ObservableProperty] private bool _chkExportVocal;
+    [ObservableProperty] private bool _chkExportBackground;
+    [ObservableProperty] private string _txtExportFolder = string.Empty;
+
+    public string DisplayExportFolder => string.IsNullOrWhiteSpace(TxtExportFolder)
+        ? "(Default: Same folder as Media file)"
+        : TxtExportFolder;
+
+    partial void OnTxtExportFolderChanged(string value)
+    {
+        OnPropertyChanged(nameof(DisplayExportFolder));
+    }
 
     private CancellationTokenSource? _autoKaraokeCts;
     public string? CurrentLoadedVideoFileName { get; set; }
@@ -109,6 +124,149 @@ public partial class SubtitleDraftViewModel
     }
 
     [RelayCommand]
+    private async Task BrowseExportFolderAsync()
+    {
+        if (Window?.StorageProvider is not { } storage) return;
+
+        var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Select Export Folder for Vocal & Background Tracks"
+        });
+
+        if (folders.Count > 0)
+        {
+            TxtExportFolder = folders[0].Path.LocalPath;
+            ShowToast($"Export folder: {Path.GetFileName(TxtExportFolder)}");
+        }
+    }
+
+    [RelayCommand]
+    private void OpenExportFolder()
+    {
+        var folder = !string.IsNullOrWhiteSpace(TxtExportFolder) && Directory.Exists(TxtExportFolder)
+            ? TxtExportFolder
+            : (!string.IsNullOrWhiteSpace(TxtAutoKaraokeMediaFile) ? Path.GetDirectoryName(TxtAutoKaraokeMediaFile) : null);
+
+        if (!string.IsNullOrEmpty(folder) && Directory.Exists(folder))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = folder,
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex)
+            {
+                ShowToast($"Cannot open folder: {ex.Message}");
+            }
+        }
+        else
+        {
+            ShowToast("Target folder does not exist yet!");
+        }
+    }
+
+    [RelayCommand]
+    private async Task ExportStemsOnlyAsync()
+    {
+        if (string.IsNullOrWhiteSpace(TxtAutoKaraokeMediaFile) || !File.Exists(TxtAutoKaraokeMediaFile))
+        {
+            ShowToast("Please select a Video or Audio file first!");
+            return;
+        }
+
+        var targetFolder = !string.IsNullOrWhiteSpace(TxtExportFolder)
+            ? TxtExportFolder
+            : Path.GetDirectoryName(TxtAutoKaraokeMediaFile) ?? Path.GetTempPath();
+
+        Directory.CreateDirectory(targetFolder);
+        var baseName = Path.GetFileNameWithoutExtension(TxtAutoKaraokeMediaFile);
+        var vocalPath = Path.Combine(targetFolder, $"{baseName}_vocal.wav");
+        var bgPath = Path.Combine(targetFolder, $"{baseName}_background.wav");
+
+        IsAutoKaraokeRunning = true;
+        AutoKaraokeProgress = 0;
+        TxtAutoKaraokeLog = string.Empty;
+        AutoKaraokeStatus = "Separating Vocal & Background...";
+
+        _autoKaraokeCts = new CancellationTokenSource();
+        var token = _autoKaraokeCts.Token;
+
+        var sbLog = new StringBuilder();
+        void AppendLog(string msg)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                sbLog.AppendLine(msg);
+                TxtAutoKaraokeLog = sbLog.ToString();
+            });
+        }
+
+        var progress = new Progress<(double Percent, string Message)>(p =>
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                AutoKaraokeProgress = p.Percent;
+                AutoKaraokeStatus = p.Message;
+            });
+        });
+
+        try
+        {
+            AppendLog($"[*] Starting Vocal & Background separation (Demucs AI)...");
+            AppendLog($"[*] Media: {TxtAutoKaraokeMediaFile}");
+            AppendLog($"[*] Target Vocal: {vocalPath}");
+            AppendLog($"[*] Target Background: {bgPath}");
+
+            await AutoKaraokeTranscriptService.RunExportStemsOnlyAsync(
+                TxtAutoKaraokeMediaFile,
+                vocalPath,
+                bgPath,
+                progress,
+                AppendLog,
+                token).ConfigureAwait(false);
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                AutoKaraokeProgress = 100;
+                AutoKaraokeStatus = "Separation completed! Vocal & Background exported.";
+                AppendLog($"[✓] Saved Vocal to: {vocalPath}");
+                AppendLog($"[✓] Saved Background to: {bgPath}");
+                ShowToast("Exported Vocal & Background successfully!");
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                AutoKaraokeStatus = "Separation cancelled.";
+                AppendLog("[!] Process was cancelled by user.");
+                ShowToast("Separation was cancelled.");
+            });
+        }
+        catch (Exception ex)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                AutoKaraokeStatus = $"Error: {ex.Message}";
+                AppendLog($"[ERROR] {ex}");
+                ShowToast($"Error: {ex.Message}");
+            });
+        }
+        finally
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                IsAutoKaraokeRunning = false;
+            });
+            _autoKaraokeCts?.Dispose();
+            _autoKaraokeCts = null;
+        }
+    }
+
+    [RelayCommand]
     private async Task StartAutoKaraokeAsync()
     {
         if (string.IsNullOrWhiteSpace(TxtAutoKaraokeMediaFile) || !File.Exists(TxtAutoKaraokeMediaFile))
@@ -159,6 +317,28 @@ public partial class SubtitleDraftViewModel
             });
         });
 
+        // Determine stem export paths if user checked the boxes
+        string? exportVocalPath = null;
+        string? exportBackgroundPath = null;
+        if (ChkExportVocal || ChkExportBackground)
+        {
+            var targetFolder = !string.IsNullOrWhiteSpace(TxtExportFolder)
+                ? TxtExportFolder
+                : Path.GetDirectoryName(TxtAutoKaraokeMediaFile) ?? Path.GetTempPath();
+
+            Directory.CreateDirectory(targetFolder);
+            var baseName = Path.GetFileNameWithoutExtension(TxtAutoKaraokeMediaFile);
+
+            if (ChkExportVocal)
+            {
+                exportVocalPath = Path.Combine(targetFolder, $"{baseName}_vocal.wav");
+            }
+            if (ChkExportBackground)
+            {
+                exportBackgroundPath = Path.Combine(targetFolder, $"{baseName}_background.wav");
+            }
+        }
+
         try
         {
             var langName = langCode switch
@@ -168,14 +348,18 @@ public partial class SubtitleDraftViewModel
                 "en" => "English",
                 _ => "Auto Detect (Recommended)"
             };
-            AppendLog($"[*] Starting Auto Karaoke Transcript pipeline (Youka-style)...");
+            AppendLog($"[*] Starting Auto Karaoke Transcript pipeline (3-Tier Hierarchical)...");
             AppendLog($"[*] File: {TxtAutoKaraokeMediaFile}");
             AppendLog($"[*] Language: {langName}");
+            if (exportVocalPath != null) AppendLog($"[*] Export Vocal: {exportVocalPath}");
+            if (exportBackgroundPath != null) AppendLog($"[*] Export Background: {exportBackgroundPath}");
 
             var assResult = await AutoKaraokeTranscriptService.RunAutoKaraokeAsync(
                 TxtAutoKaraokeMediaFile,
                 TxtAutoKaraokeLyricsInput,
                 langCode,
+                exportVocalPath,
+                exportBackgroundPath,
                 progress,
                 AppendLog,
                 token).ConfigureAwait(false);
@@ -185,7 +369,14 @@ public partial class SubtitleDraftViewModel
                 TxtAutoKaraokeOutput = assResult;
                 AutoKaraokeProgress = 100;
                 AutoKaraokeStatus = "Completed 100%! Karaoke ASS subtitle generated.";
-                ShowToast("Auto Karaoke synchronization completed!");
+                if (exportVocalPath != null || exportBackgroundPath != null)
+                {
+                    ShowToast("Auto Karaoke synchronization & Stems export completed!");
+                }
+                else
+                {
+                    ShowToast("Auto Karaoke synchronization completed!");
+                }
             });
         }
         catch (OperationCanceledException)

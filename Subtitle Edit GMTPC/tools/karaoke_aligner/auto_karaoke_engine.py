@@ -235,34 +235,28 @@ def format_ass_time(seconds):
     secs = seconds % 60
     return f"{hours}:{minutes:02d}:{secs:05.2f}"
 
-def run_karaoke_pipeline(input_media, lyrics_path, output_ass, lang="auto", ffmpeg_path="ffmpeg"):
+def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="auto", ffmpeg_path="ffmpeg",
+                         export_vocal=None, export_background=None, stems_only=False):
     """
-    3-Tier Hierarchical Auto Karaoke Pipeline:
-      1. Stage 1 (Sentence-Level): Detect song sections / major interludes via vocal RMS & DP,
+    3-Tier Hierarchical Auto Karaoke Pipeline with Vocal/Background Stems Export:
+      1. Vocal Separation: Demucs AI extracts high-fidelity vocals & no_vocals (background).
+      2. Optional Stems Export: Save vocal track and background/instrumental track to user destinations.
+      3. Stage 1 (Sentence-Level): Detect song sections / major interludes via vocal RMS & DP,
          run section-level acoustic CTC Trellis to fix exact sentence boundaries without interlude-stretching.
-      2. Stage 2 (Word-Level): Within each fixed sentence, determine start & end of each word.
-      3. Stage 3 (Syllable-Level): Within each fixed word duration, distribute centiseconds to syllables,
+      4. Stage 2 (Word-Level): Within each fixed sentence, determine start & end of each word.
+      5. Stage 3 (Syllable-Level): Within each fixed word duration, distribute centiseconds to syllables,
          capping sokuon and guaranteeing sum(\\k) == total_word_cs.
     """
-    with open(lyrics_path, "r", encoding="utf-8") as f:
-        raw_lines = [l.strip() for l in f.readlines() if l.strip()]
-    full_lyrics_text = " ".join(raw_lines)
-
-    detected = detect_language(full_lyrics_text)
-    if lang == "auto" or (lang == "en" and detected in ("ja", "vi")):
-        if detected != lang:
-            print(f"[!] Language auto-detected/corrected from '{lang}' to '{detected}' based on lyrics content.", flush=True)
-            lang = detected
-
-    temp_dir = os.path.join(os.path.dirname(output_ass), "_temp_karaoke_" + str(os.getpid()))
+    temp_dir = os.path.join(os.path.dirname(output_ass) if output_ass else os.path.dirname(os.path.abspath(input_media)),
+                            "_temp_karaoke_" + str(os.getpid()))
     os.makedirs(temp_dir, exist_ok=True)
     
     try:
-        log_progress(5, "Extracting audio from media file...")
-        raw_16k_wav = os.path.join(temp_dir, "extracted_16k.wav")
+        log_progress(5, "Extracting audio from media file (44.1kHz stereo)...")
+        raw_audio_wav = os.path.join(temp_dir, "extracted_audio.wav")
         cmd_extract = [
             ffmpeg_path, "-y", "-i", input_media,
-            "-vn", "-ar", "16000", "-ac", "1", raw_16k_wav
+            "-vn", "-ar", "44100", "-ac", "2", raw_audio_wav
         ]
         subprocess.run(cmd_extract, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
@@ -271,7 +265,7 @@ def run_karaoke_pipeline(input_media, lyrics_path, output_ass, lang="auto", ffmp
         cmd_demucs = [
             sys.executable, "-m", "demucs",
             "--two-stems=vocals", "-d", "cuda" if torch.cuda.is_available() else "cpu",
-            "-o", separated_dir, raw_16k_wav
+            "-o", separated_dir, raw_audio_wav
         ]
         proc = subprocess.Popen(cmd_demucs, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         for line in proc.stdout:
@@ -281,17 +275,66 @@ def run_karaoke_pipeline(input_media, lyrics_path, output_ass, lang="auto", ffmp
                 log_progress(p_val, f"Separating vocals: {m.group(1)}%")
         proc.wait()
 
-        vocals_raw = os.path.join(separated_dir, "htdemucs", "extracted_16k", "vocals.wav")
+        vocals_raw = os.path.join(separated_dir, "htdemucs", "extracted_audio", "vocals.wav")
+        no_vocals_raw = os.path.join(separated_dir, "htdemucs", "extracted_audio", "no_vocals.wav")
+
+        # Fallback if htdemucs folder name varies
         if not os.path.exists(vocals_raw):
-            log_progress(60, "Using extracted audio directly...")
-            clean_vocals_16k = raw_16k_wav
+            for root, dirs, files in os.walk(separated_dir):
+                if "vocals.wav" in files:
+                    vocals_raw = os.path.join(root, "vocals.wav")
+                if "no_vocals.wav" in files:
+                    no_vocals_raw = os.path.join(root, "no_vocals.wav")
+
+        # --- EXPORT VOCAL STEM IF REQUESTED ---
+        if export_vocal and os.path.exists(vocals_raw):
+            log_progress(61, f"Exporting vocal track to: {os.path.basename(export_vocal)}...")
+            os.makedirs(os.path.dirname(os.path.abspath(export_vocal)), exist_ok=True)
+            subprocess.run([ffmpeg_path, "-y", "-i", vocals_raw, export_vocal],
+                           check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            print(f"[✓] Exported Vocal Track: {export_vocal}", flush=True)
+
+        # --- EXPORT BACKGROUND / INSTRUMENTAL STEM IF REQUESTED ---
+        if export_background and os.path.exists(no_vocals_raw):
+            log_progress(63, f"Exporting background track to: {os.path.basename(export_background)}...")
+            os.makedirs(os.path.dirname(os.path.abspath(export_background)), exist_ok=True)
+            subprocess.run([ffmpeg_path, "-y", "-i", no_vocals_raw, export_background],
+                           check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            print(f"[✓] Exported Background Track: {export_background}", flush=True)
+
+        # If stems-only mode was requested, we are done
+        if stems_only:
+            log_progress(100, "Vocal and Background separation complete!")
+            print("[✓] Stems separation completed successfully.", flush=True)
+            return
+
+        if not lyrics_path or not os.path.exists(lyrics_path):
+            raise ValueError("Lyrics file is required for Karaoke alignment mode.")
+        if not output_ass:
+            raise ValueError("Output ASS path is required for Karaoke alignment mode.")
+
+        with open(lyrics_path, "r", encoding="utf-8") as f:
+            raw_lines = [l.strip() for l in f.readlines() if l.strip()]
+        full_lyrics_text = " ".join(raw_lines)
+
+        detected = detect_language(full_lyrics_text)
+        if lang == "auto" or (lang == "en" and detected in ("ja", "vi")):
+            if detected != lang:
+                print(f"[!] Language auto-detected/corrected from '{lang}' to '{detected}' based on lyrics content.", flush=True)
+                lang = detected
+
+        if not os.path.exists(vocals_raw):
+            log_progress(65, "Using extracted audio directly...")
+            clean_vocals_16k = os.path.join(temp_dir, "vocals_16k.wav")
+            subprocess.run([ffmpeg_path, "-y", "-i", raw_audio_wav, "-vn", "-ar", "16000", "-ac", "1", clean_vocals_16k],
+                           check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         else:
-            log_progress(60, "Normalizing vocal audio...")
+            log_progress(65, "Normalizing vocal audio for alignment (16kHz mono)...")
             clean_vocals_16k = os.path.join(temp_dir, "vocals_16k.wav")
             subprocess.run([ffmpeg_path, "-y", "-i", vocals_raw, "-vn", "-ar", "16000", "-ac", "1", clean_vocals_16k],
                            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
-        log_progress(65, "Loading acoustic forced alignment model...")
+        log_progress(68, "Loading acoustic forced alignment model...")
         device = "cuda" if torch.cuda.is_available() else "cpu"
         if lang == "en":
             model_name = "facebook/wav2vec2-base-960h"
@@ -351,7 +394,7 @@ def run_karaoke_pipeline(input_media, lyrics_path, output_ass, lang="auto", ffmp
             line_moras.append(max(1, l_mora_count))
 
         # --- TIER 1: STAGE 1 (SENTENCE-LEVEL ALIGNMENT) ---
-        log_progress(70, "[Stage 1/3] Detecting song sections and musical interludes...")
+        log_progress(72, "[Stage 1/3] Detecting song sections and musical interludes...")
         total_audio_dur = len(waveform) / sample_rate
         hop_rms = int(0.05 * sample_rate)
         win_rms = int(0.10 * sample_rate)
@@ -692,12 +735,24 @@ def run_karaoke_pipeline(input_media, lyrics_path, output_ass, lang="auto", ffmp
             pass
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Subtitle Edit GMTPC Auto Karaoke Aligner Engine (3-Tier Hierarchical)")
+    parser = argparse.ArgumentParser(description="Subtitle Edit GMTPC Auto Karaoke Aligner Engine (3-Tier Hierarchical with Stems Export)")
     parser.add_argument("--input", required=True, help="Input media file (video or audio)")
-    parser.add_argument("--lyrics", required=True, help="Input text lyrics file")
-    parser.add_argument("--output", required=True, help="Output .ass file")
+    parser.add_argument("--lyrics", default=None, help="Input text lyrics file")
+    parser.add_argument("--output", default=None, help="Output .ass file")
     parser.add_argument("--lang", default="auto", choices=["auto", "en", "vi", "ja"], help="Language: auto, en, vi or ja")
     parser.add_argument("--ffmpeg", default="ffmpeg", help="Path to ffmpeg executable")
+    parser.add_argument("--export-vocal", default=None, help="Path to export extracted vocal file")
+    parser.add_argument("--export-background", default=None, help="Path to export background/instrumental file")
+    parser.add_argument("--stems-only", action="store_true", help="Only separate and export vocal/background without lyrics alignment")
     args = parser.parse_args()
 
-    run_karaoke_pipeline(args.input, args.lyrics, args.output, args.lang, args.ffmpeg)
+    run_karaoke_pipeline(
+        input_media=args.input,
+        lyrics_path=args.lyrics,
+        output_ass=args.output,
+        lang=args.lang,
+        ffmpeg_path=args.ffmpeg,
+        export_vocal=args.export_vocal,
+        export_background=args.export_background,
+        stems_only=args.stems_only
+    )
