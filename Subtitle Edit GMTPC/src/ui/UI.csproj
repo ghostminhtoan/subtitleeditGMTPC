@@ -11,6 +11,7 @@
 		<RootNamespace>Nikse.SubtitleEdit</RootNamespace>
 		<AllowUnsafeBlocks>True</AllowUnsafeBlocks>
 		<ApplicationIcon>SE.ico</ApplicationIcon>
+		<IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
 	</PropertyGroup>
 	<ItemGroup>
 	  <AvaloniaXaml Remove="Assets\Themes\**" />

@@ -24,7 +24,7 @@ Tài liệu quy tắc và luồng xử lý bắt buộc cho dự án Subtitle Ed
   - `src/libuilogic/LibUiLogic.csproj`: Logic dùng chung cho UI.
   - `src/ui/UI.csproj`: Giao diện người dùng Avalonia chính (`SubtitleEdit.exe`).
 - Build & Publish command:
-  `dotnet publish "Subtitle Edit GMTPC/src/ui/UI.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugSymbols=false -p:DebugType=none -o "./Subtitle Edit GMTPC/publish/"`
+  `dotnet publish "Subtitle Edit GMTPC/src/ui/UI.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugSymbols=false -p:DebugType=none -o "./Subtitle Edit GMTPC/publish/"`
 
 ## 3. Tiêu chuẩn giao diện & Menu
 - Xây dựng UI bằng C# code thông qua helper `UiUtil` (theo đúng chuẩn hiện có của Subtitle Edit: `UiUtil.MakeLabel`, `UiUtil.MakeTextBox`, `UiUtil.MakeButtonBrowse`, `UiUtil.MakeButtonBar`, `Grid`, `StackPanel`...).
