@@ -658,6 +658,7 @@ namespace Nikse.SubtitleEdit
                         {
                             lifetime.MainWindow = mainWindow;
                             mainWindow.Show();
+                            mainWindow.Activate();
                             splash.Close();
                         }
                     });

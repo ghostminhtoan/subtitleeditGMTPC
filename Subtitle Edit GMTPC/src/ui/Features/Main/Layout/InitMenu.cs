@@ -917,6 +917,17 @@ public static class InitMenu
                     Command = vm.VideoRedockControlsCommand,
                     [!MenuItem.IsVisibleProperty] = new Binding(nameof(vm.AreVideoControlsUndocked)),
                 },
+                new Separator(),
+                new MenuItem
+                {
+                    Header = "Download mpv...",
+                    Command = vm.DownloadMpvCommand,
+                },
+                new MenuItem
+                {
+                    Header = "Download FFmpeg...",
+                    Command = vm.DownloadFfmpegCommand,
+                },
 
                 menuItemVideoMore,
             },
@@ -1015,6 +1026,17 @@ public static class InitMenu
                 {
                     Header = l.CheckForUpdates,
                     Command = vm.ShowCheckForUpdatesCommand,
+                },
+                new Separator(),
+                new MenuItem
+                {
+                    Header = "Download mpv...",
+                    Command = vm.DownloadMpvCommand,
+                },
+                new MenuItem
+                {
+                    Header = "Download FFmpeg...",
+                    Command = vm.DownloadFfmpegCommand,
                 },
                 new Separator(),
                 new MenuItem

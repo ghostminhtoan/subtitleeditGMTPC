@@ -756,13 +756,14 @@ public partial class SubtitleDraftViewModel
 
                     if (sw.ElapsedMilliseconds > 250 || totalRead == totalBytes)
                     {
-                        var pct = (double)totalRead / totalBytes * 100.0;
+                        var downloadPct = (double)totalRead / totalBytes * 100.0;
+                        var overallPct = downloadPct * 0.70;
                         var curMb = totalRead / (1024.0 * 1024.0);
                         var totMb = totalBytes / (1024.0 * 1024.0);
                         await Dispatcher.UIThread.InvokeAsync(() =>
                         {
-                            AutoKaraokeProgress = pct;
-                            AutoKaraokeStatus = $"Đang tải AutoKaraoke AI: {curMb:0.0} / {totMb:0.0} MB ({pct:0}%)";
+                            AutoKaraokeProgress = overallPct;
+                            AutoKaraokeStatus = $"[1/2 Tải về] AutoKaraoke AI: {curMb:0.0} / {totMb:0.0} MB ({downloadPct:0}%)";
                         });
                         sw.Restart();
                     }
@@ -777,10 +778,12 @@ public partial class SubtitleDraftViewModel
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                AutoKaraokeStatus = "Đang giải nén AutoKaraoke AI (vui lòng chờ trong giây lát)...";
+                AutoKaraokeProgress = 70;
+                AutoKaraokeStatus = "[2/2 Giải nén] Đang chuẩn bị giải nén AutoKaraoke AI (70%)...";
                 TxtAutoKaraokeLog += "[*] Đang giải nén AutoKaraoke AI vào thư mục .portable\\AutoKaraoke...\n";
             });
 
+            var extractStep = 0;
             await Task.Run(() =>
             {
                 Unpacker.Extract7Zip(
@@ -788,7 +791,17 @@ public partial class SubtitleDraftViewModel
                     portableDir,
                     string.Empty,
                     _autoKaraokeCts,
-                    text => Dispatcher.UIThread.Post(() => AutoKaraokeStatus = text));
+                    text =>
+                    {
+                        Interlocked.Increment(ref extractStep);
+                        var estExtractPct = Math.Min(98.0, 70.0 + (extractStep * 0.15));
+                        var cleanText = text.Length > 45 ? "..." + text.Substring(text.Length - 42) : text;
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            AutoKaraokeProgress = estExtractPct;
+                            AutoKaraokeStatus = $"[2/2 Giải nén {estExtractPct:0}%] {cleanText}";
+                        });
+                    });
             }, token).ConfigureAwait(false);
 
             try
@@ -800,8 +813,8 @@ public partial class SubtitleDraftViewModel
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 AutoKaraokeProgress = 100;
-                AutoKaraokeStatus = "AutoKaraoke AI đã được cài đặt thành công!";
-                TxtAutoKaraokeLog += "[✓] Cài đặt AutoKaraoke AI thành công! Bạn có thể sử ngay.\n";
+                AutoKaraokeStatus = "Hoàn tất 100%! AutoKaraoke AI đã sẵn sàng sử dụng.";
+                TxtAutoKaraokeLog += "[✓] Cài đặt AutoKaraoke AI thành công! Bạn có thể sử dụng ngay.\n";
                 ShowToast("AutoKaraoke AI đã cài đặt thành công!");
             });
         }

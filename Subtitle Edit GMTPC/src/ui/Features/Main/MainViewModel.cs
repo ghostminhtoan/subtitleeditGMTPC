@@ -3131,6 +3131,29 @@ public partial class MainViewModel :
     }
 
     [RelayCommand]
+    private async Task DownloadMpv()
+    {
+        var result = await ShowDialogAsync<DownloadLibMpvWindow, DownloadLibMpvViewModel>();
+        if (!string.IsNullOrEmpty(result.LibMpvFileName))
+        {
+            InitializeLibMpv();
+            SetLayout(Se.Settings.General.LayoutNumber);
+            ShowStatus("mpv downloaded and installed successfully!");
+        }
+    }
+
+    [RelayCommand]
+    private async Task DownloadFfmpeg()
+    {
+        var result = await ShowDialogAsync<DownloadFfmpegWindow, DownloadFfmpegViewModel>();
+        if (!string.IsNullOrEmpty(result.FfmpegFileName))
+        {
+            FfmpegHelper.SetFfmpegPath(result.FfmpegFileName);
+            ShowStatus("FFmpeg downloaded and installed successfully!");
+        }
+    }
+
+    [RelayCommand]
     private void CommandFileNewWindow()
     {
         // Opens another independent editor window inside this same process, so all windows
@@ -30153,39 +30176,18 @@ public partial class MainViewModel :
             Layout.InitNativeMacMenu.Sync(this);
         }
 
-        if (OperatingSystem.IsWindows() && string.IsNullOrEmpty(Se.Settings.General.LibMpvPath))
+        Dispatcher.UIThread.Post(async void () =>
         {
-            Dispatcher.UIThread.Post(async void () =>
+            try
             {
-                try
-                {
-                    var answer = await MessageBox.Show(
-                        Window!,
-                        "Download mpv?",
-                        $"{Environment.NewLine}\"Subtitle Edit\" requires mpv to play video/audio.{Environment.NewLine}{Environment.NewLine}Download and use mpv?",
-                        MessageBoxButtons.YesNoCancel,
-                        MessageBoxIcon.Question);
-
-                    if (answer != MessageBoxResult.Yes)
-                    {
-                        return;
-                    }
-
-                    var result =
-                        await ShowDialogAsync<DownloadLibMpvWindow, DownloadLibMpvViewModel>();
-
-                    if (!string.IsNullOrEmpty(result.LibMpvFileName))
-                    {
-                        InitializeLibMpv();
-                        SetLayout(Se.Settings.General.LayoutNumber);
-                    }
-                }
-                catch (Exception e)
-                {
-                    Se.LogError(e);
-                }
-            }, DispatcherPriority.Background);
-        }
+                await Task.Delay(400);
+                await CheckRequiredMediaBinariesAsync();
+            }
+            catch (Exception e)
+            {
+                Se.LogError(e);
+            }
+        });
 
         if (AudioVisualizer != null)
         {
@@ -30371,6 +30373,63 @@ public partial class MainViewModel :
                 }
             });
         });
+    }
+
+    private async Task CheckRequiredMediaBinariesAsync()
+    {
+        if (Window == null) return;
+
+        // 1. Kiểm tra mpv trên Windows
+        if (OperatingSystem.IsWindows())
+        {
+            var isLibMpvMissing = (string.IsNullOrWhiteSpace(Se.Settings.General.LibMpvPath) || !File.Exists(Se.Settings.General.LibMpvPath)) &&
+                                  !File.Exists(DownloadLibMpvViewModel.GetLibMpvFileName()) &&
+                                  !File.Exists(Path.Combine(AppContext.BaseDirectory, "libmpv-2.dll"));
+
+            if (isLibMpvMissing)
+            {
+                var answer = await MessageBox.Show(
+                    Window,
+                    "Download mpv?",
+                    $"{Environment.NewLine}\"Subtitle Edit\" requires mpv to play video/audio.{Environment.NewLine}{Environment.NewLine}Download and use mpv?",
+                    MessageBoxButtons.YesNoCancel,
+                    MessageBoxIcon.Question);
+
+                if (answer == MessageBoxResult.Yes)
+                {
+                    var result = await ShowDialogAsync<DownloadLibMpvWindow, DownloadLibMpvViewModel>();
+                    if (!string.IsNullOrEmpty(result.LibMpvFileName))
+                    {
+                        InitializeLibMpv();
+                        SetLayout(Se.Settings.General.LayoutNumber);
+                    }
+                }
+            }
+        }
+
+        // 2. Kiểm tra FFmpeg (waveform, spectrogram, audio extraction, video processing)
+        var isFfmpegMissing = (string.IsNullOrWhiteSpace(Se.Settings.General.FfmpegPath) || !File.Exists(Se.Settings.General.FfmpegPath)) &&
+                              !File.Exists(DownloadFfmpegViewModel.GetFfmpegFileName()) &&
+                              string.IsNullOrWhiteSpace(FfmpegHelper.GetSystemFfmpegPath());
+
+        if (isFfmpegMissing)
+        {
+            var answer = await MessageBox.Show(
+                Window,
+                "Download FFmpeg?",
+                $"{Environment.NewLine}\"Subtitle Edit\" requires FFmpeg for audio waveform, spectrogram, video cut and remux.{Environment.NewLine}{Environment.NewLine}Download and use FFmpeg?",
+                MessageBoxButtons.YesNoCancel,
+                MessageBoxIcon.Question);
+
+            if (answer == MessageBoxResult.Yes)
+            {
+                var result = await ShowDialogAsync<DownloadFfmpegWindow, DownloadFfmpegViewModel>();
+                if (!string.IsNullOrEmpty(result.FfmpegFileName))
+                {
+                    FfmpegHelper.SetFfmpegPath(result.FfmpegFileName);
+                }
+            }
+        }
     }
 
     private static void CheckAndRenameDamagedFiles()
