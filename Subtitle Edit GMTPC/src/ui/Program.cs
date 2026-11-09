@@ -21,6 +21,9 @@ using System;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Nikse.SubtitleEdit.Features.Shared;
 using Nikse.SubtitleEdit.UiLogic.SpellCheck;
 
 namespace Nikse.SubtitleEdit
@@ -51,6 +54,14 @@ namespace Nikse.SubtitleEdit
         [STAThread]
         public static void Main(string[] args)
         {
+            // Single-instance protection against accidental double-clicks when opening the app
+            using var singleInstanceMutex = new Mutex(true, "SubtitleEditGMTPC_SingleInstance_Mutex_App", out bool isFirstInstance);
+            if (!isFirstInstance && (args == null || args.Length == 0))
+            {
+                // App is already launching or running, exit immediately to prevent opening duplicate windows
+                return;
+            }
+
             // Must run before any SkiaSharp.HarfBuzz use so the bundled libHarfBuzzSharp
             // deep-binds its own hb_* symbols and doesn't crash the export shaper on Linux (#11864).
             Nikse.SubtitleEdit.UiLogic.HarfBuzzNativeFix.Apply();
@@ -303,9 +314,8 @@ namespace Nikse.SubtitleEdit
                 }
                 else
                 {
-                    // Window creation (content, scale, macOS menu bar, close-to-exit hook) lives
-                    // in MainWindowFactory, shared with File > New window's extra editor windows.
-                    SetupMainWindow(lifetime);
+                    // Window creation with Splash Screen and Circular Progress Bar
+                    SetupMainWindowWithSplash(lifetime, args);
                 }
 
 #if DEBUG && false
@@ -610,6 +620,60 @@ namespace Nikse.SubtitleEdit
             var collection = new ServiceCollection();
             collection.AddSubtitleEditServices();
             Locator.Services = collection.BuildServiceProvider();
+        }
+
+        private static void SetupMainWindowWithSplash(ClassicDesktopStyleApplicationLifetime lifetime, string[] args)
+        {
+            var splash = new SplashScreenWindow();
+            lifetime.MainWindow = splash;
+
+            lifetime.Startup += (_, e) => ParseStartupArgs(e.Args);
+
+            splash.Loaded += async (_, _) =>
+            {
+                try
+                {
+                    await splash.SetProgressAsync(20, "Khởi tạo môi trường dữ liệu...", "Đang chuẩn bị thư mục .portable...");
+                    await Task.Delay(40);
+
+                    await splash.SetProgressAsync(45, "Nạp cấu hình & từ điển...", "Đang tải thiết lập người dùng...");
+                    await Task.Delay(40);
+
+                    await splash.SetProgressAsync(70, "Nạp ngôn ngữ & bộ định dạng...", "Đang chuẩn bị hơn 300 định dạng phụ đề...");
+                    await Task.Delay(40);
+
+                    await splash.SetProgressAsync(88, "Khởi tạo giao diện chính...", "Đang dựng visual tree Subtitle Edit...");
+                    Window? mainWindow = null;
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        mainWindow = Nikse.SubtitleEdit.Features.Main.Layout.MainWindowFactory.Create(isPrimary: true);
+                    });
+
+                    await splash.SetProgressAsync(100, "Sẵn sàng!", "Đang mở Subtitle Edit GMTPC...");
+                    await Task.Delay(120);
+
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (mainWindow != null)
+                        {
+                            lifetime.MainWindow = mainWindow;
+                            mainWindow.Show();
+                            splash.Close();
+                        }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Se.LogError(ex, "Lỗi trong quá trình hiển thị splash screen");
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        var mw = Nikse.SubtitleEdit.Features.Main.Layout.MainWindowFactory.Create(isPrimary: true);
+                        lifetime.MainWindow = mw;
+                        mw.Show();
+                        try { splash.Close(); } catch { }
+                    });
+                }
+            };
         }
 
         private static void SetupMainWindow(ClassicDesktopStyleApplicationLifetime lifetime)
