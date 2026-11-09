@@ -1,6 +1,9 @@
 # Local portable and runtime data
 .portable/
 *.log
+.edge_profile/
+github_token.txt
+__pycache__/
 Subtitle draft GMTPC CS net 4.8
 Subtitle draft GMTPC CS net 4.8/
 Subtitle draft GMTPC CS
