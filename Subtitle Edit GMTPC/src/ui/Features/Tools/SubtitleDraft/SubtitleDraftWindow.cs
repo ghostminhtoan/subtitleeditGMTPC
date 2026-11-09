@@ -1185,12 +1185,16 @@ public partial class SubtitleDraftWindow : Window
         };
 
         var leftBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        var btnLoadMain = UiUtil.MakeButton("📥 Nạp từ MainWindow", vm.LoadFromMainWindowToOneToTwoCommand);
+        btnLoadMain.FontSize = 10;
+        btnLoadMain.Padding = new Thickness(6, 2);
         var btnPaste = UiUtil.MakeButton("📋 Dán", vm.PasteInputOneToTwoCommand);
         btnPaste.FontSize = 10;
         btnPaste.Padding = new Thickness(6, 2);
         var btnClr = UiUtil.MakeButton("🧹 Xóa", vm.ClearOneToTwoCommand);
         btnClr.FontSize = 10;
         btnClr.Padding = new Thickness(6, 2);
+        leftBtns.Children.Add(btnLoadMain);
         leftBtns.Children.Add(btnPaste);
         leftBtns.Children.Add(btnClr);
 
@@ -1198,11 +1202,15 @@ public partial class SubtitleDraftWindow : Window
         var p1 = WrapPanelBorder("📄 Input ASS Dialogue", tbIn, leftBtns);
 
         var tbOut = CreateEditorTextBox(nameof(vm.TxtOneToTwoStyleOutput), isReadOnly: true, isConsolas: true);
+        var rightBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         var btnCopy = UiUtil.MakeButton("📋 Copy Output", vm.CopyOneToTwoCommand);
         btnCopy.Background = new SolidColorBrush(Color.Parse("#0078D4"));
         btnCopy.Foreground = Brushes.White;
+        var btnSaveAss = UiUtil.MakeButton("💾 Lưu .ASS...", vm.SaveOneToTwoAssCommand);
+        rightBtns.Children.Add(btnCopy);
+        rightBtns.Children.Add(btnSaveAss);
 
-        var p2 = WrapPanelBorder("✅ 2-Style Karaoke Output (Arirang/California)", tbOut, null, btnCopy);
+        var p2 = WrapPanelBorder("✅ 2-Style Karaoke Output (Arirang/California)", tbOut, null, rightBtns);
 
         bodyGrid.Add(p1, 0, 0);
         bodyGrid.Add(p2, 0, 1);

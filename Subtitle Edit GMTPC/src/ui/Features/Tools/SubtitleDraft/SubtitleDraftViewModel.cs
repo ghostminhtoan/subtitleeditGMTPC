@@ -1255,6 +1255,77 @@ public partial class SubtitleDraftViewModel : ObservableObject
     private async Task CopyOneToTwo() => await CopyToClipboard(TxtOneToTwoStyleOutput);
 
     [RelayCommand]
+    private async Task SaveOneToTwoAssAsync()
+    {
+        if (string.IsNullOrWhiteSpace(TxtOneToTwoStyleOutput))
+        {
+            ShowToast("⚠️ Không có nội dung ASS để lưu!");
+            return;
+        }
+
+        if (Window?.StorageProvider is not { } storage) return;
+
+        var suggestedName = !string.IsNullOrWhiteSpace(TxtAutoKaraokeMediaFile)
+            ? Path.GetFileNameWithoutExtension(TxtAutoKaraokeMediaFile) + "_2style.ass"
+            : "karaoke_2style.ass";
+
+        var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Lưu file 2-Style Karaoke ASS",
+            SuggestedFileName = suggestedName,
+            DefaultExtension = "ass",
+            FileTypeChoices = new[]
+            {
+                new FilePickerFileType("Advanced SubStation Alpha (*.ass)") { Patterns = new[] { "*.ass" } },
+                new FilePickerFileType("All Files (*.*)") { Patterns = new[] { "*.*" } }
+            }
+        });
+
+        if (file != null)
+        {
+            var savePath = file.Path.LocalPath;
+            await File.WriteAllTextAsync(savePath, TxtOneToTwoStyleOutput, Encoding.UTF8);
+            ShowToast($"💾 Đã lưu file: {Path.GetFileName(savePath)}");
+        }
+    }
+
+    [RelayCommand]
+    private void LoadFromMainWindowToOneToTwo()
+    {
+        var info = _getMainWindowSubtitleProvider?.Invoke();
+        var sub = info?.Subtitle ?? _lastLoadedSubtitle;
+        if (sub == null || sub.Paragraphs.Count == 0)
+        {
+            ShowToast("⚠️ Không có dòng phụ đề nào trong MainWindow để nạp!");
+            return;
+        }
+
+        string content = string.Empty;
+        try
+        {
+            content = sub.ToText(new AdvancedSubStationAlpha());
+        }
+        catch
+        {
+            // fallback
+        }
+
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            var sb = new StringBuilder();
+            foreach (var p in sub.Paragraphs)
+            {
+                string text = p.Text.Replace(Environment.NewLine, "\\N");
+                sb.AppendLine($"Dialogue: 0,{p.StartTime.ToShortString()},{p.EndTime.ToShortString()},Default,,0000,0000,0000,,{text}");
+            }
+            content = sb.ToString().TrimEnd();
+        }
+
+        TxtOneToTwoStyleInput = content;
+        ShowToast($"📥 Đã nạp {sub.Paragraphs.Count} dòng phụ đề từ MainWindow!");
+    }
+
+    [RelayCommand]
     private void AddVerseOneToTwo()
     {
         TxtOneToTwoStyleInput = "+ Verse\r\n" + TxtOneToTwoStyleInput;
