@@ -14,6 +14,16 @@ import numpy as np
 import scipy.io.wavfile as wavfile
 import scipy.signal as signal
 import torch
+
+# Phòng vệ triệt để lỗi cuDNN trên mọi GPU/driver khi thiếu file precompiled DLL:
+if torch.cuda.is_available():
+    try:
+        _t_x = torch.zeros(1, 1, 160, device="cuda")
+        _t_c = torch.nn.Conv1d(1, 1, 3).to("cuda")
+        _ = _t_c(_t_x)
+    except Exception:
+        torch.backends.cudnn.enabled = False
+
 from transformers import Wav2Vec2Processor, Wav2Vec2ForCTC
 from collections import defaultdict
 import pyphen
@@ -586,7 +596,14 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
 
         with torch.no_grad():
             wav_tensor = torch.tensor(waveform).unsqueeze(0).to(device)
-            logits = model(wav_tensor).logits
+            try:
+                logits = model(wav_tensor).logits
+            except RuntimeError as ex:
+                if "cudnn" in str(ex).lower() or "CUDNN" in str(ex):
+                    torch.backends.cudnn.enabled = False
+                    logits = model(wav_tensor).logits
+                else:
+                    raise
             log_probs = torch.nn.functional.log_softmax(logits, dim=-1)[0].cpu()
 
         num_frames = log_probs.shape[0]

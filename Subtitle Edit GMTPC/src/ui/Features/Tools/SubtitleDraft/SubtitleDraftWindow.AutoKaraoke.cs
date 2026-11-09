@@ -217,7 +217,6 @@ public partial class SubtitleDraftWindow
         var progressBar = new ProgressBar
         {
             Height = 16,
-            Width = 160,
             Minimum = 0,
             Maximum = 100,
             VerticalAlignment = VerticalAlignment.Center,
@@ -227,10 +226,7 @@ public partial class SubtitleDraftWindow
 
         var txtStatus = new TextBlock
         {
-            FontSize = 11.5,
-            FontWeight = FontWeight.SemiBold,
-            Foreground = new SolidColorBrush(Color.Parse("#00D2FF")),
-            VerticalAlignment = VerticalAlignment.Center,
+            FontSize = 11,
             [!TextBlock.TextProperty] = new Binding(nameof(vm.AutoKaraokeStatus))
         };
 

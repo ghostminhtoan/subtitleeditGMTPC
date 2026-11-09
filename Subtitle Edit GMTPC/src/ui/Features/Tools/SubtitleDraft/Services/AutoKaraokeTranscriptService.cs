@@ -27,10 +27,14 @@ public static class AutoKaraokeTranscriptService
         {
             Path.Combine(portableDir, "AutoKaraoke", "python", "python.exe"),
             Path.Combine(portableDir, "AutoKaraoke", "python.exe"),
+            Path.Combine(portableDir, "AutoKaraoke", "AutoKaraoke", "python", "python.exe"),
+            Path.Combine(portableDir, "AutoKaraoke", "AutoKaraoke", "python.exe"),
             Path.Combine(AppContext.BaseDirectory, ".portable", "AutoKaraoke", "python", "python.exe"),
             Path.Combine(AppContext.BaseDirectory, ".portable", "AutoKaraoke", "python.exe"),
+            Path.Combine(AppContext.BaseDirectory, ".portable", "AutoKaraoke", "AutoKaraoke", "python", "python.exe"),
             Path.Combine(AppContext.BaseDirectory, "AutoKaraoke", "python", "python.exe"),
             Path.Combine(AppContext.BaseDirectory, "AutoKaraoke", "python.exe"),
+            Path.Combine(AppContext.BaseDirectory, "AutoKaraoke", "AutoKaraoke", "python", "python.exe"),
         };
 
         foreach (var p in portableCandidates)
@@ -103,10 +107,14 @@ public static class AutoKaraokeTranscriptService
         {
             Path.Combine(portableDir, "AutoKaraoke", "tools", "karaoke_aligner", "auto_karaoke_engine.py"),
             Path.Combine(portableDir, "AutoKaraoke", "auto_karaoke_engine.py"),
+            Path.Combine(portableDir, "AutoKaraoke", "AutoKaraoke", "tools", "karaoke_aligner", "auto_karaoke_engine.py"),
+            Path.Combine(portableDir, "AutoKaraoke", "AutoKaraoke", "auto_karaoke_engine.py"),
             Path.Combine(AppContext.BaseDirectory, ".portable", "AutoKaraoke", "tools", "karaoke_aligner", "auto_karaoke_engine.py"),
             Path.Combine(AppContext.BaseDirectory, ".portable", "AutoKaraoke", "auto_karaoke_engine.py"),
+            Path.Combine(AppContext.BaseDirectory, ".portable", "AutoKaraoke", "AutoKaraoke", "tools", "karaoke_aligner", "auto_karaoke_engine.py"),
             Path.Combine(AppContext.BaseDirectory, "AutoKaraoke", "tools", "karaoke_aligner", "auto_karaoke_engine.py"),
             Path.Combine(AppContext.BaseDirectory, "AutoKaraoke", "auto_karaoke_engine.py"),
+            Path.Combine(AppContext.BaseDirectory, "AutoKaraoke", "AutoKaraoke", "tools", "karaoke_aligner", "auto_karaoke_engine.py"),
         };
 
         foreach (var s in portableCandidates)
