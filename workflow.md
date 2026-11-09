@@ -12,7 +12,7 @@ Tài liệu quy tắc và luồng xử lý bắt buộc cho dự án Subtitle Ed
 - **BẮT BUỘC UPLOAD BETA**: Sau khi build/publish thành công, BẮT BUỘC LUÔN LUÔN TỰ ĐỘNG UPLOAD BETA LÊN GITHUB RELEASE (TAG BETA) bằng script `python "upload_beta_browser.py" --no-pause` hoặc `cmd /c "upload beta.cmd" --no-pause` (TUYỆT ĐỐI KHÔNG ĐƯỢC QUÊN HOẶC CHỜ NGƯỜI DÙNG NHẮC).
   - Phương thức: Microsoft Edge Direct-to-S3 tốc độ cao (không dùng GitHub API để stream upload file nặng).
   - Giám sát tốc độ: Trace tốc độ real-time từng giây; nếu trong 7 giây tốc độ upload < 10 Mbps thì tự động hủy và retry vô tận đến khi hoàn tất.
-  - Cơ chế backup: Tự động đổi tên file cũ thành `backup.SubtitleEdit.exe` trước khi upload file mới.
+  - Cơ chế backup: Tự động đổi tên file cũ thành `zbackup.SubtitleEdit.exe` trước khi upload file mới.
 - Sau khi code và upload xong: tự động commit local và cung cấp mã hash commit cho người dùng.
 - TUYỆT ĐỐI CHỈ COMMIT LOCAL, KHÔNG ĐƯỢC PUSH GITHUB trừ khi người dùng yêu cầu rõ ràng.
 - Luôn luôn trả về trạng thái chuẩn cuối mỗi phản hồi:

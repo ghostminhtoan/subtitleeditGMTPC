@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,8 +10,13 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Features.Shared;
 using Nikse.SubtitleEdit.Features.Tools.SubtitleDraft.Services;
 using Nikse.SubtitleEdit.Logic;
+using Nikse.SubtitleEdit.Logic.Config;
+using Nikse.SubtitleEdit.Logic.SevenZipExtractor;
+using Nikse.SubtitleEdit.UiLogic.Http;
 
 namespace Nikse.SubtitleEdit.Features.Tools.SubtitleDraft;
 
@@ -190,6 +196,36 @@ public partial class SubtitleDraftViewModel
         {
             ShowToast("Please select a Video or Audio file first!");
             return;
+        }
+
+        if (!AutoKaraokeTranscriptService.IsAutoKaraokeReady())
+        {
+            if (Window != null)
+            {
+                var ask = await MessageBox.Show(
+                    Window,
+                    "Tự động tải AutoKaraoke AI?",
+                    "Không tìm thấy công cụ AutoKaraoke AI trên máy (.portable\\AutoKaraoke).\nBạn có muốn tự động tải gói AutoKaraoke AI (khoảng 1.2 GB) từ GitHub Releases không?",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question);
+
+                if (ask == MessageBoxResult.Yes)
+                {
+                    await DownloadAutoKaraokeAsync();
+                    if (!AutoKaraokeTranscriptService.IsAutoKaraokeReady())
+                    {
+                        return;
+                    }
+                }
+                else
+                {
+                    return;
+                }
+            }
+            else
+            {
+                return;
+            }
         }
 
         var targetFolder = !string.IsNullOrWhiteSpace(TxtExportFolder)
@@ -406,6 +442,36 @@ public partial class SubtitleDraftViewModel
         {
             ShowToast("Please enter accurate song lyrics!");
             return;
+        }
+
+        if (!AutoKaraokeTranscriptService.IsAutoKaraokeReady())
+        {
+            if (Window != null)
+            {
+                var ask = await MessageBox.Show(
+                    Window,
+                    "Tự động tải AutoKaraoke AI?",
+                    "Không tìm thấy công cụ AutoKaraoke AI trên máy (.portable\\AutoKaraoke).\nBạn có muốn tự động tải gói AutoKaraoke AI (khoảng 1.2 GB) từ GitHub Releases không?",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question);
+
+                if (ask == MessageBoxResult.Yes)
+                {
+                    await DownloadAutoKaraokeAsync();
+                    if (!AutoKaraokeTranscriptService.IsAutoKaraokeReady())
+                    {
+                        return;
+                    }
+                }
+                else
+                {
+                    return;
+                }
+            }
+            else
+            {
+                return;
+            }
         }
 
         IsAutoKaraokeRunning = true;
@@ -640,6 +706,135 @@ public partial class SubtitleDraftViewModel
         {
             TxtAutoKaraokeLyricsInput = clip;
             ShowToast("Pasted lyrics from Clipboard!");
+        }
+    }
+
+    [RelayCommand]
+    public async Task DownloadAutoKaraokeAsync()
+    {
+        if (IsAutoKaraokeRunning) return;
+
+        if (AutoKaraokeTranscriptService.IsAutoKaraokeReady())
+        {
+            AutoKaraokeStatus = "AutoKaraoke AI đã sẵn sàng!";
+            ShowToast("AutoKaraoke AI đã được cài đặt sẵn sàng!");
+            return;
+        }
+
+        var portableDir = Configuration.DataDirectory ?? Path.Combine(AppContext.BaseDirectory, ".portable");
+        Directory.CreateDirectory(portableDir);
+        var targetZip = Path.Combine(portableDir, "AutoKaraoke.7z");
+        var partFile = targetZip + ".part";
+
+        IsAutoKaraokeRunning = true;
+        _autoKaraokeCts = new CancellationTokenSource();
+        var token = _autoKaraokeCts.Token;
+
+        try
+        {
+            AutoKaraokeProgress = 0;
+            AutoKaraokeStatus = "Đang kết nối tới GitHub Release Assets...";
+            TxtAutoKaraokeLog = "[*] Bắt đầu tải gói AutoKaraoke AI (~1.2 GB)...\n";
+
+            using var httpClient = HttpClientFactoryWithProxy.CreateHttpClientWithProxy();
+            using var response = await httpClient.GetAsync(AutoKaraokeTranscriptService.AutoKaraokeDownloadUrl, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+
+            var totalBytes = response.Content.Headers.ContentLength ?? 1_274_274_849L;
+            await using (var contentStream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false))
+            await using (var fileStream = new FileStream(partFile, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
+            {
+                var buffer = new byte[81920];
+                long totalRead = 0;
+                int read;
+                var sw = Stopwatch.StartNew();
+
+                while ((read = await contentStream.ReadAsync(buffer, 0, buffer.Length, token).ConfigureAwait(false)) > 0)
+                {
+                    await fileStream.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+                    totalRead += read;
+
+                    if (sw.ElapsedMilliseconds > 250 || totalRead == totalBytes)
+                    {
+                        var pct = (double)totalRead / totalBytes * 100.0;
+                        var curMb = totalRead / (1024.0 * 1024.0);
+                        var totMb = totalBytes / (1024.0 * 1024.0);
+                        await Dispatcher.UIThread.InvokeAsync(() =>
+                        {
+                            AutoKaraokeProgress = pct;
+                            AutoKaraokeStatus = $"Đang tải AutoKaraoke AI: {curMb:0.0} / {totMb:0.0} MB ({pct:0}%)";
+                        });
+                        sw.Restart();
+                    }
+                }
+            }
+
+            if (File.Exists(targetZip))
+            {
+                File.Delete(targetZip);
+            }
+            File.Move(partFile, targetZip, true);
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                AutoKaraokeStatus = "Đang giải nén AutoKaraoke AI (vui lòng chờ trong giây lát)...";
+                TxtAutoKaraokeLog += "[*] Đang giải nén AutoKaraoke AI vào thư mục .portable\\AutoKaraoke...\n";
+            });
+
+            await Task.Run(() =>
+            {
+                Unpacker.Extract7Zip(
+                    targetZip,
+                    portableDir,
+                    string.Empty,
+                    _autoKaraokeCts,
+                    text => Dispatcher.UIThread.Post(() => AutoKaraokeStatus = text));
+            }, token).ConfigureAwait(false);
+
+            try
+            {
+                if (File.Exists(targetZip)) File.Delete(targetZip);
+            }
+            catch { }
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                AutoKaraokeProgress = 100;
+                AutoKaraokeStatus = "AutoKaraoke AI đã được cài đặt thành công!";
+                TxtAutoKaraokeLog += "[✓] Cài đặt AutoKaraoke AI thành công! Bạn có thể sử ngay.\n";
+                ShowToast("AutoKaraoke AI đã cài đặt thành công!");
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            if (File.Exists(partFile)) try { File.Delete(partFile); } catch { }
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                AutoKaraokeStatus = "Đã hủy tải AutoKaraoke AI.";
+                TxtAutoKaraokeLog += "[!] Quá trình tải đã bị hủy bởi người dùng.\n";
+            });
+        }
+        catch (Exception ex)
+        {
+            if (File.Exists(partFile)) try { File.Delete(partFile); } catch { }
+            await Dispatcher.UIThread.InvokeAsync(async () =>
+            {
+                AutoKaraokeStatus = $"Lỗi tải AutoKaraoke AI: {ex.Message}";
+                TxtAutoKaraokeLog += $"[LỖI] {ex.Message}\n";
+                if (Window != null)
+                {
+                    await MessageBox.Show(Window, "Lỗi tải AutoKaraoke AI", ex.Message, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            });
+        }
+        finally
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                IsAutoKaraokeRunning = false;
+            });
+            _autoKaraokeCts?.Dispose();
+            _autoKaraokeCts = null;
         }
     }
 }

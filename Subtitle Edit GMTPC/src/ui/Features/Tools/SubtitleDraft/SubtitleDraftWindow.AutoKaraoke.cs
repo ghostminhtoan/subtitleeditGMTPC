@@ -203,7 +203,16 @@ public partial class SubtitleDraftWindow
         btnCancel.Height = 28;
         btnCancel.Background = new SolidColorBrush(Color.Parse("#8B0000"));
         btnCancel.Foreground = Brushes.White;
-        btnCancel.Margin = new Thickness(0, 0, 12, 0);
+        btnCancel.Margin = new Thickness(0, 0, 6, 0);
+
+        var btnDownload = UiUtil.MakeButton("⬇️ Tải AI", vm.DownloadAutoKaraokeCommand);
+        btnDownload.FontSize = 11;
+        btnDownload.Padding = new Thickness(8, 4);
+        btnDownload.Height = 28;
+        btnDownload.Background = new SolidColorBrush(Color.Parse("#005A9E"));
+        btnDownload.Foreground = Brushes.White;
+        btnDownload.Margin = new Thickness(0, 0, 12, 0);
+        ToolTip.SetTip(btnDownload, "Tự động tải gói AutoKaraoke AI (~1.2 GB) từ GitHub Release Assets");
 
         var progressBar = new ProgressBar
         {
@@ -228,6 +237,7 @@ public partial class SubtitleDraftWindow
         actionPanel.Children.Add(cboLang);
         actionPanel.Children.Add(btnStart);
         actionPanel.Children.Add(btnCancel);
+        actionPanel.Children.Add(btnDownload);
         actionPanel.Children.Add(progressBar);
         actionPanel.Children.Add(txtStatus);
 

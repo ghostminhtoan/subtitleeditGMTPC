@@ -827,13 +827,16 @@ public class HardsubExtractorWindow : Window
         };
 
         // VSF binary picker row
-        var vsfBox = UiUtil.MakeTextBox(340, vm, nameof(vm.VsfPath));
+        var vsfBox = UiUtil.MakeTextBox(300, vm, nameof(vm.VsfPath));
         var vsfBrowseBtn = UiUtil.MakeButtonBrowse(vm.BrowseVsfCommand);
+        var vsfDownloadBtn = UiUtil.MakeButton("⬇️ Tải", vm.DownloadVideoSubFinderCommand);
+        ToolTip.SetTip(vsfDownloadBtn, "Tự động tải VideoSubFinderWXW.exe từ GitHub Release Assets về .portable\\VideoSubFinder");
+        vsfDownloadBtn.Padding = new Thickness(6, 2);
         var vsfRow = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 6,
-            Children = { vsfBox, vsfBrowseBtn },
+            Children = { vsfBox, vsfBrowseBtn, vsfDownloadBtn },
         };
 
         // Time range row with quick 'Set from video position' buttons

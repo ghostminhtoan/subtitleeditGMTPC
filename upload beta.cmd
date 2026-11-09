@@ -37,7 +37,7 @@ echo   Phuong thuc: Microsoft Edge Direct-to-S3 (~100+ Mbps)
 echo   Target: ghostminhtoan/subtitleeditGMTPC
 echo   Release Tag: beta
 echo   Speed Guard: ^>= 10 Mbps sau 7 giay (Retry vo han)
-echo   Backup: Tu dong rename file cu thanh backup.SubtitleEdit.exe
+echo   Backup: Tu dong rename file cu thanh zbackup.SubtitleEdit.exe
 echo ========================================================
 echo.
 

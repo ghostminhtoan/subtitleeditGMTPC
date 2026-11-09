@@ -4,14 +4,43 @@ using System.IO;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Nikse.SubtitleEdit.Core.Common;
 using Nikse.SubtitleEdit.Logic.Config;
 
 namespace Nikse.SubtitleEdit.Features.Tools.SubtitleDraft.Services;
 
 public static class AutoKaraokeTranscriptService
 {
-    public static string FindPythonExecutable()
+    public const string AutoKaraokeDownloadUrl = "https://github.com/ghostminhtoan/subtitleeditGMTPC/releases/download/assets/AutoKaraoke.7z";
+
+    public static string GetPreferredAutoKaraokeDir()
     {
+        var portableDir = Configuration.DataDirectory ?? Path.Combine(AppContext.BaseDirectory, ".portable");
+        return Path.Combine(portableDir, "AutoKaraoke");
+    }
+
+    public static string? FindPythonExecutable()
+    {
+        // 0. Ưu tiên cao nhất: Thư mục .portable\AutoKaraoke độc lập (đảm bảo chạy tốt trên máy khác)
+        var portableDir = Configuration.DataDirectory ?? Path.Combine(AppContext.BaseDirectory, ".portable");
+        var portableCandidates = new[]
+        {
+            Path.Combine(portableDir, "AutoKaraoke", "python", "python.exe"),
+            Path.Combine(portableDir, "AutoKaraoke", "python.exe"),
+            Path.Combine(AppContext.BaseDirectory, ".portable", "AutoKaraoke", "python", "python.exe"),
+            Path.Combine(AppContext.BaseDirectory, ".portable", "AutoKaraoke", "python.exe"),
+            Path.Combine(AppContext.BaseDirectory, "AutoKaraoke", "python", "python.exe"),
+            Path.Combine(AppContext.BaseDirectory, "AutoKaraoke", "python.exe"),
+        };
+
+        foreach (var p in portableCandidates)
+        {
+            if (File.Exists(p))
+            {
+                return p;
+            }
+        }
+
         // 1. Kiểm tra môi trường AI chuyên dụng trên máy (R:\AI_Tools)
         const string rAiPython = @"R:\AI_Tools\system\python\python.exe";
         if (File.Exists(rAiPython))
@@ -40,7 +69,7 @@ public static class AutoKaraokeTranscriptService
         }
 
         // 3. Fallback theo PATH hệ thống
-        return "python.exe";
+        return null;
     }
 
     public static string FindFfmpegExecutable()
@@ -68,6 +97,26 @@ public static class AutoKaraokeTranscriptService
 
     public static string? FindEngineScript()
     {
+        // 0. Ưu tiên cao nhất: Thư mục .portable\AutoKaraoke
+        var portableDir = Configuration.DataDirectory ?? Path.Combine(AppContext.BaseDirectory, ".portable");
+        var portableCandidates = new[]
+        {
+            Path.Combine(portableDir, "AutoKaraoke", "tools", "karaoke_aligner", "auto_karaoke_engine.py"),
+            Path.Combine(portableDir, "AutoKaraoke", "auto_karaoke_engine.py"),
+            Path.Combine(AppContext.BaseDirectory, ".portable", "AutoKaraoke", "tools", "karaoke_aligner", "auto_karaoke_engine.py"),
+            Path.Combine(AppContext.BaseDirectory, ".portable", "AutoKaraoke", "auto_karaoke_engine.py"),
+            Path.Combine(AppContext.BaseDirectory, "AutoKaraoke", "tools", "karaoke_aligner", "auto_karaoke_engine.py"),
+            Path.Combine(AppContext.BaseDirectory, "AutoKaraoke", "auto_karaoke_engine.py"),
+        };
+
+        foreach (var s in portableCandidates)
+        {
+            if (File.Exists(s))
+            {
+                return s;
+            }
+        }
+
         // 1. Kiểm tra trong BaseDirectory
         var baseDir = AppContext.BaseDirectory;
         var scriptPath = Path.Combine(baseDir, "tools", "karaoke_aligner", "auto_karaoke_engine.py");
@@ -96,6 +145,13 @@ public static class AutoKaraokeTranscriptService
         }
 
         return null;
+    }
+
+    public static bool IsAutoKaraokeReady()
+    {
+        var py = FindPythonExecutable();
+        var sc = FindEngineScript();
+        return !string.IsNullOrEmpty(py) && !string.IsNullOrEmpty(sc);
     }
 
     public static async Task<string> RunAutoKaraokeAsync(

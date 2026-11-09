@@ -17,6 +17,11 @@ import ctypes
 import subprocess
 import json
 import re
+
+if hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(line_buffering=True)
+if hasattr(sys.stderr, 'reconfigure'):
+    sys.stderr.reconfigure(line_buffering=True)
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -184,11 +189,11 @@ def load_github_token():
     return get_git_credential_token()
 
 
-def rotate_and_backup_existing_assets(target_names):
+def rotate_and_backup_existing_assets(target_names, release_tag=RELEASE_TAG):
     """
     Co che backup:
     Neu da ton tai file (vd: SubtitleEdit.exe), rename file cu thanh:
-    backup.SubtitleEdit.exe (tien to backup + ten goc).
+    zbackup.SubtitleEdit.exe (tien to zbackup + ten goc).
     Neu da ton tai asset backup cu thi xoa asset backup cu do truoc,
     roi rename asset goc thanh ban backup de giai phong ten upload ban moi.
     """
@@ -204,16 +209,16 @@ def rotate_and_backup_existing_assets(target_names):
     }
 
     try:
-        url = f"https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/releases/tags/{RELEASE_TAG}"
-        res = requests.get(url, headers=headers, timeout=15)
+        url = f"https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/releases/tags/{release_tag}"
+        res = requests.get(url, headers=headers, timeout=30)
         if res.status_code != 200:
-            print(f"[BACKUP] Khong lay duoc release beta: status {res.status_code}")
+            print(f"[BACKUP] Khong lay duoc release {release_tag}: status {res.status_code}")
             return
 
         assets = res.json().get("assets", [])
 
         for target_name in target_names:
-            new_backup_name = f"backup.{target_name}"
+            new_backup_name = f"zbackup.{target_name}"
 
             old_backup_assets = []
             exact_target_asset = None
@@ -222,7 +227,7 @@ def rotate_and_backup_existing_assets(target_names):
                 a_name = a.get("name", "")
                 if a_name.lower() == target_name.lower():
                     exact_target_asset = a
-                elif a_name.lower() == new_backup_name.lower() or a_name.lower().startswith("backup"):
+                elif a_name.lower() == new_backup_name.lower() or a_name.lower() == f"backup.{target_name.lower()}":
                     old_backup_assets.append(a)
 
             # Xoa asset backup cu neu co
@@ -232,21 +237,21 @@ def rotate_and_backup_existing_assets(target_names):
                 print(f"[BACKUP] Phat hien asset backup cu '{old_name}' (ID: {old_id}). Dang xoa...")
                 del_url = f"https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/releases/assets/{old_id}"
                 try:
-                    del_res = requests.delete(del_url, headers=headers, timeout=15)
+                    del_res = requests.delete(del_url, headers=headers, timeout=30)
                     print(f"[BACKUP] -> Da xoa asset backup cu '{old_name}' (Status: {del_res.status_code}).")
                 except Exception as ex:
                     print(f"[BACKUP] Loi khi xoa asset backup cu '{old_name}': {ex}")
 
-            # Rename asset goc thanh backup.<target_name>
+            # Rename asset goc thanh zbackup.<target_name>
             if exact_target_asset:
                 target_id = exact_target_asset.get("id")
                 target_curr_name = exact_target_asset.get("name")
                 print(f"[BACKUP] Dang rename asset goc '{target_curr_name}' (ID: {target_id}) -> '{new_backup_name}'...")
                 patch_url = f"https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/releases/assets/{target_id}"
                 try:
-                    patch_res = requests.patch(patch_url, headers=headers, json={"name": new_backup_name}, timeout=15)
+                    patch_res = requests.patch(patch_url, headers=headers, json={"name": new_backup_name}, timeout=30)
                     if patch_res.status_code == 200:
-                        print(f"[BACKUP] -> Da rename thanh '{new_backup_name}' thanh cong! Asset backup da duoc bao toan.")
+                        print(f"[BACKUP] -> Da rename thanh '{new_backup_name}' thanh cong! Asset backup da duoc bao toan o cuoi danh sach.")
                     else:
                         print(f"[BACKUP] Rename asset that bai: status {patch_res.status_code} - {patch_res.text}")
                 except Exception as ex:
@@ -282,7 +287,7 @@ def reverse_to_backup_assets(target_names):
         reversed_count = 0
 
         for target_name in target_names:
-            backup_name = f"backup.{target_name}"
+            backup_name = f"zbackup.{target_name}"
             exact_target_asset = None
             backup_asset = None
 
@@ -290,7 +295,7 @@ def reverse_to_backup_assets(target_names):
                 a_name = a.get("name", "")
                 if a_name.lower() == target_name.lower():
                     exact_target_asset = a
-                elif a_name.lower() == backup_name.lower():
+                elif a_name.lower() == backup_name.lower() or a_name.lower() == f"backup.{target_name}".lower():
                     backup_asset = a
 
             if not backup_asset:
@@ -465,13 +470,27 @@ JS_UPLOAD_TRACKER = """
 """
 
 
-def perform_browser_upload(force_login=False, min_speed_mbps=MIN_UPLOAD_SPEED_MBPS, grace_period_sec=GRACE_PERIOD_SEC, max_wait_sec=900):
+def perform_browser_upload(force_login=False, min_speed_mbps=MIN_UPLOAD_SPEED_MBPS, grace_period_sec=GRACE_PERIOD_SEC, max_wait_sec=900, release_tag=RELEASE_TAG, custom_files=None):
     disable_quick_edit_mode()
-    verify_files_exist()
 
-    target_names = [p.name for p in TARGET_FILES]
-    total_target_bytes = sum(p.stat().st_size for p in TARGET_FILES)
+    if custom_files:
+        target_files = [Path(f).resolve() for f in custom_files]
+        for p in target_files:
+            if not p.exists():
+                print(f"[LOI] Khong tim thay file can upload: {p}")
+                sys.exit(1)
+            sz_mb = p.stat().st_size / (1024 * 1024)
+            print(f" [OK]    {p.name} ({sz_mb:.2f} MB)")
+    else:
+        verify_files_exist()
+        target_files = TARGET_FILES
+
+    target_names = [p.name for p in target_files]
+    total_target_bytes = sum(p.stat().st_size for p in target_files)
     total_target_mb = total_target_bytes / (1024 * 1024)
+
+    edit_url = f"https://github.com/{REPO_OWNER}/{REPO_NAME}/releases/edit/{release_tag}"
+    view_url = f"https://github.com/{REPO_OWNER}/{REPO_NAME}/releases/tag/{release_tag}"
 
     PROFILE_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -536,8 +555,8 @@ def perform_browser_upload(force_login=False, min_speed_mbps=MIN_UPLOAD_SPEED_MB
                 print("[LOGIN] -> XAC NHAN DANG NHAP THANH CONG!")
 
             # BƯỚC 1: ROTATE VÀ BACKUP ASSET TRƯỚC KHI BẮT ĐẦU UPLOAD
-            print("\n[BACKUP] Kiem tra va rename asset cu thanh ban backup.<name> tren Release Beta...")
-            rotate_and_backup_existing_assets(target_names)
+            print(f"\n[BACKUP] Kiem tra va rename asset cu thanh ban zbackup.<name> tren Release '{release_tag}'...")
+            rotate_and_backup_existing_assets(target_names, release_tag=release_tag)
 
             # BƯỚC 2: VONG LAP VO TAN UPLOAD S3 + TRACE SPEED REAL TIME
             attempt = 0
@@ -548,8 +567,8 @@ def perform_browser_upload(force_login=False, min_speed_mbps=MIN_UPLOAD_SPEED_MB
                 print(f"  [LAN THU {attempt}] Upload Direct-to-S3 (Speed Guard: >= {effective_min:.1f} Mbps sau {grace_period_sec}s, Retry vo han)...")
                 print("====================================================================")
 
-                print(f"[NAVIGATE] Dang truy cap trang Release Edit: {EDIT_URL}...")
-                page.goto(EDIT_URL, wait_until="domcontentloaded", timeout=60000)
+                print(f"[NAVIGATE] Dang truy cap trang Release Edit: {edit_url}...")
+                page.goto(edit_url, wait_until="domcontentloaded", timeout=60000)
 
                 if "github.com/login" in page.url.lower():
                     print("[CANH BAO] Phien dang nhap het han. Vui long chay lai voi tham so --login.")
@@ -581,7 +600,7 @@ def perform_browser_upload(force_login=False, min_speed_mbps=MIN_UPLOAD_SPEED_MB
                     }
                 }""")
 
-                file_paths = [str(p) for p in TARGET_FILES]
+                file_paths = [str(p) for p in target_files]
                 print(f"[UPLOAD] Bat dau truyen {len(file_paths)} file ({total_target_mb:.2f} MB) truc tiep len AWS S3...")
                 file_input.set_input_files(file_paths)
 
@@ -612,7 +631,7 @@ def perform_browser_upload(force_login=False, min_speed_mbps=MIN_UPLOAD_SPEED_MB
                     except Exception:
                         pass
 
-                    all_files_in_ul = all(p.name in ul_text for p in TARGET_FILES)
+                    all_files_in_ul = all(p.name in ul_text for p in target_files)
 
                     uploading_count = 0
                     try:
@@ -646,7 +665,7 @@ def perform_browser_upload(force_login=False, min_speed_mbps=MIN_UPLOAD_SPEED_MB
 
                     # 2. FINISH GUARD: Nhan dien hoan tat
                     is_tracker_done = (
-                        tracker.get("completedCount", 0) >= len(TARGET_FILES) or
+                        tracker.get("completedCount", 0) >= len(target_files) or
                         (total_loaded >= total_target_bytes * 0.99 and tracker.get("activeCount", 0) == 0)
                     )
 
@@ -671,10 +690,10 @@ def perform_browser_upload(force_login=False, min_speed_mbps=MIN_UPLOAD_SPEED_MB
                 update_btn = page.locator('button:has-text("Update release")').first
                 update_btn.click()
 
-                print(f"[SUBMIT] Dang cho GitHub xac nhan luu release ({VIEW_URL})...")
+                print(f"[SUBMIT] Dang cho GitHub xac nhan luu release ({view_url})...")
                 try:
                     page.wait_for_url("**/releases/tag/**", timeout=30000)
-                    print(f"[THANH CONG] Release Beta da cap nhat hoan tat tai: {page.url}")
+                    print(f"[THANH CONG] Release da cap nhat hoan tat tai: {page.url}")
                 except Exception:
                     time.sleep(4)
                     print("[SUBMIT] Da gui lenh cap nhat thanh cong.")
@@ -689,29 +708,32 @@ def perform_browser_upload(force_login=False, min_speed_mbps=MIN_UPLOAD_SPEED_MB
         sys.exit(1)
 
     print("\n====================================================================")
-    print("  [HOAN TAT 100%] Da upload thanh cong SubtitleEdit.exe len Release Beta!")
+    print(f"  [HOAN TAT 100%] Da upload thanh cong {len(target_files)} file len Release '{release_tag}'!")
     if browser_succeeded and final_elapsed > 0:
         print(f"  Dung luong: {total_target_mb:.2f} MB | Thoi gian: {final_elapsed:.1f}s | Toc do TB: {final_speed:.1f} Mbps")
-    print(f"  URL: {VIEW_URL}")
+    print(f"  URL: {view_url}")
     print("====================================================================")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Upload Release Beta via Persistent Microsoft Edge Direct-to-S3")
+    parser = argparse.ArgumentParser(description="Upload Release via Persistent Microsoft Edge Direct-to-S3")
     parser.add_argument("--login", action="store_true", help="Mo trinh duyet de dang nhap lai GitHub")
     parser.add_argument("--no-pause", action="store_true", help="Khong dung man hinh sau khi upload")
     parser.add_argument("--skip-pause", action="store_true", help="Khong dung man hinh sau khi upload")
+    parser.add_argument("--tag", type=str, default="beta", help="Release tag tren GitHub (mac dinh: beta)")
+    parser.add_argument("--file", "--files", nargs="+", help="Danh sach file can upload")
     parser.add_argument("--min-speed", "--min-speed-mbps", type=float, default=10.0, help="Nguong toc do toi thieu (Mbps), mac dinh 10.0 Mbps")
     parser.add_argument("--grace-period", type=int, default=7, help="So giay theo doi toc do truoc khi huy (mac dinh 7s)")
     parser.add_argument("--max-wait", type=int, default=900, help="Thoi gian cho toi da (giay), mac dinh 900s")
-    parser.add_argument("--reverse", "--reverse-to-backup", action="store_true", help="Reverse to backup: Khoi phuc ban backup tren Release Beta")
+    parser.add_argument("--reverse", "--reverse-to-backup", action="store_true", help="Reverse to backup: Khoi phuc ban backup tren Release")
     args, _ = parser.parse_known_args()
 
     if args.reverse:
         print("========================================================")
-        print("  REVERSE TO BACKUP: KHOI PHUC BAN BACKUP TREN RELEASE BETA")
+        print(f"  REVERSE TO BACKUP: KHOI PHUC BAN BACKUP TREN RELEASE {args.tag}")
         print("========================================================")
-        target_names = [p.name for p in TARGET_FILES]
+        target_files = [Path(f).resolve() for f in args.file] if args.file else TARGET_FILES
+        target_names = [p.name for p in target_files]
         ok = reverse_to_backup_assets(target_names)
         sys.exit(0 if ok else 1)
 
@@ -720,7 +742,9 @@ if __name__ == "__main__":
             force_login=args.login,
             min_speed_mbps=args.min_speed,
             grace_period_sec=args.grace_period,
-            max_wait_sec=args.max_wait
+            max_wait_sec=args.max_wait,
+            release_tag=args.tag,
+            custom_files=args.file
         )
     except KeyboardInterrupt:
         print("\n[HUY] Nguoi dung da huy thao tac.")

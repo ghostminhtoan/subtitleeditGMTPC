@@ -10,6 +10,7 @@ using Nikse.SubtitleEdit.Features.Shared;
 using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.Config;
 using Nikse.SubtitleEdit.Logic.Media;
+using Nikse.SubtitleEdit.UiLogic.Http;
 using SkiaSharp;
 using System;
 using System.Collections.Generic;
@@ -18,6 +19,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
 using System.Text.RegularExpressions;
@@ -323,7 +325,92 @@ public partial class HardsubExtractorViewModel : ObservableObject
 
         VsfPath = string.Empty;
         VsfFound = false;
-        VsfStatusMessage = "VideoSubFinderWXW.exe not found automatically. Please browse.";
+        VsfStatusMessage = "VideoSubFinderWXW.exe not found automatically. Bấm '⬇️ Tải' để tự động tải.";
+    }
+
+    public const string VsfDownloadUrl = "https://github.com/ghostminhtoan/subtitleeditGMTPC/releases/download/assets/VideoSubFinderWXW.exe";
+
+    public static string GetPreferredVsfPath()
+    {
+        var portableDir = Configuration.DataDirectory ?? Path.Combine(AppContext.BaseDirectory, ".portable");
+        return Path.Combine(portableDir, "VideoSubFinder", "VideoSubFinderWXW.exe");
+    }
+
+    [RelayCommand]
+    public async Task DownloadVideoSubFinderAsync()
+    {
+        if (IsRunning) return;
+
+        var targetFile = GetPreferredVsfPath();
+        if (File.Exists(targetFile))
+        {
+            VsfPath = targetFile;
+            VsfFound = true;
+            VsfStatusMessage = $"Detected: {VsfPath}";
+            return;
+        }
+
+        var targetDir = Path.GetDirectoryName(targetFile)!;
+        Directory.CreateDirectory(targetDir);
+        var partFile = targetFile + ".part";
+
+        try
+        {
+            IsRunning = true;
+            ProgressText = "Đang kết nối tới GitHub Release Assets để tải VideoSubFinder...";
+            ProgressValue = 0;
+
+            using var httpClient = HttpClientFactoryWithProxy.CreateHttpClientWithProxy();
+            using var response = await httpClient.GetAsync(VsfDownloadUrl, HttpCompletionOption.ResponseHeadersRead);
+            response.EnsureSuccessStatusCode();
+
+            var totalBytes = response.Content.Headers.ContentLength ?? 164_461_281L;
+            await using var contentStream = await response.Content.ReadAsStreamAsync();
+            await using var fileStream = new FileStream(partFile, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
+
+            var buffer = new byte[81920];
+            long totalRead = 0;
+            int read;
+            var sw = Stopwatch.StartNew();
+
+            while ((read = await contentStream.ReadAsync(buffer, 0, buffer.Length)) > 0)
+            {
+                await fileStream.WriteAsync(buffer.AsMemory(0, read));
+                totalRead += read;
+
+                if (sw.ElapsedMilliseconds > 200 || totalRead == totalBytes)
+                {
+                    var pct = (double)totalRead / totalBytes * 100.0;
+                    var curMb = totalRead / (1024.0 * 1024.0);
+                    var totMb = totalBytes / (1024.0 * 1024.0);
+                    ProgressValue = pct;
+                    ProgressText = $"Đang tải VideoSubFinder: {curMb:0.0} / {totMb:0.0} MB ({pct:0}%)";
+                    sw.Restart();
+                }
+            }
+
+            fileStream.Close();
+            File.Move(partFile, targetFile, true);
+
+            VsfPath = targetFile;
+            VsfFound = true;
+            VsfStatusMessage = $"Detected: {VsfPath}";
+            ProgressText = "Tải VideoSubFinder hoàn tất!";
+            ProgressValue = 100;
+        }
+        catch (Exception ex)
+        {
+            if (File.Exists(partFile)) try { File.Delete(partFile); } catch { }
+            ProgressText = $"Lỗi khi tải VideoSubFinder: {ex.Message}";
+            if (Window != null)
+            {
+                await MessageBox.Show(Window, "Lỗi tải VideoSubFinder", ex.Message, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+        finally
+        {
+            IsRunning = false;
+        }
     }
 
     private void LoadVideoMetadata()
@@ -661,9 +748,30 @@ public partial class HardsubExtractorViewModel : ObservableObject
         {
             if (Window != null)
             {
-                await MessageBox.Show(Window, "Error", "Không tìm thấy VideoSubFinderWXW.exe. Vui lòng chọn đường dẫn file.", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                var ask = await MessageBox.Show(
+                    Window,
+                    "Tự động tải VideoSubFinder?",
+                    "Không tìm thấy VideoSubFinderWXW.exe trên máy.\nBạn có muốn tự động tải VideoSubFinder (khoảng 156 MB) về thư mục .portable\\VideoSubFinder không?",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question);
+
+                if (ask == MessageBoxResult.Yes)
+                {
+                    await DownloadVideoSubFinderAsync();
+                    if (!VsfFound || !File.Exists(VsfPath))
+                    {
+                        return;
+                    }
+                }
+                else
+                {
+                    return;
+                }
             }
-            return;
+            else
+            {
+                return;
+            }
         }
 
         var activeRegions = Regions.Where(r => r.IsEnabled).ToList();
