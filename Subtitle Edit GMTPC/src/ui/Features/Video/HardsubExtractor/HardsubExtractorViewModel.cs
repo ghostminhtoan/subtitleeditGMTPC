@@ -293,11 +293,13 @@ public partial class HardsubExtractorViewModel : ObservableObject
             candidates.Add(Path.Combine(appDir, "..", "..", "..", ".portable", "VideoSubFinder", "VideoSubFinderWXW.exe"));
             candidates.Add(Path.Combine(appDir, "..", "..", "..", "video sub finder", "VideoSubFinderWXW.exe"));
 
-            // 3. Fallbacks
+            // 3. Fallbacks (Installed standard locations)
             candidates.Add(@"C:\Program Files\VideoSubFinder\VideoSubFinderWXW.exe");
             candidates.Add(@"C:\Program Files (x86)\VideoSubFinder\VideoSubFinderWXW.exe");
+#if DEBUG
             candidates.Add(@"T:\HDD T\Program files\video sub finder\VideoSubFinderWXW.exe");
             candidates.Add(@"T:\[HDD T]\Program files\video sub finder\VideoSubFinderWXW.exe");
+#endif
         }
         catch
         {

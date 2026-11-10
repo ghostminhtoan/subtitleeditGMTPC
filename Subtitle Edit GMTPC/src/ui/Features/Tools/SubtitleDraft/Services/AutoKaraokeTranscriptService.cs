@@ -45,14 +45,15 @@ public static class AutoKaraokeTranscriptService
             }
         }
 
-        // 1. Kiểm tra môi trường AI chuyên dụng trên máy (R:\AI_Tools)
+#if DEBUG
+        // 1. Chỉ dùng khi Debug phát triển nội bộ: Kiểm tra môi trường AI chuyên dụng trên máy (R:\AI_Tools)
         const string rAiPython = @"R:\AI_Tools\system\python\python.exe";
         if (File.Exists(rAiPython))
         {
             return rAiPython;
         }
 
-        // 2. Kiểm tra thư mục Local AppData Python
+        // 2. Kiểm tra thư mục Local AppData Python (Debug dev)
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var python314 = Path.Combine(localAppData, "Programs", "Python", "Python314", "python.exe");
         if (File.Exists(python314))
@@ -71,8 +72,8 @@ public static class AutoKaraokeTranscriptService
         {
             return python310;
         }
+#endif
 
-        // 3. Fallback theo PATH hệ thống
         return null;
     }
 
@@ -84,17 +85,31 @@ public static class AutoKaraokeTranscriptService
             return settingsPath;
         }
 
-        const string rFfmpeg = @"R:\Subtitle Edit\ffmpeg\ffmpeg.exe";
-        if (File.Exists(rFfmpeg))
-        {
-            return rFfmpeg;
-        }
-
         var portableFfmpeg = Path.Combine(Se.FfmpegFolder, "ffmpeg.exe");
         if (File.Exists(portableFfmpeg))
         {
             return portableFfmpeg;
         }
+
+        var appDirFfmpeg = Path.Combine(AppContext.BaseDirectory, "ffmpeg.exe");
+        if (File.Exists(appDirFfmpeg))
+        {
+            return appDirFfmpeg;
+        }
+
+        var subDirFfmpeg = Path.Combine(AppContext.BaseDirectory, "ffmpeg", "ffmpeg.exe");
+        if (File.Exists(subDirFfmpeg))
+        {
+            return subDirFfmpeg;
+        }
+
+#if DEBUG
+        const string rFfmpeg = @"R:\Subtitle Edit\ffmpeg\ffmpeg.exe";
+        if (File.Exists(rFfmpeg))
+        {
+            return rFfmpeg;
+        }
+#endif
 
         return "ffmpeg";
     }
@@ -115,6 +130,7 @@ public static class AutoKaraokeTranscriptService
             Path.Combine(AppContext.BaseDirectory, "AutoKaraoke", "tools", "karaoke_aligner", "auto_karaoke_engine.py"),
             Path.Combine(AppContext.BaseDirectory, "AutoKaraoke", "auto_karaoke_engine.py"),
             Path.Combine(AppContext.BaseDirectory, "AutoKaraoke", "AutoKaraoke", "tools", "karaoke_aligner", "auto_karaoke_engine.py"),
+            Path.Combine(AppContext.BaseDirectory, "tools", "karaoke_aligner", "auto_karaoke_engine.py"),
         };
 
         foreach (var s in portableCandidates)
@@ -125,16 +141,9 @@ public static class AutoKaraokeTranscriptService
             }
         }
 
-        // 1. Kiểm tra trong BaseDirectory
-        var baseDir = AppContext.BaseDirectory;
-        var scriptPath = Path.Combine(baseDir, "tools", "karaoke_aligner", "auto_karaoke_engine.py");
-        if (File.Exists(scriptPath))
-        {
-            return scriptPath;
-        }
-
-        // 2. Dò ngược lên các thư mục cha (môi trường Debug / Dev)
-        var dir = new DirectoryInfo(baseDir);
+#if DEBUG
+        // Chỉ dùng khi Debug: Dò ngược lên các thư mục cha repo git
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
         for (int i = 0; i < 5 && dir != null; i++)
         {
             var candidate = Path.Combine(dir.FullName, "Subtitle Edit GMTPC", "tools", "karaoke_aligner", "auto_karaoke_engine.py");
@@ -151,6 +160,7 @@ public static class AutoKaraokeTranscriptService
 
             dir = dir.Parent;
         }
+#endif
 
         return null;
     }

@@ -1,6 +1,20 @@
 import os
 import sys
 
+# Đảm bảo Windows luôn nạp đầy đủ các DLL CUDA/cuDNN từ torch/lib
+for candidate_dir in [
+    os.path.join(os.path.dirname(sys.executable), "Lib", "site-packages", "torch", "lib"),
+    os.path.join(os.path.dirname(os.path.dirname(sys.executable)), "lib", "site-packages", "torch", "lib"),
+    os.path.join(os.path.dirname(__file__), "..", "..", "python", "Lib", "site-packages", "torch", "lib"),
+]:
+    if os.path.isdir(candidate_dir):
+        try:
+            if hasattr(os, "add_dll_directory"):
+                os.add_dll_directory(candidate_dir)
+        except Exception:
+            pass
+        os.environ["PATH"] = candidate_dir + os.pathsep + os.environ.get("PATH", "")
+
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')
 if hasattr(sys.stderr, 'reconfigure'):
@@ -598,12 +612,16 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
             wav_tensor = torch.tensor(waveform).unsqueeze(0).to(device)
             try:
                 logits = model(wav_tensor).logits
-            except RuntimeError as ex:
-                if "cudnn" in str(ex).lower() or "CUDNN" in str(ex):
+            except Exception as ex:
+                print(f"[Warning] GPU cuDNN inference failed ({ex}). Retrying with cuDNN disabled...", file=sys.stderr)
+                try:
                     torch.backends.cudnn.enabled = False
                     logits = model(wav_tensor).logits
-                else:
-                    raise
+                except Exception as ex2:
+                    print(f"[Warning] GPU native inference failed ({ex2}). Falling back to CPU inference...", file=sys.stderr)
+                    model_cpu = model.to("cpu")
+                    wav_cpu = torch.tensor(waveform).unsqueeze(0).to("cpu")
+                    logits = model_cpu(wav_cpu).logits
             log_probs = torch.nn.functional.log_softmax(logits, dim=-1)[0].cpu()
 
         num_frames = log_probs.shape[0]
