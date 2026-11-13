@@ -636,13 +636,99 @@ def remux_multitrack_video(input_media, raw_audio_wav, vocals_raw, no_vocals_raw
         res.check_returncode()
     print(f"[✓] Remuxed Multi-Track Video: {output_path}", flush=True)
 
+def separate_audio_stems(raw_audio_wav, temp_dir, separator_model="mel_band_roformer"):
+    """
+    Separates raw audio into vocals and instrumental (background) stems.
+    Supports:
+      1. 'mel_band_roformer' (Kimberley Jensen Vocals - SOTA, SDR ~13dB)
+      2. 'demucs' (HTDemucs - Fallback)
+    Returns: (vocals_wav_path, no_vocals_wav_path)
+    """
+    separated_dir = os.path.join(temp_dir, "separated")
+    os.makedirs(separated_dir, exist_ok=True)
+
+    use_melband = (separator_model in ("mel_band_roformer", "melband", "roformer", "auto"))
+
+    if use_melband:
+        try:
+            log_progress(15, "Separating vocals with Mel-Band RoFormer (Kim Vocals SOTA)...")
+            in_dir = os.path.join(separated_dir, "melband_in")
+            out_dir = os.path.join(separated_dir, "melband_out")
+            os.makedirs(in_dir, exist_ok=True)
+            os.makedirs(out_dir, exist_ok=True)
+
+            in_wav = os.path.join(in_dir, "track.wav")
+            if not os.path.exists(in_wav):
+                try:
+                    os.link(raw_audio_wav, in_wav)
+                except Exception:
+                    shutil.copy2(raw_audio_wav, in_wav)
+
+            device_str = "cuda" if torch.cuda.is_available() else "cpu"
+            cmd_melband = [
+                sys.executable, "-c",
+                "import sys, mel_band_roformer.inference as mbi; mbi.proc_folder(sys.argv[1:])",
+                "--input_folder", in_dir,
+                "--store_dir", out_dir,
+                "--device", device_str
+            ]
+            print(f"[*] Running Mel-Band RoFormer vocal separation (device={device_str})...", flush=True)
+            proc = subprocess.Popen(cmd_melband, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+            for line in proc.stdout:
+                line_str = line.strip()
+                if line_str and not line_str.startswith("Tracks:"):
+                    print(f"[MelBand] {line_str}", flush=True)
+                m = re.search(r"(\d+)%\|", line)
+                if m:
+                    pct = 15 + int(int(m.group(1)) * 0.45)
+                    log_progress(pct, f"Separating vocals (Mel-Band RoFormer): {m.group(1)}%")
+            proc.wait()
+
+            mel_vocals = os.path.join(out_dir, "track_vocals.wav")
+            mel_bg = os.path.join(out_dir, "track_instrumental.wav")
+            if proc.returncode == 0 and os.path.exists(mel_vocals) and os.path.getsize(mel_vocals) > 1000:
+                log_progress(60, "Mel-Band RoFormer separation complete.")
+                return mel_vocals, mel_bg
+            else:
+                print(f"[!] Mel-Band RoFormer exited with code {proc.returncode}, falling back to Demucs AI...", flush=True)
+        except Exception as ex:
+            print(f"[!] Mel-Band RoFormer error ({ex}), falling back to Demucs AI...", flush=True)
+
+    # Fallback to Demucs AI
+    log_progress(15, "Separating vocals with Demucs AI...")
+    cmd_demucs = [
+        sys.executable, "-m", "demucs",
+        "--two-stems=vocals", "-d", "cuda" if torch.cuda.is_available() else "cpu",
+        "-o", separated_dir, raw_audio_wav
+    ]
+    proc = subprocess.Popen(cmd_demucs, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    for line in proc.stdout:
+        m = re.search(r"(\d+)%\|", line)
+        if m:
+            p_val = 15 + int(int(m.group(1)) * 0.45) # 15% -> 60%
+            log_progress(p_val, f"Separating vocals (Demucs): {m.group(1)}%")
+    proc.wait()
+
+    vocals_raw = os.path.join(separated_dir, "htdemucs", "extracted_audio", "vocals.wav")
+    no_vocals_raw = os.path.join(separated_dir, "htdemucs", "extracted_audio", "no_vocals.wav")
+
+    # Fallback if htdemucs folder name varies
+    if not os.path.exists(vocals_raw):
+        for root, dirs, files in os.walk(separated_dir):
+            if "vocals.wav" in files:
+                vocals_raw = os.path.join(root, "vocals.wav")
+            if "no_vocals.wav" in files:
+                no_vocals_raw = os.path.join(root, "no_vocals.wav")
+
+    return vocals_raw, no_vocals_raw
+
 def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="auto", ffmpeg_path="ffmpeg",
                          export_vocal=None, export_background=None, stems_only=False,
                          remux_output=None, remux_tracks=None, remux_only=False,
-                         aligner_model="auto"):
+                         aligner_model="auto", separator_model="mel_band_roformer"):
     """
     3-Tier Hierarchical Auto Karaoke Pipeline with Vocal/Background Stems Export:
-      1. Vocal Separation: Demucs AI extracts high-fidelity vocals & no_vocals (background).
+      1. Vocal Separation: Mel-Band RoFormer SOTA (or Demucs) extracts high-fidelity vocals & background.
       2. Optional Stems Export: Save vocal track and background/instrumental track to user destinations.
       3. Stage 1 (Sentence-Level): Detect song sections / major interludes via vocal RMS & DP,
          run section-level acoustic CTC Trellis to fix exact sentence boundaries without interlude-stretching.
@@ -663,31 +749,7 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
         ]
         subprocess.run(cmd_extract, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
-        log_progress(15, "Separating vocals with Demucs AI...")
-        separated_dir = os.path.join(temp_dir, "separated")
-        cmd_demucs = [
-            sys.executable, "-m", "demucs",
-            "--two-stems=vocals", "-d", "cuda" if torch.cuda.is_available() else "cpu",
-            "-o", separated_dir, raw_audio_wav
-        ]
-        proc = subprocess.Popen(cmd_demucs, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
-        for line in proc.stdout:
-            m = re.search(r"(\d+)%\|", line)
-            if m:
-                p_val = 15 + int(int(m.group(1)) * 0.45) # 15% -> 60%
-                log_progress(p_val, f"Separating vocals: {m.group(1)}%")
-        proc.wait()
-
-        vocals_raw = os.path.join(separated_dir, "htdemucs", "extracted_audio", "vocals.wav")
-        no_vocals_raw = os.path.join(separated_dir, "htdemucs", "extracted_audio", "no_vocals.wav")
-
-        # Fallback if htdemucs folder name varies
-        if not os.path.exists(vocals_raw):
-            for root, dirs, files in os.walk(separated_dir):
-                if "vocals.wav" in files:
-                    vocals_raw = os.path.join(root, "vocals.wav")
-                if "no_vocals.wav" in files:
-                    no_vocals_raw = os.path.join(root, "no_vocals.wav")
+        vocals_raw, no_vocals_raw = separate_audio_stems(raw_audio_wav, temp_dir, separator_model=separator_model)
 
         # --- EXPORT VOCAL STEM IF REQUESTED ---
         if export_vocal and os.path.exists(vocals_raw):
@@ -1217,6 +1279,7 @@ if __name__ == "__main__":
     parser.add_argument("--remux-tracks", default=None, help="Comma-separated track numbers to remux: 1 (BG+Vocal), 2 (Vocal), 3 (BG)")
     parser.add_argument("--remux-only", action="store_true", help="Only remux multi-track video without lyrics alignment")
     parser.add_argument("--aligner-model", default="auto", choices=["auto", "wav2vec2", "mms"], help="Acoustic aligner backbone: 'auto', 'wav2vec2', or 'mms'")
+    parser.add_argument("--separator-model", default="mel_band_roformer", choices=["mel_band_roformer", "demucs"], help="Vocal separator model: 'mel_band_roformer' (SOTA) or 'demucs'")
     args = parser.parse_args()
 
     run_karaoke_pipeline(
@@ -1231,5 +1294,6 @@ if __name__ == "__main__":
         remux_output=args.remux_output,
         remux_tracks=args.remux_tracks,
         remux_only=args.remux_only,
-        aligner_model=args.aligner_model
+        aligner_model=args.aligner_model,
+        separator_model=args.separator_model
     )

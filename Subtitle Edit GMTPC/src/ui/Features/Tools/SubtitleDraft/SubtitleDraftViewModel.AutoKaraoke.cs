@@ -31,6 +31,7 @@ public partial class SubtitleDraftViewModel
     [ObservableProperty] private bool _isAutoKaraokeRunning;
     [ObservableProperty] private int _selectedAutoKaraokeLangIndex; // 0: Auto, 1: English, 2: Vietnamese, 3: Japanese
     [ObservableProperty] private int _selectedAutoKaraokeModelIndex; // 0: Auto (Wav2Vec2 + Pitch Onset), 1: Wav2Vec2, 2: Meta MMS 1B
+    [ObservableProperty] private int _selectedAutoKaraokeSeparatorIndex; // 0: Mel-Band RoFormer (Kim Vocals - SOTA), 1: Demucs AI (HTDemucs)
     [ObservableProperty] private string _autoKaraokeStatus = "Ready";
     [ObservableProperty] private string _txtAutoKaraokeLyricsCount = "0 lines | 0 chars";
     [ObservableProperty] private string _txtAutoKaraokeOutputCount = "0 lines";
@@ -265,9 +266,15 @@ public partial class SubtitleDraftViewModel
             });
         });
 
+        var separatorModel = SelectedAutoKaraokeSeparatorIndex switch
+        {
+            1 => "demucs",
+            _ => "mel_band_roformer"
+        };
+
         try
         {
-            AppendLog($"[*] Starting Vocal & Background separation (Demucs AI)...");
+            AppendLog($"[*] Starting Vocal & Background separation ({(separatorModel == "demucs" ? "Demucs AI" : "Mel-Band RoFormer SOTA")})...");
             AppendLog($"[*] Media: {TxtAutoKaraokeMediaFile}");
             AppendLog($"[*] Target Vocal: {vocalPath}");
             AppendLog($"[*] Target Background: {bgPath}");
@@ -278,7 +285,8 @@ public partial class SubtitleDraftViewModel
                 bgPath,
                 progress,
                 AppendLog,
-                token).ConfigureAwait(false);
+                token,
+                separatorModel).ConfigureAwait(false);
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
@@ -512,6 +520,12 @@ public partial class SubtitleDraftViewModel
             _ => "auto"
         };
 
+        var separatorModel = SelectedAutoKaraokeSeparatorIndex switch
+        {
+            1 => "demucs",
+            _ => "mel_band_roformer"
+        };
+
         var progress = new Progress<(double Percent, string Message)>(p =>
         {
             Dispatcher.UIThread.Post(() =>
@@ -570,6 +584,7 @@ public partial class SubtitleDraftViewModel
             AppendLog($"[*] File: {TxtAutoKaraokeMediaFile}");
             AppendLog($"[*] Language: {langName}");
             AppendLog($"[*] Acoustic Engine: {(alignerModel == "mms" ? "Meta MMS 1B (SOTA Multilingual)" : "Wav2Vec2 + Pitch Onset")}");
+            AppendLog($"[*] Vocal Separator: {(separatorModel == "demucs" ? "Demucs AI (HTDemucs)" : "Mel-Band RoFormer (Kim Vocals SOTA)")}");
             if (exportVocalPath != null) AppendLog($"[*] Export Vocal: {exportVocalPath}");
             if (exportBackgroundPath != null) AppendLog($"[*] Export Background: {exportBackgroundPath}");
             if (remuxOutputPath != null) AppendLog($"[*] Remux Multi-Track Video: {remuxOutputPath} (Tracks: {remuxTracks})");
@@ -585,7 +600,8 @@ public partial class SubtitleDraftViewModel
                 progress,
                 AppendLog,
                 token,
-                alignerModel).ConfigureAwait(false);
+                alignerModel,
+                separatorModel).ConfigureAwait(false);
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {

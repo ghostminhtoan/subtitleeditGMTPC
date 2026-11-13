@@ -236,7 +236,8 @@ public static class AutoKaraokeTranscriptService
         IProgress<(double Percent, string Message)>? progress,
         Action<string>? logAction,
         CancellationToken cancellationToken,
-        string alignerModel = "auto")
+        string alignerModel = "auto",
+        string separatorModel = "mel_band_roformer")
     {
         if (string.IsNullOrWhiteSpace(mediaPath) || !File.Exists(mediaPath))
         {
@@ -283,6 +284,10 @@ public static class AutoKaraokeTranscriptService
         if (!string.IsNullOrWhiteSpace(alignerModel) && alignerModel != "auto")
         {
             argsBuilder.Append($" --aligner-model \"{alignerModel}\"");
+        }
+        if (!string.IsNullOrWhiteSpace(separatorModel))
+        {
+            argsBuilder.Append($" --separator-model \"{separatorModel}\"");
         }
 
         var arguments = argsBuilder.ToString();
@@ -389,7 +394,8 @@ public static class AutoKaraokeTranscriptService
         string backgroundPath,
         IProgress<(double Percent, string Message)>? progress,
         Action<string>? logAction,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string separatorModel = "mel_band_roformer")
     {
         if (string.IsNullOrWhiteSpace(mediaPath) || !File.Exists(mediaPath))
         {
@@ -416,6 +422,10 @@ public static class AutoKaraokeTranscriptService
         {
             argsBuilder.Append($" --export-background \"{backgroundPath}\"");
         }
+        if (!string.IsNullOrWhiteSpace(separatorModel))
+        {
+            argsBuilder.Append($" --separator-model \"{separatorModel}\"");
+        }
 
         var arguments = argsBuilder.ToString();
 
@@ -424,7 +434,7 @@ public static class AutoKaraokeTranscriptService
         logAction?.Invoke($"[INFO] Script: {scriptPath}");
         if (!string.IsNullOrWhiteSpace(vocalPath)) logAction?.Invoke($"[INFO] Target Vocal: {vocalPath}");
         if (!string.IsNullOrWhiteSpace(backgroundPath)) logAction?.Invoke($"[INFO] Target Background: {backgroundPath}");
-        logAction?.Invoke($"[INFO] Starting Demucs stems separation...");
+        logAction?.Invoke($"[INFO] Starting {(separatorModel == "demucs" ? "Demucs AI" : "Mel-Band RoFormer SOTA")} stems separation...");
 
         var startInfo = new ProcessStartInfo
         {

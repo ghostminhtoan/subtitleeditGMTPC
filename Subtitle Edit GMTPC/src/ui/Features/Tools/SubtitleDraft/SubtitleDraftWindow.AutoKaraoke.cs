@@ -174,6 +174,32 @@ public partial class SubtitleDraftWindow
             [!ComboBox.SelectedIndexProperty] = new Binding(nameof(vm.SelectedAutoKaraokeModelIndex)) { Mode = BindingMode.TwoWay }
         };
 
+        var lblSeparator = new TextBlock
+        {
+            Text = "🎛️ Separator:",
+            FontSize = 11.5,
+            Foreground = new SolidColorBrush(Color.Parse("#CCCCCC")),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 6, 0)
+        };
+
+        var cboSeparator = new ComboBox
+        {
+            Height = 28,
+            FontSize = 11,
+            Background = new SolidColorBrush(Color.Parse("#1E1E1E")),
+            Foreground = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.Parse("#3E3E42")),
+            ItemsSource = new[]
+            {
+                "✨ Mel-Band RoFormer (Kim Vocals SOTA)",
+                "⚡ Demucs AI (HTDemucs)"
+            },
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 10, 0),
+            [!ComboBox.SelectedIndexProperty] = new Binding(nameof(vm.SelectedAutoKaraokeSeparatorIndex)) { Mode = BindingMode.TwoWay }
+        };
+
         void StyleDarkComboBox(ComboBox cb)
         {
             cb.Styles.Add(new Style(x => x.OfType<ComboBox>())
@@ -222,6 +248,7 @@ public partial class SubtitleDraftWindow
 
         StyleDarkComboBox(cboLang);
         StyleDarkComboBox(cboModel);
+        StyleDarkComboBox(cboSeparator);
 
         var btnStart = UiUtil.MakeButton("⚡ Start Auto Karaoke (Youka)", vm.StartAutoKaraokeCommand);
         btnStart.FontSize = 11.5;
@@ -269,6 +296,8 @@ public partial class SubtitleDraftWindow
         actionPanel.Children.Add(cboLang);
         actionPanel.Children.Add(lblModel);
         actionPanel.Children.Add(cboModel);
+        actionPanel.Children.Add(lblSeparator);
+        actionPanel.Children.Add(cboSeparator);
         actionPanel.Children.Add(btnStart);
         actionPanel.Children.Add(btnCancel);
         actionPanel.Children.Add(btnDownload);
