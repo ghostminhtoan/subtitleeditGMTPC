@@ -802,6 +802,16 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
             space_token = "|" if "|" in vocab else " "
             space_id = vocab.get(space_token, None)
 
+        sample_rate, waveform = wavfile.read(clean_vocals_16k)
+        if waveform.dtype != np.float32:
+            waveform = waveform.astype(np.float32) / 32768.0
+        if len(waveform.shape) > 1:
+            waveform = waveform.mean(axis=1)
+
+        log_progress(70, "Extracting acoustic dynamics (RMS Energy Envelope & Spectral Onset Peaks)...")
+        rms_db, onset_times, silence_thresh_db = extract_acoustic_features(waveform, sample_rate)
+        print(f"[*] Acoustic analysis: {len(onset_times)} onset peaks detected, dynamic silence threshold = {silence_thresh_db:.1f} dBFS", flush=True)
+
         # Parse lyrics into structured words and syllables
         lines_info = []
         line_moras = []
@@ -828,13 +838,15 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
                 for s_idx, item in enumerate(syl_items):
                     syl_toks = []
                     if use_mms:
+                        target_text = item["phonemes"].lower() if not re.search(r'[\u4e00-\u9fff]', item["phonemes"]) else item["phonemes"]
                         try:
-                            syl_toks = processor.tokenizer(item["phonemes"]).input_ids
+                            syl_toks = processor.tokenizer(target_text).input_ids
+                            syl_toks = [tid for tid in syl_toks if tid not in (0, 3)]
                         except Exception:
                             syl_toks = []
                     if not syl_toks:
                         for ch in item["phonemes"]:
-                            tid = vocab.get(ch, None)
+                            tid = vocab.get(ch, vocab.get(ch.upper(), vocab.get(ch.lower(), None)))
                             if tid is not None:
                                 syl_toks.append(tid)
                     orig_lower = item["original"].lower()
