@@ -135,6 +135,7 @@ public partial class SubtitleDraftWindow
             ItemsSource = new[]
             {
                 "🤖 Auto Detect (Recommended)",
+                "🇨🇳 Chinese Pinyin (wav2vec2)",
                 "🇨🇳 Chinese Simplified (Giản thể - Trung Quốc)",
                 "🇹🇼 Chinese Traditional (Phồn thể - Đài Loan)",
                 "🇻🇳 Vietnamese (wav2vec2)",

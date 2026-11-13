@@ -184,6 +184,18 @@ JAPANESE_LOANWORDS = {
     'me': (['me'], ['みー']),
 }
 
+PINYIN_TONE_MAP = {
+    'ā': 'a', 'á': 'a', 'ǎ': 'a', 'à': 'a',
+    'ē': 'e', 'é': 'e', 'ě': 'e', 'è': 'e',
+    'ī': 'i', 'í': 'i', 'ǐ': 'i', 'ì': 'i',
+    'ō': 'o', 'ó': 'o', 'ǒ': 'o', 'ò': 'o',
+    'ū': 'u', 'ú': 'u', 'ǔ': 'u', 'ù': 'u',
+    'ǖ': 'v', 'ǘ': 'v', 'ǚ': 'v', 'ǜ': 'v', 'ü': 'v', 'v': 'v'
+}
+
+def normalize_pinyin_text(s: str) -> str:
+    return ''.join(PINYIN_TONE_MAP.get(c, c) for c in s.lower())
+
 def detect_language(text):
     vi_chars = set("àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴĐ")
     if any(c in vi_chars for c in text):
@@ -193,7 +205,7 @@ def detect_language(text):
     if re.search(r'[\u3040-\u309F\u30A0-\u30FF]', text):
         return "ja"
 
-    # Nếu có chữ Hán Hanzi (không có Kana) -> Tiếng Trung
+    # Nếu có chữ Hán Hanzi (không có Kana) -> Tiếng Trung Giản thể hoặc Phồn thể
     if re.search(r'[\u4E00-\u9FAF]', text):
         if is_traditional_chinese(text):
             return "zh-tw"
@@ -220,17 +232,18 @@ def detect_language(text):
         "wo", "ni", "ta", "men", "shi", "bu", "de", "le", "ma", "zai",
         "you", "ai", "hen", "hao", "shuo", "dao", "xiang", "qu", "lai",
         "zhe", "na", "ge", "zhong", "guo", "dou", "yao", "kan", "hui",
-        "yi", "xin", "sheng", "shang", "xia", "tian", "di", "ren"
+        "yi", "xin", "sheng", "shang", "xia", "tian", "di", "ren", "zuo", "shou", "jian"
     }
 
-    words = re.findall(r'[A-Za-z]+', text.lower())
+    norm_text = normalize_pinyin_text(text)
+    words = re.findall(r'[a-z]+', norm_text)
     if words:
         ja_count = sum(1 for w in words if w in ja_romaji_markers)
         if ja_count >= 3 or (len(words) > 0 and (ja_count / len(words)) >= 0.15):
             return "ja"
         zh_count = sum(1 for w in words if w in zh_pinyin_markers)
-        if zh_count >= 3 or (len(words) > 0 and (zh_count / len(words)) >= 0.15):
-            return "zh-cn"
+        if zh_count >= 2 or (len(words) > 0 and (zh_count / len(words)) >= 0.10):
+            return "zh-pinyin"
 
     return "en"
 
@@ -691,7 +704,7 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
         full_lyrics_text = " ".join(raw_lines)
 
         detected = detect_language(full_lyrics_text)
-        if lang == "auto" or (lang == "en" and detected in ("ja", "vi", "zh", "zh-cn", "zh-tw")):
+        if lang == "auto" or (lang == "en" and detected in ("ja", "vi", "zh", "zh-cn", "zh-tw", "zh-pinyin", "pinyin")):
             if detected != lang:
                 print(f"[!] Language auto-detected/corrected from '{lang}' to '{detected}' based on lyrics content.", flush=True)
                 lang = detected
@@ -715,7 +728,7 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
             model_name = "nguyenvulebinh/wav2vec2-base-vietnamese-250h"
         elif lang == "ja":
             model_name = "vumichien/wav2vec2-large-xlsr-japanese-hiragana"
-        elif lang in ("zh", "zh-cn", "zh-tw"):
+        elif lang in ("zh", "zh-cn", "zh-tw", "zh-pinyin", "pinyin"):
             model_name = "jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn"
         else:
             model_name = "facebook/wav2vec2-base-960h"
@@ -743,7 +756,7 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
         lines_info = []
         line_moras = []
         for l_idx, line in enumerate(raw_lines):
-            if lang in ("zh", "zh-cn", "zh-tw"):
+            if lang in ("zh", "zh-cn", "zh-tw", "zh-pinyin", "pinyin"):
                 words = line.split() if ' ' in line else [line]
             else:
                 words = line.split()
@@ -752,7 +765,7 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
             for w_idx, w in enumerate(words):
                 if lang == "ja":
                     syl_items = split_into_syllables_ja(w)
-                elif lang in ("zh", "zh-cn", "zh-tw"):
+                elif lang in ("zh", "zh-cn", "zh-tw", "zh-pinyin", "pinyin"):
                     syl_items = split_into_syllables_zh(w)
                 elif lang == "en":
                     syl_items = [{"original": s, "phonemes": clean_token(s)} for s in split_into_syllables_en(w)]
@@ -1127,7 +1140,7 @@ if __name__ == "__main__":
     parser.add_argument("--input", required=True, help="Input media file (video or audio)")
     parser.add_argument("--lyrics", default=None, help="Input text lyrics file")
     parser.add_argument("--output", default=None, help="Output .ass file")
-    parser.add_argument("--lang", default="auto", choices=["auto", "en", "vi", "ja", "zh", "zh-cn", "zh-tw"], help="Language: auto, en, vi, ja, zh-cn, zh-tw")
+    parser.add_argument("--lang", default="auto", choices=["auto", "en", "vi", "ja", "zh", "zh-cn", "zh-tw", "zh-pinyin", "pinyin"], help="Language: auto, en, vi, ja, zh-cn, zh-tw, zh-pinyin")
     parser.add_argument("--ffmpeg", default="ffmpeg", help="Path to ffmpeg executable")
     parser.add_argument("--export-vocal", default=None, help="Path to export extracted vocal file")
     parser.add_argument("--export-background", default=None, help="Path to export background/instrumental file")

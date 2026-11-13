@@ -116,10 +116,19 @@ public static class AutoKaraokeTranscriptService
 
     public static string? FindEngineScript()
     {
-        // 0. Ưu tiên cao nhất: Thư mục .portable\AutoKaraoke
+        // 0. Ưu tiên số 1: Script chính thức đi kèm ứng dụng (được đóng gói cùng bản build mới nhất)
+        var bundledScript = Path.Combine(AppContext.BaseDirectory, "tools", "karaoke_aligner", "auto_karaoke_engine.py");
+        if (File.Exists(bundledScript))
+        {
+            SyncScriptToPortableDirs(bundledScript);
+            return bundledScript;
+        }
+
+        // 1. Thư mục .portable\AutoKaraoke
         var portableDir = Configuration.DataDirectory ?? Path.Combine(AppContext.BaseDirectory, ".portable");
         var portableCandidates = new[]
         {
+            Path.Combine(AppContext.BaseDirectory, "tools", "karaoke_aligner", "auto_karaoke_engine.py"),
             Path.Combine(portableDir, "AutoKaraoke", "tools", "karaoke_aligner", "auto_karaoke_engine.py"),
             Path.Combine(portableDir, "AutoKaraoke", "auto_karaoke_engine.py"),
             Path.Combine(portableDir, "AutoKaraoke", "AutoKaraoke", "tools", "karaoke_aligner", "auto_karaoke_engine.py"),
@@ -130,7 +139,6 @@ public static class AutoKaraokeTranscriptService
             Path.Combine(AppContext.BaseDirectory, "AutoKaraoke", "tools", "karaoke_aligner", "auto_karaoke_engine.py"),
             Path.Combine(AppContext.BaseDirectory, "AutoKaraoke", "auto_karaoke_engine.py"),
             Path.Combine(AppContext.BaseDirectory, "AutoKaraoke", "AutoKaraoke", "tools", "karaoke_aligner", "auto_karaoke_engine.py"),
-            Path.Combine(AppContext.BaseDirectory, "tools", "karaoke_aligner", "auto_karaoke_engine.py"),
         };
 
         foreach (var s in portableCandidates)
@@ -149,12 +157,14 @@ public static class AutoKaraokeTranscriptService
             var candidate = Path.Combine(dir.FullName, "Subtitle Edit GMTPC", "tools", "karaoke_aligner", "auto_karaoke_engine.py");
             if (File.Exists(candidate))
             {
+                SyncScriptToPortableDirs(candidate);
                 return candidate;
             }
 
             var candidate2 = Path.Combine(dir.FullName, "tools", "karaoke_aligner", "auto_karaoke_engine.py");
             if (File.Exists(candidate2))
             {
+                SyncScriptToPortableDirs(candidate2);
                 return candidate2;
             }
 
@@ -163,6 +173,49 @@ public static class AutoKaraokeTranscriptService
 #endif
 
         return null;
+    }
+
+    private static void SyncScriptToPortableDirs(string sourceScriptPath)
+    {
+        try
+        {
+            var sourceDir = Path.GetDirectoryName(sourceScriptPath);
+            if (string.IsNullOrEmpty(sourceDir) || !Directory.Exists(sourceDir)) return;
+
+            var portableDir = Configuration.DataDirectory ?? Path.Combine(AppContext.BaseDirectory, ".portable");
+            var targetDirs = new[]
+            {
+                Path.Combine(portableDir, "AutoKaraoke", "tools", "karaoke_aligner"),
+                Path.Combine(portableDir, "AutoKaraoke"),
+                Path.Combine(AppContext.BaseDirectory, ".portable", "AutoKaraoke", "tools", "karaoke_aligner"),
+                Path.Combine(AppContext.BaseDirectory, ".portable", "AutoKaraoke"),
+            };
+
+            var filesToSync = new[] { "auto_karaoke_engine.py", "zh_trans.py" };
+            foreach (var tDir in targetDirs)
+            {
+                if (Directory.Exists(tDir))
+                {
+                    foreach (var fn in filesToSync)
+                    {
+                        var srcFile = Path.Combine(sourceDir, fn);
+                        var dstFile = Path.Combine(tDir, fn);
+                        if (File.Exists(srcFile))
+                        {
+                            bool needCopy = !File.Exists(dstFile) || File.GetLastWriteTimeUtc(srcFile) > File.GetLastWriteTimeUtc(dstFile);
+                            if (needCopy)
+                            {
+                                File.Copy(srcFile, dstFile, overwrite: true);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Ignore background sync errors
+        }
     }
 
     public static bool IsAutoKaraokeReady()
