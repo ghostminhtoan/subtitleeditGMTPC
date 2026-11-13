@@ -447,15 +447,32 @@ public partial class SubtitleDraftWindow
         mainGrid.Add(headerBorder, 0, 0);
 
         // =========================================================
-        // 2. BODY: 2 COLUMNS (INPUT ACCURATE LYRICS & OUTPUT/LOG)
+        // 2. BODY: 3 PANELS SONG SONG (INPUT LYRICS, KARAOKE ASS & AI CONSOLE LOG)
         // =========================================================
         var bodyGrid = new Grid
         {
             ColumnDefinitions =
             {
-                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
-                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 220 },     // 0: Accurate Lyrics
+                new ColumnDefinition { Width = GridLength.Auto },                                           // 1: Splitter 1
+                new ColumnDefinition { Width = new GridLength(1.15, GridUnitType.Star), MinWidth = 260 },  // 2: Karaoke ASS Subtitle
+                new ColumnDefinition { Width = GridLength.Auto },                                           // 3: Splitter 2
+                new ColumnDefinition { Width = new GridLength(1.15, GridUnitType.Star), MinWidth = 260 }   // 4: AI Console Log
             }
+        };
+
+        var splitter1 = new GridSplitter
+        {
+            Width = 4,
+            Background = new SolidColorBrush(Color.Parse("#2D2D30")),
+            ResizeDirection = GridResizeDirection.Columns
+        };
+
+        var splitter2 = new GridSplitter
+        {
+            Width = 4,
+            Background = new SolidColorBrush(Color.Parse("#2D2D30")),
+            ResizeDirection = GridResizeDirection.Columns
         };
 
         // --- LEFT COLUMN: ACCURATE SONG LYRICS INPUT ---
@@ -500,18 +517,9 @@ public partial class SubtitleDraftWindow
         };
 
         var leftPanel = WrapPanelBorder("📝 Accurate Song Lyrics", tbLyrics, lyricsHeaderPanel, lyricsHint);
-        leftPanel.Margin = new Thickness(0, 0, 4, 0);
+        leftPanel.Margin = new Thickness(0, 0, 2, 0);
 
-        // --- RIGHT COLUMN: OUTPUT ASS & CONSOLE LOG (TABCONTROL) ---
-        var outputTabControl = new TabControl
-        {
-            Background = new SolidColorBrush(Color.Parse("#1E1E1E")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#3E3E42")),
-            BorderThickness = new Thickness(1),
-            Margin = new Thickness(4, 0, 0, 0)
-        };
-
-        // Sub Tab 1: Karaoke ASS Subtitle
+        // --- CENTER COLUMN: KARAOKE ASS SUBTITLE OUTPUT ---
         var tbAssOutput = CreateEditorTextBox(nameof(vm.TxtAutoKaraokeOutput), isReadOnly: true, isConsolas: true);
 
         var assHeaderRight = new TextBlock
@@ -553,43 +561,78 @@ public partial class SubtitleDraftWindow
         assActionBar.Children.Add(btnSaveAss);
 
         var assPanel = WrapPanelBorder("🎤 Karaoke ASS Subtitle (Youka-style)", tbAssOutput, assHeaderRight, assActionBar);
+        assPanel.Margin = new Thickness(2, 0, 2, 0);
 
-        var tabItemAss = new TabItem
-        {
-            Header = "🎤 Karaoke ASS Subtitle",
-            FontSize = 11.5,
-            Content = assPanel
-        };
-
-        // Sub Tab 2: Console Log
+        // --- RIGHT COLUMN: AI CONSOLE LOG (VỚI AUTO SCROLL CHECKBOX & TIMER 1 GIÂY) ---
         var tbLogOutput = CreateEditorTextBox(nameof(vm.TxtAutoKaraokeLog), isReadOnly: true, isConsolas: true);
         tbLogOutput.Background = new SolidColorBrush(Color.Parse("#121212"));
         tbLogOutput.Foreground = new SolidColorBrush(Color.Parse("#4EC9B0"));
 
+        var logHeaderRight = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Spacing = 6
+        };
+
+        var chkAutoScroll = new CheckBox
+        {
+            Content = "Auto Scroll",
+            IsChecked = true,
+            FontSize = 11,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = new SolidColorBrush(Color.Parse("#00D2FF")),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 4, 0)
+        };
+        ToolTip.SetTip(chkAutoScroll, "Tự động cuộn xuống cuối mỗi giây (1s) khi có log mới");
+
+        var btnCopyLog = UiUtil.MakeButton("📋 Copy Log", vm.CopyAutoKaraokeLogCommand);
+        btnCopyLog.FontSize = 10;
+        btnCopyLog.Padding = new Thickness(6, 2);
+
+        var btnClearLog = UiUtil.MakeButton("🗑️ Clear", vm.ClearAutoKaraokeLogCommand);
+        btnClearLog.FontSize = 10;
+        btnClearLog.Padding = new Thickness(6, 2);
+
+        logHeaderRight.Children.Add(chkAutoScroll);
+        logHeaderRight.Children.Add(btnCopyLog);
+        logHeaderRight.Children.Add(btnClearLog);
+
         var logHint = new TextBlock
         {
-            Text = "AI Pipeline: Demucs vocal separation -> CTC Forced Alignment -> Syllable segmentation.",
+            Text = "💡 AI Pipeline: Demucs separation -> CTC Forced Alignment -> Syllable segmentation.",
             FontSize = 10.5,
             Foreground = new SolidColorBrush(Color.Parse("#888888")),
+            TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center
         };
 
-        var logPanel = WrapPanelBorder("📜 AI Console Log", tbLogOutput, logHint);
+        var logPanel = WrapPanelBorder("📜 AI Console Log", tbLogOutput, logHeaderRight, logHint);
+        logPanel.Margin = new Thickness(2, 0, 0, 0);
 
-        var tabItemLog = new TabItem
+        // Timer tự động scroll xuống đáy mỗi 1 giây khi checkbox Auto Scroll đang bật
+        var logScrollTimer = new Avalonia.Threading.DispatcherTimer
         {
-            Header = "📜 AI Console Log",
-            FontSize = 11.5,
-            Content = logPanel
+            Interval = TimeSpan.FromSeconds(1)
         };
+        logScrollTimer.Tick += (s, e) =>
+        {
+            if (chkAutoScroll.IsChecked == true && !string.IsNullOrEmpty(tbLogOutput.Text))
+            {
+                tbLogOutput.CaretIndex = tbLogOutput.Text.Length;
+            }
+        };
+        logScrollTimer.Start();
 
-        outputTabControl.Items.Add(tabItemAss);
-        outputTabControl.Items.Add(tabItemLog);
-        outputTabControl.SelectedItem = tabItemAss;
+        Closed += (s, e) => logScrollTimer.Stop();
 
-        // Correct Grid positioning: Add(control, row, column)
-        bodyGrid.Add(leftPanel, 0, 0);         // row 0, column 0 (Left: Accurate Lyrics Input)
-        bodyGrid.Add(outputTabControl, 0, 1);    // row 0, column 1 (Right: Output ASS & Logs)
+        // Thêm 3 panels và 2 splitters vào bodyGrid
+        bodyGrid.Add(leftPanel, 0, 0);   // row 0, col 0 (Trái: Accurate Lyrics Input)
+        bodyGrid.Add(splitter1, 0, 1);   // row 0, col 1 (Splitter 1)
+        bodyGrid.Add(assPanel, 0, 2);    // row 0, col 2 (Giữa / Trái của output: Karaoke ASS Subtitle)
+        bodyGrid.Add(splitter2, 0, 3);   // row 0, col 3 (Splitter 2)
+        bodyGrid.Add(logPanel, 0, 4);    // row 0, col 4 (Phải: AI Console Log)
         mainGrid.Add(bodyGrid, 1, 0);
 
         return mainGrid;

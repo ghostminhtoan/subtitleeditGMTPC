@@ -698,6 +698,26 @@ public partial class SubtitleDraftViewModel
     }
 
     [RelayCommand]
+    private void ClearAutoKaraokeLog()
+    {
+        TxtAutoKaraokeLog = string.Empty;
+        ShowToast("Đã xóa AI Console Log!");
+    }
+
+    [RelayCommand]
+    private async Task CopyAutoKaraokeLogAsync()
+    {
+        if (string.IsNullOrWhiteSpace(TxtAutoKaraokeLog))
+        {
+            ShowToast("Chưa có log để copy!");
+            return;
+        }
+
+        await CopyToClipboard(TxtAutoKaraokeLog);
+        ShowToast("Đã copy toàn bộ AI Console Log vào Clipboard!");
+    }
+
+    [RelayCommand]
     private async Task PasteAutoKaraokeLyricsAsync()
     {
         if (Window == null) return;
