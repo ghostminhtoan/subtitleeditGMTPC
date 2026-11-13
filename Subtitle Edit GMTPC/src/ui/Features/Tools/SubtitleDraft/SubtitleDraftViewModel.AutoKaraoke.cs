@@ -30,6 +30,7 @@ public partial class SubtitleDraftViewModel
     [ObservableProperty] private double _autoKaraokeProgress;
     [ObservableProperty] private bool _isAutoKaraokeRunning;
     [ObservableProperty] private int _selectedAutoKaraokeLangIndex; // 0: Auto, 1: English, 2: Vietnamese, 3: Japanese
+    [ObservableProperty] private int _selectedAutoKaraokeModelIndex; // 0: Auto (Wav2Vec2 + Pitch Onset), 1: Wav2Vec2, 2: Meta MMS 1B
     [ObservableProperty] private string _autoKaraokeStatus = "Ready";
     [ObservableProperty] private string _txtAutoKaraokeLyricsCount = "0 lines | 0 chars";
     [ObservableProperty] private string _txtAutoKaraokeOutputCount = "0 lines";
@@ -504,6 +505,13 @@ public partial class SubtitleDraftViewModel
             _ => "auto"
         };
 
+        var alignerModel = SelectedAutoKaraokeModelIndex switch
+        {
+            2 => "mms",
+            1 => "wav2vec2",
+            _ => "auto"
+        };
+
         var progress = new Progress<(double Percent, string Message)>(p =>
         {
             Dispatcher.UIThread.Post(() =>
@@ -561,6 +569,7 @@ public partial class SubtitleDraftViewModel
             AppendLog($"[*] Starting Auto Karaoke Transcript pipeline (3-Tier Hierarchical)...");
             AppendLog($"[*] File: {TxtAutoKaraokeMediaFile}");
             AppendLog($"[*] Language: {langName}");
+            AppendLog($"[*] Acoustic Engine: {(alignerModel == "mms" ? "Meta MMS 1B (SOTA Multilingual)" : "Wav2Vec2 + Pitch Onset")}");
             if (exportVocalPath != null) AppendLog($"[*] Export Vocal: {exportVocalPath}");
             if (exportBackgroundPath != null) AppendLog($"[*] Export Background: {exportBackgroundPath}");
             if (remuxOutputPath != null) AppendLog($"[*] Remux Multi-Track Video: {remuxOutputPath} (Tracks: {remuxTracks})");
@@ -575,7 +584,8 @@ public partial class SubtitleDraftViewModel
                 remuxTracks,
                 progress,
                 AppendLog,
-                token).ConfigureAwait(false);
+                token,
+                alignerModel).ConfigureAwait(false);
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {

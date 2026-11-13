@@ -235,7 +235,8 @@ public static class AutoKaraokeTranscriptService
         string? remuxTracks,
         IProgress<(double Percent, string Message)>? progress,
         Action<string>? logAction,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string alignerModel = "auto")
     {
         if (string.IsNullOrWhiteSpace(mediaPath) || !File.Exists(mediaPath))
         {
@@ -278,6 +279,10 @@ public static class AutoKaraokeTranscriptService
         if (!string.IsNullOrWhiteSpace(remuxOutputPath) && !string.IsNullOrWhiteSpace(remuxTracks))
         {
             argsBuilder.Append($" --remux-output \"{remuxOutputPath}\" --remux-tracks \"{remuxTracks}\"");
+        }
+        if (!string.IsNullOrWhiteSpace(alignerModel) && alignerModel != "auto")
+        {
+            argsBuilder.Append($" --aligner-model \"{alignerModel}\"");
         }
 
         var arguments = argsBuilder.ToString();

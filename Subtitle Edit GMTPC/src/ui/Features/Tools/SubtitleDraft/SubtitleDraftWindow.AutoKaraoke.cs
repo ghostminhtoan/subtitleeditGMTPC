@@ -135,61 +135,93 @@ public partial class SubtitleDraftWindow
             ItemsSource = new[]
             {
                 "🤖 Auto Detect (Recommended)",
-                "🇨🇳 Chinese Pinyin (wav2vec2)",
+                "🇨🇳 Chinese Pinyin",
                 "🇨🇳 Chinese Simplified (Giản thể - Trung Quốc)",
                 "🇹🇼 Chinese Traditional (Phồn thể - Đài Loan)",
-                "🇻🇳 Vietnamese (wav2vec2)",
-                "🇯🇵 Japanese Romaji (wav2vec2)",
-                "🇬🇧 English (wav2vec2)"
+                "🇻🇳 Vietnamese",
+                "🇯🇵 Japanese Romaji",
+                "🇬🇧 English"
             },
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 10, 0),
             [!ComboBox.SelectedIndexProperty] = new Binding(nameof(vm.SelectedAutoKaraokeLangIndex)) { Mode = BindingMode.TwoWay }
         };
 
-        // Dark Theme styling for ComboBox and ComboBoxItem (both unhovered and hovered)
-        cboLang.Styles.Add(new Style(x => x.OfType<ComboBox>())
+        var lblModel = new TextBlock
         {
-            Setters =
-            {
-                new Setter(ComboBox.BackgroundProperty, new SolidColorBrush(Color.Parse("#1E1E1E"))),
-                new Setter(ComboBox.ForegroundProperty, Brushes.White),
-                new Setter(ComboBox.BorderBrushProperty, new SolidColorBrush(Color.Parse("#3E3E42"))),
-            }
-        });
-        cboLang.Styles.Add(new Style(x => x.OfType<ComboBox>().Class(":pointerover"))
+            Text = "🧠 AI Engine:",
+            FontSize = 11.5,
+            Foreground = new SolidColorBrush(Color.Parse("#CCCCCC")),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 6, 0)
+        };
+
+        var cboModel = new ComboBox
         {
-            Setters =
+            Height = 28,
+            FontSize = 11,
+            Background = new SolidColorBrush(Color.Parse("#1E1E1E")),
+            Foreground = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.Parse("#3E3E42")),
+            ItemsSource = new[]
             {
-                new Setter(ComboBox.BackgroundProperty, new SolidColorBrush(Color.Parse("#2D2D30"))),
-                new Setter(ComboBox.ForegroundProperty, Brushes.White),
-                new Setter(ComboBox.BorderBrushProperty, new SolidColorBrush(Color.Parse("#0078D4"))),
-            }
-        });
-        cboLang.Styles.Add(new Style(x => x.OfType<ComboBoxItem>())
+                "🤖 Auto (Wav2Vec2 + Pitch Onset)",
+                "⚡ Wav2Vec2 (Lightweight)",
+                "🧠 Meta MMS 1B (SOTA Multilingual)"
+            },
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 10, 0),
+            [!ComboBox.SelectedIndexProperty] = new Binding(nameof(vm.SelectedAutoKaraokeModelIndex)) { Mode = BindingMode.TwoWay }
+        };
+
+        void StyleDarkComboBox(ComboBox cb)
         {
-            Setters =
+            cb.Styles.Add(new Style(x => x.OfType<ComboBox>())
             {
-                new Setter(ComboBoxItem.BackgroundProperty, new SolidColorBrush(Color.Parse("#1E1E1E"))),
-                new Setter(ComboBoxItem.ForegroundProperty, Brushes.White),
-            }
-        });
-        cboLang.Styles.Add(new Style(x => x.OfType<ComboBoxItem>().Class(":pointerover"))
-        {
-            Setters =
+                Setters =
+                {
+                    new Setter(ComboBox.BackgroundProperty, new SolidColorBrush(Color.Parse("#1E1E1E"))),
+                    new Setter(ComboBox.ForegroundProperty, Brushes.White),
+                    new Setter(ComboBox.BorderBrushProperty, new SolidColorBrush(Color.Parse("#3E3E42"))),
+                }
+            });
+            cb.Styles.Add(new Style(x => x.OfType<ComboBox>().Class(":pointerover"))
             {
-                new Setter(ComboBoxItem.BackgroundProperty, new SolidColorBrush(Color.Parse("#0078D4"))),
-                new Setter(ComboBoxItem.ForegroundProperty, Brushes.White),
-            }
-        });
-        cboLang.Styles.Add(new Style(x => x.OfType<ComboBoxItem>().Class(":selected"))
-        {
-            Setters =
+                Setters =
+                {
+                    new Setter(ComboBox.BackgroundProperty, new SolidColorBrush(Color.Parse("#2D2D30"))),
+                    new Setter(ComboBox.ForegroundProperty, Brushes.White),
+                    new Setter(ComboBox.BorderBrushProperty, new SolidColorBrush(Color.Parse("#0078D4"))),
+                }
+            });
+            cb.Styles.Add(new Style(x => x.OfType<ComboBoxItem>())
             {
-                new Setter(ComboBoxItem.BackgroundProperty, new SolidColorBrush(Color.Parse("#005A9E"))),
-                new Setter(ComboBoxItem.ForegroundProperty, Brushes.White),
-            }
-        });
+                Setters =
+                {
+                    new Setter(ComboBoxItem.BackgroundProperty, new SolidColorBrush(Color.Parse("#1E1E1E"))),
+                    new Setter(ComboBoxItem.ForegroundProperty, Brushes.White),
+                }
+            });
+            cb.Styles.Add(new Style(x => x.OfType<ComboBoxItem>().Class(":pointerover"))
+            {
+                Setters =
+                {
+                    new Setter(ComboBoxItem.BackgroundProperty, new SolidColorBrush(Color.Parse("#0078D4"))),
+                    new Setter(ComboBoxItem.ForegroundProperty, Brushes.White),
+                }
+            });
+            cb.Styles.Add(new Style(x => x.OfType<ComboBoxItem>().Class(":selected"))
+            {
+                Setters =
+                {
+                    new Setter(ComboBoxItem.BackgroundProperty, new SolidColorBrush(Color.Parse("#005A9E"))),
+                    new Setter(ComboBoxItem.ForegroundProperty, Brushes.White),
+                }
+            });
+        }
+
+        StyleDarkComboBox(cboLang);
+        StyleDarkComboBox(cboModel);
 
         var btnStart = UiUtil.MakeButton("⚡ Start Auto Karaoke (Youka)", vm.StartAutoKaraokeCommand);
         btnStart.FontSize = 11.5;
@@ -235,6 +267,8 @@ public partial class SubtitleDraftWindow
 
         actionPanel.Children.Add(lblLang);
         actionPanel.Children.Add(cboLang);
+        actionPanel.Children.Add(lblModel);
+        actionPanel.Children.Add(cboModel);
         actionPanel.Children.Add(btnStart);
         actionPanel.Children.Add(btnCancel);
         actionPanel.Children.Add(btnDownload);

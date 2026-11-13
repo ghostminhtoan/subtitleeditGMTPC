@@ -86,10 +86,39 @@ def extract_acoustic_features(waveform, sample_rate=16000):
         freq_weights = np.linspace(1.0, 4.0, mag.shape[0])[:, None]
         hfc = np.sum(mag[:, 1:] * freq_weights, axis=0)
 
-        # Normalize and blend
+        # Vectorized Harmonic Product Spectrum (HPS) for Pitch / F0 note change detection
+        # Singing vocal fundamental frequency range: 65 Hz (C2) to 900 Hz (A5)
+        bin_freq = sample_rate / win_length
+        min_bin = max(1, int(65 / bin_freq))
+        max_bin = min(mag.shape[0] // 3, int(900 / bin_freq))
+
+        pitch_odf = np.zeros_like(sf)
+        if max_bin > min_bin:
+            hps_prod = mag[:max_bin, :].copy()
+            hps_prod[:max_bin // 2, :] *= mag[::2, :][:max_bin // 2, :]
+            hps_prod[:max_bin // 3, :] *= mag[::3, :][:max_bin // 3, :]
+            peak_bins = np.argmax(hps_prod[min_bin:max_bin, :], axis=0) + min_bin
+            f0 = peak_bins * bin_freq
+
+            # Mask low energy / unvoiced frames
+            frame_rms = rms_env[:len(f0)]
+            voiced = (frame_rms > (np.max(frame_rms) * 0.05)) & (f0 > 50.0)
+            midi = np.where(voiced, 69.0 + 12.0 * np.log2(np.maximum(1.0, f0) / 440.0), 0.0)
+
+            # Note change: semitone jump >= 0.5 (half-step or more in musical pitch)
+            both_voiced = voiced[1:] & voiced[:-1]
+            delta_midi = np.where(both_voiced, np.abs(midi[1:] - midi[:-1]), 0.0)
+            delta_midi = delta_midi[:len(sf)]
+            if len(delta_midi) < len(sf):
+                delta_midi = np.pad(delta_midi, (0, len(sf) - len(delta_midi)))
+            pitch_odf = np.maximum(0.0, delta_midi - 0.4)
+            if np.std(pitch_odf) > 1e-4:
+                pitch_odf = (pitch_odf - np.mean(pitch_odf)) / (np.std(pitch_odf) + 1e-6)
+
+        # Normalize and blend: Consonant attack + Energy flux + Pitch transition
         sf_norm = (sf - np.mean(sf)) / (np.std(sf) + 1e-6)
         hfc_norm = (hfc - np.mean(hfc)) / (np.std(hfc) + 1e-6)
-        odf = np.maximum(0.0, sf_norm + 0.6 * hfc_norm)
+        odf = np.maximum(0.0, sf_norm + 0.6 * hfc_norm + 0.8 * pitch_odf)
 
         odf_thresh = np.mean(odf) + 0.5 * np.std(odf)
         peaks, _ = signal.find_peaks(odf, height=odf_thresh, distance=5) # min 50ms distance
@@ -609,7 +638,8 @@ def remux_multitrack_video(input_media, raw_audio_wav, vocals_raw, no_vocals_raw
 
 def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="auto", ffmpeg_path="ffmpeg",
                          export_vocal=None, export_background=None, stems_only=False,
-                         remux_output=None, remux_tracks=None, remux_only=False):
+                         remux_output=None, remux_tracks=None, remux_only=False,
+                         aligner_model="auto"):
     """
     3-Tier Hierarchical Auto Karaoke Pipeline with Vocal/Background Stems Export:
       1. Vocal Separation: Demucs AI extracts high-fidelity vocals & no_vocals (background).
@@ -722,35 +752,55 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
 
         log_progress(68, "Loading acoustic forced alignment model...")
         device = "cuda" if torch.cuda.is_available() else "cpu"
-        if lang == "en":
-            model_name = "facebook/wav2vec2-base-960h"
-        elif lang == "vi":
-            model_name = "nguyenvulebinh/wav2vec2-base-vietnamese-250h"
-        elif lang == "ja":
-            model_name = "vumichien/wav2vec2-large-xlsr-japanese-hiragana"
-        elif lang in ("zh", "zh-cn", "zh-tw", "zh-pinyin", "pinyin"):
-            model_name = "jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn"
+        use_mms = (aligner_model == "mms")
+
+        if use_mms:
+            model_name = "facebook/mms-1b-all"
+            mms_lang_map = {
+                "vi": "vie",
+                "en": "eng",
+                "ja": "jpn",
+                "zh": "cmn-script_simplified",
+                "zh-cn": "cmn-script_simplified",
+                "zh-tw": "cmn-script_traditional",
+                "zh-pinyin": "cmn-script_simplified",
+                "pinyin": "cmn-script_simplified"
+            }
+            target_lang = mms_lang_map.get(lang, "eng")
+            log_progress(68, f"Loading Meta MMS 1B acoustic model ({target_lang})...")
+            print(f"[*] Loading Meta MMS 1B ({model_name}) with adapter '{target_lang}'...", flush=True)
+            from transformers import AutoProcessor
+            processor = AutoProcessor.from_pretrained(model_name)
+            processor.tokenizer.set_target_lang(target_lang)
+            model = Wav2Vec2ForCTC.from_pretrained(model_name).to(device)
+            model.load_adapter(target_lang)
+            model.eval()
+            vocab = processor.tokenizer.get_vocab()
+            blank_id = processor.tokenizer.pad_token_id if processor.tokenizer.pad_token_id is not None else 0
+            space_id = getattr(processor.tokenizer, "word_delimiter_token_id", None)
+            if space_id is None:
+                space_id = vocab.get(" ", vocab.get("|", None))
         else:
-            model_name = "facebook/wav2vec2-base-960h"
-        
-        processor = Wav2Vec2Processor.from_pretrained(model_name)
-        model = Wav2Vec2ForCTC.from_pretrained(model_name).to(device)
-        model.eval()
+            if lang == "en":
+                model_name = "facebook/wav2vec2-base-960h"
+            elif lang == "vi":
+                model_name = "nguyenvulebinh/wav2vec2-base-vietnamese-250h"
+            elif lang == "ja":
+                model_name = "vumichien/wav2vec2-large-xlsr-japanese-hiragana"
+            elif lang in ("zh", "zh-cn", "zh-tw", "zh-pinyin", "pinyin"):
+                model_name = "jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn"
+            else:
+                model_name = "facebook/wav2vec2-base-960h"
 
-        sample_rate, waveform = wavfile.read(clean_vocals_16k)
-        if waveform.dtype != np.float32:
-            waveform = waveform.astype(np.float32) / 32768.0
-        if len(waveform.shape) > 1:
-            waveform = waveform.mean(axis=1)
-
-        log_progress(70, "Extracting acoustic dynamics (RMS Energy Envelope & Spectral Onset Peaks)...")
-        rms_db, onset_times, silence_thresh_db = extract_acoustic_features(waveform, sample_rate)
-        print(f"[*] Acoustic analysis: {len(onset_times)} onset peaks detected, dynamic silence threshold = {silence_thresh_db:.1f} dBFS", flush=True)
-
-        vocab = processor.tokenizer.get_vocab()
-        blank_id = processor.tokenizer.pad_token_id if processor.tokenizer.pad_token_id is not None else 0
-        space_token = "|" if "|" in vocab else " "
-        space_id = vocab.get(space_token, None)
+            log_progress(68, f"Loading Wav2Vec2 acoustic forced alignment model ({model_name})...")
+            print(f"[*] Loading Wav2Vec2 acoustic model: {model_name}...", flush=True)
+            processor = Wav2Vec2Processor.from_pretrained(model_name)
+            model = Wav2Vec2ForCTC.from_pretrained(model_name).to(device)
+            model.eval()
+            vocab = processor.tokenizer.get_vocab()
+            blank_id = processor.tokenizer.pad_token_id if processor.tokenizer.pad_token_id is not None else 0
+            space_token = "|" if "|" in vocab else " "
+            space_id = vocab.get(space_token, None)
 
         # Parse lyrics into structured words and syllables
         lines_info = []
@@ -777,10 +827,16 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
                 syl_objs = []
                 for s_idx, item in enumerate(syl_items):
                     syl_toks = []
-                    for ch in item["phonemes"]:
-                        tid = vocab.get(ch, None)
-                        if tid is not None:
-                            syl_toks.append(tid)
+                    if use_mms:
+                        try:
+                            syl_toks = processor.tokenizer(item["phonemes"]).input_ids
+                        except Exception:
+                            syl_toks = []
+                    if not syl_toks:
+                        for ch in item["phonemes"]:
+                            tid = vocab.get(ch, None)
+                            if tid is not None:
+                                syl_toks.append(tid)
                     orig_lower = item["original"].lower()
                     is_sokuon = orig_lower in ("tta", "tte", "tto", "kka", "kki", "kku", "kke", "kko", "ppa", "ppi", "ppu", "ppe", "ppo", "ssa", "sshi", "ssu", "sse", "sso", "っ")
                     is_elongation = item.get("is_elongation", False) or orig_lower in ("ー", "〜", "~")
@@ -1148,6 +1204,7 @@ if __name__ == "__main__":
     parser.add_argument("--remux-output", default=None, help="Path to export remuxed multi-track video file")
     parser.add_argument("--remux-tracks", default=None, help="Comma-separated track numbers to remux: 1 (BG+Vocal), 2 (Vocal), 3 (BG)")
     parser.add_argument("--remux-only", action="store_true", help="Only remux multi-track video without lyrics alignment")
+    parser.add_argument("--aligner-model", default="auto", choices=["auto", "wav2vec2", "mms"], help="Acoustic aligner backbone: 'auto', 'wav2vec2', or 'mms'")
     args = parser.parse_args()
 
     run_karaoke_pipeline(
@@ -1161,5 +1218,6 @@ if __name__ == "__main__":
         stems_only=args.stems_only,
         remux_output=args.remux_output,
         remux_tracks=args.remux_tracks,
-        remux_only=args.remux_only
+        remux_only=args.remux_only,
+        aligner_model=args.aligner_model
     )
