@@ -137,6 +137,33 @@ def find_vocal_release(start_t, max_end_t, rms_db, silence_thresh_db, frame_dur=
     release_t = (cutoff_frame + 2) * frame_dur
     return max(start_t + 0.1, min(max_end_t, release_t))
 
+def find_vocal_sustain_end(ctc_end_t, max_allowed_end_t, rms_db, silence_thresh_db, frame_dur=0.01):
+    """
+    Scans forward from ctc_end_t to trace sustained singing vowels until real breath/pause silence.
+    Prevents singer's final notes from getting cut short prematurely.
+    """
+    if len(rms_db) == 0 or max_allowed_end_t <= ctc_end_t:
+        return ctc_end_t
+    start_frame = max(0, int(ctc_end_t / frame_dur))
+    max_frame = min(len(rms_db) - 1, int(max_allowed_end_t / frame_dur))
+    if max_frame <= start_frame:
+        return ctc_end_t
+
+    consecutive_silent = 0
+    cutoff_frame = start_frame
+    for f in range(start_frame, max_frame):
+        if rms_db[f] < silence_thresh_db:
+            consecutive_silent += 1
+            if consecutive_silent >= 12: # 120ms of real pause / silence
+                cutoff_frame = max(start_frame, f - consecutive_silent)
+                break
+        else:
+            consecutive_silent = 0
+            cutoff_frame = f
+
+    release_t = (cutoff_frame + 2) * frame_dur
+    return max(ctc_end_t, min(max_allowed_end_t, release_t))
+
 JAPANESE_LOANWORDS = {
     'listen': (['Lis', 'ten'], ['り', 'すん']),
     'to': (['to'], ['と']),
@@ -207,8 +234,90 @@ def detect_language(text):
 
     return "en"
 
+PINYIN_SYLLABLES_BASE = frozenset([
+    'a', 'ai', 'an', 'ang', 'ao', 'ba', 'bai', 'ban', 'bang', 'bao', 'bei', 'ben', 'beng', 'bi', 'bian', 'biao', 'bie', 'bin', 'bing', 'bo', 'bu',
+    'ca', 'cai', 'can', 'cang', 'cao', 'ce', 'cen', 'ceng', 'cha', 'chai', 'chan', 'chang', 'chao', 'che', 'chen', 'cheng', 'chi', 'chong', 'chou', 'chu', 'chua', 'chuai', 'chuan', 'chuang', 'chui', 'chun', 'chuo', 'ci', 'cong', 'cou', 'cu', 'cuan', 'cui', 'cun', 'cuo',
+    'da', 'dai', 'dan', 'dang', 'dao', 'de', 'dei', 'den', 'deng', 'di', 'dia', 'dian', 'diao', 'die', 'ding', 'diu', 'dong', 'dou', 'du', 'duan', 'dui', 'dun', 'duo',
+    'e', 'ei', 'en', 'eng', 'er',
+    'fa', 'fan', 'fang', 'fei', 'fen', 'feng', 'fo', 'fou', 'fu',
+    'ga', 'gai', 'gan', 'gang', 'gao', 'ge', 'gei', 'gen', 'geng', 'gong', 'gou', 'gu', 'gua', 'guai', 'guan', 'guang', 'gui', 'gun', 'guo',
+    'ha', 'hai', 'han', 'hang', 'hao', 'he', 'hei', 'hen', 'heng', 'hong', 'hou', 'hu', 'hua', 'huai', 'huan', 'huang', 'hui', 'hun', 'huo',
+    'ji', 'jia', 'jian', 'jiang', 'jiao', 'jie', 'jin', 'jing', 'jiong', 'jiu', 'ju', 'juan', 'jue', 'jun',
+    'ka', 'kai', 'kan', 'kang', 'kao', 'ke', 'kei', 'ken', 'keng', 'kong', 'kou', 'ku', 'kua', 'kuai', 'kuan', 'kuang', 'kui', 'kun', 'kuo',
+    'la', 'lai', 'lan', 'lang', 'lao', 'le', 'lei', 'leng', 'li', 'lia', 'lian', 'liang', 'liao', 'lie', 'lin', 'ling', 'liu', 'lo', 'long', 'lou', 'lu', 'luan', 'lun', 'luo', 'lv', 'lve',
+    'ma', 'mai', 'man', 'mang', 'mao', 'me', 'mei', 'men', 'meng', 'mi', 'mian', 'miao', 'mie', 'min', 'ming', 'miu', 'mo', 'mou', 'mu',
+    'na', 'nai', 'nan', 'nang', 'nao', 'ne', 'nei', 'nen', 'neng', 'ni', 'nian', 'niang', 'niao', 'nie', 'nin', 'ning', 'niu', 'nong', 'nou', 'nu', 'nuan', 'nun', 'nuo', 'nv', 'nve',
+    'o', 'ou',
+    'pa', 'pai', 'pan', 'pang', 'pao', 'pei', 'pen', 'peng', 'pi', 'pian', 'piao', 'pie', 'pin', 'ping', 'po', 'pou', 'pu',
+    'qi', 'qia', 'qian', 'qiang', 'qiao', 'qie', 'qin', 'qing', 'qiong', 'qiu', 'qu', 'quan', 'que', 'qun',
+    'ran', 'rang', 'rao', 're', 'ren', 'reng', 'ri', 'rong', 'rou', 'ru', 'ruan', 'rui', 'run', 'ruo',
+    'sa', 'sai', 'san', 'sang', 'sao', 'se', 'sen', 'seng', 'sha', 'shai', 'shan', 'shang', 'shao', 'she', 'shei', 'shen', 'sheng', 'shi', 'shou', 'shu', 'shua', 'shuai', 'shuan', 'shuang', 'shui', 'shun', 'shuo', 'si', 'song', 'sou', 'su', 'suan', 'sui', 'sun', 'suo',
+    'ta', 'tai', 'tan', 'tang', 'tao', 'te', 'tei', 'teng', 'ti', 'tian', 'tiao', 'tie', 'ting', 'tong', 'tou', 'tu', 'tuan', 'tui', 'tun', 'tuo',
+    'wa', 'wai', 'wan', 'wang', 'wei', 'wen', 'weng', 'wo', 'wu',
+    'xi', 'xia', 'xian', 'xiang', 'xiao', 'xie', 'xin', 'xing', 'xiong', 'xiu', 'xu', 'xuan', 'xue', 'xun',
+    'ya', 'yan', 'yang', 'yao', 'ye', 'yi', 'yin', 'ying', 'yo', 'yong', 'you', 'yu', 'yuan', 'yue', 'yun',
+    'za', 'zai', 'zan', 'zang', 'zao', 'ze', 'zei', 'zen', 'zeng', 'zha', 'zhai', 'zhan', 'zhang', 'zhao', 'zhe', 'zhei', 'zhen', 'zheng', 'zhi', 'zhong', 'zhou', 'zhu', 'zhua', 'zhuai', 'zhuan', 'zhuang', 'zhui', 'zhun', 'zhuo', 'zi', 'zong', 'zou', 'zu', 'zuan', 'zui', 'zun', 'zuo'
+])
+
+PINYIN_TONE_MAP = {
+    'ā': 'a', 'á': 'a', 'ǎ': 'a', 'à': 'a',
+    'ē': 'e', 'é': 'e', 'ě': 'e', 'è': 'e',
+    'ī': 'i', 'í': 'i', 'ǐ': 'i', 'ì': 'i',
+    'ō': 'o', 'ó': 'o', 'ǒ': 'o', 'ò': 'o',
+    'ū': 'u', 'ú': 'u', 'ǔ': 'u', 'ù': 'u',
+    'ǖ': 'v', 'ǘ': 'v', 'ǚ': 'v', 'ǜ': 'v', 'ü': 'v', 'v': 'v'
+}
+
+def normalize_pinyin_text(s: str) -> str:
+    return ''.join(PINYIN_TONE_MAP.get(c, c) for c in s.lower())
+
+def split_pinyin_compound_word(word: str):
+    """
+    Splits compound Pinyin words into individual syllables (e.g. Zuǒshǒu -> ['Zuǒ', 'shǒu']).
+    Preserves case and punctuation.
+    """
+    m_lead = re.match(r'^[^\w\u4e00-\u9fff]+', word)
+    leading = m_lead.group(0) if m_lead else ''
+    core_with_trail = word[len(leading):]
+    m_trail = re.search(r'[^\w\u4e00-\u9fff]+$', core_with_trail)
+    trailing = m_trail.group(0) if m_trail else ''
+    core = core_with_trail[:-len(trailing)] if trailing else core_with_trail
+
+    if not core:
+        return [word]
+
+    norm = normalize_pinyin_text(core)
+    n = len(norm)
+    memo = {}
+    def solve(i):
+        if i == n:
+            return [[]]
+        if i in memo:
+            return memo[i]
+        paths = []
+        for length in range(min(6, n - i), 0, -1):
+            sub = norm[i:i+length]
+            if sub in PINYIN_SYLLABLES_BASE:
+                for p in solve(i + length):
+                    paths.append([i + length] + p)
+        memo[i] = paths
+        return paths
+
+    paths = solve(0)
+    if not paths:
+        return [word]
+
+    cuts = [0] + paths[0]
+    res = []
+    for k in range(len(cuts) - 1):
+        syl = core[cuts[k]:cuts[k+1]]
+        if k == 0 and leading: syl = leading + syl
+        if k == len(cuts) - 2 and trailing: syl = syl + trailing
+        res.append(syl)
+    return res
+
 def split_into_syllables_zh(raw_token):
-    raw_token_clean = raw_token.strip()
+    raw_token_clean = raw_token.strip('\ufeff \t\r\n')
     if not raw_token_clean:
         return []
 
@@ -220,20 +329,30 @@ def split_into_syllables_zh(raw_token):
             res.append({"original": p, "phonemes": simp})
         return res
 
-    tokens = re.findall(r'[\u4e00-\u9fff]|[A-Za-z]+|[0-9]+', raw_token_clean)
-    if not tokens:
-        clean = re.sub(r'[.,?!;:\"\'()\-–]', '', raw_token_clean)
-        return [{"original": raw_token_clean, "phonemes": trad_to_simp(clean)}]
+    # Nếu token chứa chữ Hán: mỗi chữ Hán là 1 âm tiết
+    if re.search(r'[\u4e00-\u9fff]', raw_token_clean):
+        res = []
+        # Tách chữ Hán kèm chữ Latinh hoặc dấu câu nếu có
+        parts = re.findall(r'[\u4e00-\u9fff]|[^\u4e00-\u9fff\s]+', raw_token_clean)
+        for part in parts:
+            if re.match(r'[\u4e00-\u9fff]', part):
+                simp = trad_to_simp(part)
+                res.append({"original": part, "phonemes": simp})
+            else:
+                p_syls = split_pinyin_compound_word(part)
+                for s in p_syls:
+                    clean_s = re.sub(r'[.,?!;:\"\'()\-–\ufeff]', '', s)
+                    norm_s = normalize_pinyin_text(clean_s).upper()
+                    res.append({"original": s, "phonemes": norm_s})
+        return res
 
+    # Nếu token là Pinyin (ký tự Latin có thể có dấu thanh điệu ā, á, ǎ, à...)
+    pinyin_syls = split_pinyin_compound_word(raw_token_clean)
     res = []
-    for tok in tokens:
-        if re.match(r'[\u4e00-\u9fff]', tok):
-            # Chữ Hán: bảo tồn chữ gốc trong original (kể cả Phồn thể), chuyển sang Giản thể trong phonemes để tra cứu CTC Vocab
-            simp = trad_to_simp(tok)
-            res.append({"original": tok, "phonemes": simp})
-        else:
-            # Pinyin hoặc chữ Latinh/tiếng Anh xen kẽ (mô hình wav2vec2 Jonatas dùng chữ in hoa cho A-Z)
-            res.append({"original": tok, "phonemes": tok.upper()})
+    for s in pinyin_syls:
+        clean_s = re.sub(r'[.,?!;:\"\'()\-–\ufeff]', '', s)
+        norm_s = normalize_pinyin_text(clean_s).upper()
+        res.append({"original": s, "phonemes": norm_s})
     return res
 
 def split_into_syllables_ja(raw_token):
@@ -794,8 +913,20 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
                 l_start = snap_to_onset(st_lookback, onset_times, window_left=0.06, window_right=0.04)
 
                 raw_et = (lf[-1] + 1) * time_per_frame
-                # Trim vocal release via RMS energy envelope so sentence doesn't bleed into pause/breath
-                l_end = find_vocal_release(l_start, raw_et, rms_db, silence_thresh_db)
+                # Determine maximum search boundary before next sentence begins or audio ends
+                nxt_lf = None
+                for n_idx in range(l_idx + 1, len(raw_lines)):
+                    if line_frames[n_idx]:
+                        nxt_lf = line_frames[n_idx]
+                        break
+                if nxt_lf:
+                    nxt_raw_st = nxt_lf[0] * time_per_frame
+                    max_allowed_et = max(raw_et, nxt_raw_st - 0.12)
+                else:
+                    max_allowed_et = min(total_audio_dur, raw_et + 8.0)
+
+                # Scan forward for vocal sustain (captures long singing notes without early cut-off)
+                l_end = find_vocal_sustain_end(raw_et, max_allowed_et, rms_db, silence_thresh_db)
             else:
                 # Fallback if no frames were mapped to this line
                 prev_end = all_sentences[-1]["end_time"] if all_sentences else 0.0
@@ -891,7 +1022,10 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
                     b_t = find_vocal_release(word_boundaries[-1], (wf_cur[-1] + 1) * tpf, rms_db, silence_thresh_db)
                 else:
                     b_t = word_boundaries[-1] + 0.3
-                b_t = max(word_boundaries[-1] + 0.06, min(l_end - 0.06 * (num_words - 1 - w_i), b_t))
+
+                remaining_min_dur = sum(max(0.10, len(words[k]["syllables"]) * 0.08) for k in range(w_i + 1, num_words))
+                min_cur_dur = max(0.08, len(w_cur["syllables"]) * 0.06)
+                b_t = max(word_boundaries[-1] + min_cur_dur, min(l_end - remaining_min_dur, b_t))
                 word_boundaries.append(b_t)
             word_boundaries.append(l_end)
 

@@ -62,6 +62,15 @@ public partial class SubtitleDraftViewModel : ObservableObject
     private string _currentJapRules = JapaneseWordListRules.DefaultRules;
     private string _customJapRules = string.Empty;
 
+    // --- KARAOKE CHINESE PINYIN ---
+    public KaraokeVietnameseService.KaraokeMappingResult? CurrentChinesePinyinMappingResult { get; private set; }
+    [ObservableProperty] private string _txtKaraokeChinesePinyinInput = string.Empty;
+    [ObservableProperty] private string _txtKaraokeChinesePinyinOutput = string.Empty;
+    [ObservableProperty] private string _txtKaraokeChinesePinyinEditable = string.Empty;
+    [ObservableProperty] private string _txtKaraokeChinesePinyinCount = string.Empty;
+    private string _currentChinesePinyinRules = ChinesePinyinWordListRules.DefaultRules;
+    private string _customChinesePinyinRules = string.Empty;
+
     // --- JAPANESE TO ROMAJI ---
     [ObservableProperty] private string _txtJapToRomajiInput = string.Empty;
     [ObservableProperty] private string _txtJapToRomajiOutput = string.Empty;
@@ -249,6 +258,8 @@ public partial class SubtitleDraftViewModel : ObservableObject
 
     private DateTime _lastJapWordListModifiedUtc = DateTime.MinValue;
     private DateTime _lastJapCustomSongModifiedUtc = DateTime.MinValue;
+    private DateTime _lastChinesePinyinWordListModifiedUtc = DateTime.MinValue;
+    private DateTime _lastChinesePinyinCustomSongModifiedUtc = DateTime.MinValue;
     private DateTime _lastEngWordListModifiedUtc = DateTime.MinValue;
     private DateTime _lastEngCustomSongModifiedUtc = DateTime.MinValue;
     private DateTime _lastVietWordListModifiedUtc = DateTime.MinValue;
@@ -258,6 +269,7 @@ public partial class SubtitleDraftViewModel : ObservableObject
     {
         EnsureDefaultCustomSongFiles();
         CheckAndReloadKaraokeJapRules(force: true, showToast: false);
+        CheckAndReloadKaraokeChinesePinyinRules(force: true, showToast: false);
         CheckAndReloadKaraokeEngRules(force: true, showToast: false);
         CheckAndReloadKaraokeVietRules(force: true, showToast: false);
         SetupWatchers();
@@ -310,6 +322,15 @@ public partial class SubtitleDraftViewModel : ObservableObject
             {
                 File.WriteAllText(vietCustomPath, "# Vietnamese Custom Song Split Rules (Format: word:part1/part2)\r\n");
             }
+
+            // Chinese Pinyin
+            var pinyinCustomPath = GetChinesePinyinCustomSongPath();
+            var pinyinDir = Path.GetDirectoryName(pinyinCustomPath);
+            if (!string.IsNullOrEmpty(pinyinDir) && !Directory.Exists(pinyinDir)) Directory.CreateDirectory(pinyinDir);
+            if (!File.Exists(pinyinCustomPath))
+            {
+                File.WriteAllText(pinyinCustomPath, "# Chinese Pinyin Custom Song Split Rules (Format: word:part1/part2)\r\nzuoshou:zuo/shou\r\n");
+            }
         }
         catch (Exception ex)
         {
@@ -346,6 +367,18 @@ public partial class SubtitleDraftViewModel : ObservableObject
             wJap.Created += (_, _) => TriggerRulesDebouncedReload();
             wJap.Renamed += (_, _) => TriggerRulesDebouncedReload();
             _rulesWatchers.Add(wJap);
+
+            var pinyinDir = Path.Combine(baseDir, "chinese pinyin word rules karaoke");
+            if (!Directory.Exists(pinyinDir)) Directory.CreateDirectory(pinyinDir);
+            var wPinyin = new FileSystemWatcher(pinyinDir, "*.txt")
+            {
+                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.CreationTime,
+                EnableRaisingEvents = true
+            };
+            wPinyin.Changed += (_, _) => TriggerRulesDebouncedReload();
+            wPinyin.Created += (_, _) => TriggerRulesDebouncedReload();
+            wPinyin.Renamed += (_, _) => TriggerRulesDebouncedReload();
+            _rulesWatchers.Add(wPinyin);
         }
         catch (Exception ex)
         {
@@ -361,6 +394,7 @@ public partial class SubtitleDraftViewModel : ObservableObject
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 CheckAndReloadKaraokeJapRules(force: false, showToast: true);
+                CheckAndReloadKaraokeChinesePinyinRules(force: false, showToast: true);
                 CheckAndReloadKaraokeEngRules(force: false, showToast: true);
                 CheckAndReloadKaraokeVietRules(force: false, showToast: true);
             });
@@ -370,6 +404,7 @@ public partial class SubtitleDraftViewModel : ObservableObject
     public void OnWindowActivated()
     {
         CheckAndReloadKaraokeJapRules(force: false, showToast: false);
+        CheckAndReloadKaraokeChinesePinyinRules(force: false, showToast: false);
         CheckAndReloadKaraokeEngRules(force: false, showToast: false);
         CheckAndReloadKaraokeVietRules(force: false, showToast: false);
     }
@@ -998,6 +1033,187 @@ public partial class SubtitleDraftViewModel : ObservableObject
             try { File.WriteAllText(GetJapWordListPath(), content); } catch { }
             ProcessKaraokeJap();
             ShowToast("📂 Đã load Japanese rules từ file!");
+        }
+    }
+
+    // ==========================================
+    // KARAOKE CHINESE PINYIN LOGIC
+    // ==========================================
+    private string GetChinesePinyinWordListPath()
+    {
+        var dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "chinese pinyin word rules karaoke");
+        if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+        return Path.Combine(dir, "chinese pinyin word list rules.txt");
+    }
+
+    private string GetChinesePinyinCustomSongPath()
+    {
+        var dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "chinese pinyin word rules karaoke");
+        if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+        return Path.Combine(dir, "chinese pinyin custom song list rules.txt");
+    }
+
+    public bool CheckAndReloadKaraokeChinesePinyinRules(bool force = false, bool showToast = false)
+    {
+        bool changed = false;
+        string changedName = "";
+
+        var wordPath = GetChinesePinyinWordListPath();
+        if (File.Exists(wordPath))
+        {
+            var wt = File.GetLastWriteTimeUtc(wordPath);
+            if (force || wt != _lastChinesePinyinWordListModifiedUtc)
+            {
+                var content = SafeReadAllTextWithRetry(wordPath);
+                if (content != null && (force || content != _currentChinesePinyinRules))
+                {
+                    _currentChinesePinyinRules = content;
+                    _lastChinesePinyinWordListModifiedUtc = wt;
+                    changed = true;
+                    changedName = "Chinese Pinyin Word List";
+                }
+            }
+        }
+        else if (string.IsNullOrEmpty(_currentChinesePinyinRules))
+        {
+            _currentChinesePinyinRules = ChinesePinyinWordListRules.DefaultRules;
+        }
+
+        var customPath = GetChinesePinyinCustomSongPath();
+        if (File.Exists(customPath))
+        {
+            var wt = File.GetLastWriteTimeUtc(customPath);
+            if (force || wt != _lastChinesePinyinCustomSongModifiedUtc)
+            {
+                var content = SafeReadAllTextWithRetry(customPath);
+                if (content != null && (force || content != _customChinesePinyinRules))
+                {
+                    _customChinesePinyinRules = content;
+                    _lastChinesePinyinCustomSongModifiedUtc = wt;
+                    changed = true;
+                    changedName = "Chinese Pinyin Custom Song Rules";
+                }
+            }
+        }
+
+        if (changed)
+        {
+            ProcessKaraokeChinesePinyin();
+            if (showToast && !string.IsNullOrEmpty(changedName))
+            {
+                ShowToast($"🔄 Đã tự động cập nhật {changedName}!");
+            }
+        }
+        return changed;
+    }
+
+    partial void OnTxtKaraokeChinesePinyinInputChanged(string value)
+    {
+        ProcessKaraokeChinesePinyin();
+    }
+
+    private void ProcessKaraokeChinesePinyin()
+    {
+        if (string.IsNullOrWhiteSpace(TxtKaraokeChinesePinyinInput))
+        {
+            TxtKaraokeChinesePinyinCount = string.Empty;
+            TxtKaraokeChinesePinyinOutput = string.Empty;
+            TxtKaraokeChinesePinyinEditable = string.Empty;
+            CurrentChinesePinyinMappingResult = null;
+            return;
+        }
+
+        var lines = TxtKaraokeChinesePinyinInput.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+        TxtKaraokeChinesePinyinCount = $"({lines.Length} dòng)";
+
+        var res = KaraokeVietnameseService.ProcessLyricsWithMapping(TxtKaraokeChinesePinyinInput, _currentChinesePinyinRules, _customChinesePinyinRules, isJapaneseRomajiMode: false, isChinesePinyinMode: true);
+        CurrentChinesePinyinMappingResult = res;
+        TxtKaraokeChinesePinyinOutput = res.FormattedOutput;
+        TxtKaraokeChinesePinyinEditable = res.FormattedOutput;
+    }
+
+    [RelayCommand]
+    private async Task CopyKaraokeChinesePinyin()
+    {
+        string text = !string.IsNullOrWhiteSpace(TxtKaraokeChinesePinyinEditable) ? TxtKaraokeChinesePinyinEditable : TxtKaraokeChinesePinyinOutput;
+        await CopyToClipboard(text);
+    }
+
+    [RelayCommand]
+    private void LoadDefaultWordListChinesePinyin()
+    {
+        _currentChinesePinyinRules = ChinesePinyinWordListRules.DefaultRules;
+        _customChinesePinyinRules = string.Empty;
+        try { File.WriteAllText(GetChinesePinyinWordListPath(), ChinesePinyinWordListRules.DefaultRules); } catch { }
+        ProcessKaraokeChinesePinyin();
+        ShowToast("🔄 Đã reset Chinese Pinyin Word List về mặc định!");
+    }
+
+    [RelayCommand]
+    private void EditWordListChinesePinyin()
+    {
+        var path = GetChinesePinyinWordListPath();
+        if (!File.Exists(path))
+        {
+            try { File.WriteAllText(path, ChinesePinyinWordListRules.DefaultRules); } catch { }
+        }
+        CheckAndReloadKaraokeChinesePinyinRules(force: false, showToast: false);
+        OpenInNotepad(path);
+        ShowToast("✏️ Đang mở Chinese Pinyin Word List để chỉnh sửa!");
+    }
+
+    [RelayCommand]
+    private void CustomSongListChinesePinyin()
+    {
+        var path = GetChinesePinyinCustomSongPath();
+        if (!File.Exists(path))
+        {
+            try { File.WriteAllText(path, "# Chinese Pinyin Custom Song Split Rules (Format: word:part1/part2)\r\nzuoshou:zuo/shou\r\n"); } catch { }
+        }
+        CheckAndReloadKaraokeChinesePinyinRules(force: false, showToast: false);
+        OpenInNotepad(path);
+        ShowToast("🎵 Đang mở Chinese Pinyin Custom Song List!");
+    }
+
+    [RelayCommand]
+    private async Task AddToWordListChinesePinyinAsync()
+    {
+        if (Window == null) return;
+        var dialog = new AddWordListRulesWindow(
+            "➕ Thêm / Cập Nhật Chinese Pinyin Word List Rules",
+            GetChinesePinyinWordListPath(),
+            ChinesePinyinWordListRules.DefaultRules,
+            updatedRules =>
+            {
+                _currentChinesePinyinRules = updatedRules;
+                ProcessKaraokeChinesePinyin();
+                ShowToast("✨ Đã cập nhật Chinese Pinyin Word List!");
+            });
+        await dialog.ShowDialog(Window);
+    }
+
+    [RelayCommand]
+    private async Task SaveWordListChinesePinyinAsync()
+    {
+        var path = await PickSaveFileAsync("Lưu Chinese Pinyin Word List Rules", "chinese pinyin word list rules.txt");
+        if (!string.IsNullOrEmpty(path))
+        {
+            await File.WriteAllTextAsync(path, _currentChinesePinyinRules ?? ChinesePinyinWordListRules.DefaultRules);
+            ShowToast("💾 Đã lưu Chinese Pinyin rules!");
+        }
+    }
+
+    [RelayCommand]
+    private async Task LoadWordListChinesePinyinAsync()
+    {
+        var path = await PickOpenFileAsync("Chọn file Chinese Pinyin Word List Rules");
+        if (!string.IsNullOrEmpty(path) && File.Exists(path))
+        {
+            var content = await File.ReadAllTextAsync(path);
+            _currentChinesePinyinRules = content;
+            try { File.WriteAllText(GetChinesePinyinWordListPath(), content); } catch { }
+            ProcessKaraokeChinesePinyin();
+            ShowToast("📂 Đã load Chinese Pinyin rules từ file!");
         }
     }
 

@@ -71,7 +71,7 @@ namespace Nikse.SubtitleEdit.Features.Tools.SubtitleDraft.Services
         /// <summary>
         /// Xử lý lời bài hát và xây dựng bản đồ ánh xạ 1-1 chính xác tuyệt đối giữa Panel 1 và Panel 2/3
         /// </summary>
-        public static KaraokeMappingResult ProcessLyricsWithMapping(string lyrics, string splitRules, string customSplitRules, bool isJapaneseRomajiMode = false)
+        public static KaraokeMappingResult ProcessLyricsWithMapping(string lyrics, string splitRules, string customSplitRules, bool isJapaneseRomajiMode = false, bool isChinesePinyinMode = false)
         {
             var result = new KaraokeMappingResult();
             if (string.IsNullOrWhiteSpace(lyrics)) return result;
@@ -113,7 +113,7 @@ namespace Nikse.SubtitleEdit.Features.Tools.SubtitleDraft.Services
                     var wordInputStart = rawLineStart + wm.Index;
                     var wordInputLen = wm.Length;
 
-                    var isVietnamese = !isJapaneseRomajiMode && IsVietnameseWord(word);
+                    var isVietnamese = !isJapaneseRomajiMode && !isChinesePinyinMode && IsVietnameseWord(word);
                     var isFirstWordInLine = (w == 0);
                     var isLastWordInLine = (w == wordMatches.Count - 1);
 
@@ -196,6 +196,10 @@ namespace Nikse.SubtitleEdit.Features.Tools.SubtitleDraft.Services
                         else if (isJapaneseRomajiMode)
                         {
                             syllables = SplitJapaneseRomajiSyllables(word);
+                        }
+                        else if (isChinesePinyinMode)
+                        {
+                            syllables = SplitChinesePinyinSyllables(word);
                         }
                         else
                         {
@@ -725,6 +729,138 @@ namespace Nikse.SubtitleEdit.Features.Tools.SubtitleDraft.Services
 
             return result.ToArray();
         }
+
+        #region Chinese Pinyin Syllable Splitter
+
+        private static readonly HashSet<string> PinyinSyllablesBase = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "a", "ai", "an", "ang", "ao", "ba", "bai", "ban", "bang", "bao", "bei", "ben", "beng", "bi", "bian", "biao", "bie", "bin", "bing", "bo", "bu",
+            "ca", "cai", "can", "cang", "cao", "ce", "cen", "ceng", "cha", "chai", "chan", "chang", "chao", "che", "chen", "cheng", "chi", "chong", "chou", "chu", "chua", "chuai", "chuan", "chuang", "chui", "chun", "chuo", "ci", "cong", "cou", "cu", "cuan", "cui", "cun", "cuo",
+            "da", "dai", "dan", "dang", "dao", "de", "dei", "den", "deng", "di", "dia", "dian", "diao", "die", "ding", "diu", "dong", "dou", "du", "duan", "dui", "dun", "duo",
+            "e", "ei", "en", "eng", "er",
+            "fa", "fan", "fang", "fei", "fen", "feng", "fo", "fou", "fu",
+            "ga", "gai", "gan", "gang", "gao", "ge", "gei", "gen", "geng", "gong", "gou", "gu", "gua", "guai", "guan", "guang", "gui", "gun", "guo",
+            "ha", "hai", "han", "hang", "hao", "he", "hei", "hen", "heng", "hong", "hou", "hu", "hua", "huai", "huan", "huang", "hui", "hun", "huo",
+            "ji", "jia", "jian", "jiang", "jiao", "jie", "jin", "jing", "jiong", "jiu", "ju", "juan", "jue", "jun",
+            "ka", "kai", "kan", "kang", "kao", "ke", "kei", "ken", "keng", "kong", "kou", "ku", "kua", "kuai", "kuan", "kuang", "kui", "kun", "kuo",
+            "la", "lai", "lan", "lang", "lao", "le", "lei", "leng", "li", "lia", "lian", "liang", "liao", "lie", "lin", "ling", "liu", "lo", "long", "lou", "lu", "luan", "lun", "luo", "lv", "lve",
+            "ma", "mai", "man", "mang", "mao", "me", "mei", "men", "meng", "mi", "mian", "miao", "mie", "min", "ming", "miu", "mo", "mou", "mu",
+            "na", "nai", "nan", "nang", "nao", "ne", "nei", "nen", "neng", "ni", "nian", "niang", "niao", "nie", "nin", "ning", "niu", "nong", "nou", "nu", "nuan", "nun", "nuo", "nv", "nve",
+            "o", "ou",
+            "pa", "pai", "pan", "pang", "pao", "pei", "pen", "peng", "pi", "pian", "piao", "pie", "pin", "ping", "po", "pou", "pu",
+            "qi", "qia", "qian", "qiang", "qiao", "qie", "qin", "qing", "qiong", "qiu", "qu", "quan", "que", "qun",
+            "ran", "rang", "rao", "re", "ren", "reng", "ri", "rong", "rou", "ru", "ruan", "rui", "run", "ruo",
+            "sa", "sai", "san", "sang", "sao", "se", "sen", "seng", "sha", "shai", "shan", "shang", "shao", "she", "shei", "shen", "sheng", "shi", "shou", "shu", "shua", "shuai", "shuan", "shuang", "shui", "shun", "shuo", "si", "song", "sou", "su", "suan", "sui", "sun", "suo",
+            "ta", "tai", "tan", "tang", "tao", "te", "tei", "teng", "ti", "tian", "tiao", "tie", "ting", "tong", "tou", "tu", "tuan", "tui", "tun", "tuo",
+            "wa", "wai", "wan", "wang", "wei", "wen", "weng", "wo", "wu",
+            "xi", "xia", "xian", "xiang", "xiao", "xie", "xin", "xing", "xiong", "xiu", "xu", "xuan", "xue", "xun",
+            "ya", "yan", "yang", "yao", "ye", "yi", "yin", "ying", "yo", "yong", "you", "yu", "yuan", "yue", "yun",
+            "za", "zai", "zan", "zang", "zao", "ze", "zei", "zen", "zeng", "zha", "zhai", "zhan", "zhang", "zhao", "zhe", "zhei", "zhen", "zheng", "zhi", "zhong", "zhou", "zhu", "zhua", "zhuai", "zhuan", "zhuang", "zhui", "zhun", "zhuo", "zi", "zong", "zou", "zu", "zuan", "zui", "zun", "zuo"
+        };
+
+        private static string NormalizePinyin(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return s;
+            var sb = new StringBuilder(s.Length);
+            foreach (char c in s)
+            {
+                switch (c)
+                {
+                    case 'ā': case 'á': case 'ǎ': case 'à': sb.Append('a'); break;
+                    case 'ē': case 'é': case 'ě': case 'è': sb.Append('e'); break;
+                    case 'ī': case 'í': case 'ǐ': case 'ì': sb.Append('i'); break;
+                    case 'ō': case 'ó': case 'ǒ': case 'ò': sb.Append('o'); break;
+                    case 'ū': case 'ú': case 'ǔ': case 'ù': sb.Append('u'); break;
+                    case 'ǖ': case 'ǘ': case 'ǚ': case 'ǜ': case 'ü': sb.Append('v'); break;
+                    default: sb.Append(char.ToLowerInvariant(c)); break;
+                }
+            }
+            return sb.ToString();
+        }
+
+        public static string[] SplitChinesePinyinSyllables(string word)
+        {
+            if (string.IsNullOrEmpty(word)) return new[] { word };
+
+            int startIdx = 0;
+            while (startIdx < word.Length && !char.IsLetterOrDigit(word[startIdx])) startIdx++;
+            int endIdx = word.Length - 1;
+            while (endIdx >= startIdx && !char.IsLetterOrDigit(word[endIdx])) endIdx--;
+
+            if (startIdx > endIdx) return new[] { word };
+
+            string leading = startIdx > 0 ? word.Substring(0, startIdx) : "";
+            string trailing = endIdx < word.Length - 1 ? word.Substring(endIdx + 1) : "";
+            string core = word.Substring(startIdx, endIdx - startIdx + 1);
+
+            // Nếu chứa chữ Hán: mỗi chữ Hán là 1 âm tiết độc lập
+            bool hasHanzi = false;
+            foreach (char c in core)
+            {
+                if (c >= 0x4e00 && c <= 0x9fff) { hasHanzi = true; break; }
+            }
+            if (hasHanzi)
+            {
+                var list = new List<string>();
+                for (int i = 0; i < core.Length; i++)
+                {
+                    string s = core[i].ToString();
+                    if (i == 0) s = leading + s;
+                    if (i == core.Length - 1) s = s + trailing;
+                    list.Add(s);
+                }
+                return list.ToArray();
+            }
+
+            string norm = NormalizePinyin(core);
+            int n = norm.Length;
+
+            var memo = new Dictionary<int, List<List<int>>>();
+            List<List<int>> Solve(int i)
+            {
+                if (i == n) return new List<List<int>> { new List<int>() };
+                if (memo.TryGetValue(i, out var cached)) return cached;
+
+                var paths = new List<List<int>>();
+                int maxLen = Math.Min(6, n - i);
+                for (int len = maxLen; len >= 1; len--)
+                {
+                    string sub = norm.Substring(i, len);
+                    if (PinyinSyllablesBase.Contains(sub))
+                    {
+                        var nextPaths = Solve(i + len);
+                        foreach (var p in nextPaths)
+                        {
+                            var np = new List<int> { i + len };
+                            np.AddRange(p);
+                            paths.Add(np);
+                        }
+                    }
+                }
+                memo[i] = paths;
+                return paths;
+            }
+
+            var allPaths = Solve(0);
+            if (allPaths.Count == 0) return new[] { word };
+
+            var bestPath = allPaths[0];
+            var cuts = new List<int> { 0 };
+            cuts.AddRange(bestPath);
+
+            var result = new List<string>();
+            for (int k = 0; k < cuts.Count - 1; k++)
+            {
+                string syl = core.Substring(cuts[k], cuts[k + 1] - cuts[k]);
+                if (k == 0) syl = leading + syl;
+                if (k == cuts.Count - 2) syl = syl + trailing;
+                result.Add(syl);
+            }
+
+            return result.ToArray();
+        }
+
+        #endregion
 
         #region Split Rule Generator from Karaoke Text
 

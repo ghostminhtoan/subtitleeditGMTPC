@@ -382,6 +382,7 @@ public partial class SubtitleDraftWindow : Window
         var subViet = MakeSubTab("🇻🇳 Karaoke Vietnamese", MakeSubTabKaraokeViet(vm));
         var subEng = MakeSubTab("🇬🇧 Karaoke English", MakeSubTabKaraokeEng(vm));
         var subJap = MakeSubTab("🗾 Karaoke Japanese", MakeSubTabKaraokeJap(vm));
+        var subChinesePinyin = MakeSubTab("🇨🇳 Karaoke Chinese (Pinyin)", MakeSubTabKaraokeChinesePinyin(vm));
         var subJapRomaji = MakeSubTab("🇯🇵 Japanese to Romaji", MakeSubTabJapToRomaji(vm));
         var subMerge = MakeSubTab("🔀 Karaoke Merge / Split", MakeSubTabKaraokeMerge(vm));
         var sub1to2 = MakeSubTab("🎤 1 to 2 Style Karaoke", MakeSubTabOneToTwoStyle(vm));
@@ -393,6 +394,7 @@ public partial class SubtitleDraftWindow : Window
         karaokeTabControl.Items.Add(subViet);
         karaokeTabControl.Items.Add(subEng);
         karaokeTabControl.Items.Add(subJap);
+        karaokeTabControl.Items.Add(subChinesePinyin);
         karaokeTabControl.Items.Add(subJapRomaji);
         karaokeTabControl.Items.Add(subMerge);
         karaokeTabControl.Items.Add(sub1to2);
@@ -434,6 +436,7 @@ public partial class SubtitleDraftWindow : Window
                 else if (h.Contains("English")) vm.ActiveTabFooter = "Author: Ma Minh Toàn 1993 | Karaoke English GMTPC";
                 else if (h.Contains("Japanese to Romaji")) vm.ActiveTabFooter = "Author: Ma Minh Toàn 1993 | Japanese to Romaji Generator GMTPC";
                 else if (h.Contains("Japanese")) vm.ActiveTabFooter = "Author: Ma Minh Toàn 1993 | Karaoke Japanese Romaji GMTPC";
+                else if (h.Contains("Chinese") || h.Contains("Pinyin")) vm.ActiveTabFooter = "Author: Ma Minh Toàn 1993 | Karaoke Chinese Pinyin GMTPC";
                 else if (h.Contains("Merge")) vm.ActiveTabFooter = "Author: Ma Minh Toàn 1993 | Karaoke Merge GMTPC";
                 else if (h.Contains("1 to 2")) vm.ActiveTabFooter = "Author: Ma Minh Toàn 1993 | 1 to 2 Style Karaoke GMTPC (Chuyển đổi phụ đề Karaoke 2 Style Arirang / California)";
                 else if (h.Contains("Sync")) vm.ActiveTabFooter = "Tác giả: Ma Minh Toàn 1993 | Karaoke Sync GMTPC | Đồng bộ time code phụ đề karaoke";
@@ -841,6 +844,70 @@ public partial class SubtitleDraftWindow : Window
         grid.Add(p3, 0, 2);
 
         KaraokeSelectionSyncHelper.Attach(tbIn, tbOut, tbEdit, () => vm.CurrentJapMappingResult);
+
+        return grid;
+    }
+
+    // -------------------------------------------------------------
+    // SUBTAB: KARAOKE CHINESE PINYIN
+    // -------------------------------------------------------------
+    private Control MakeSubTabKaraokeChinesePinyin(SubtitleDraftViewModel vm)
+    {
+        var grid = new Grid
+        {
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+            }
+        };
+
+        var countText = new TextBlock
+        {
+            FontSize = 11,
+            Foreground = new SolidColorBrush(Color.Parse("#888888")),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0),
+            [!TextBlock.TextProperty] = new Binding(nameof(vm.TxtKaraokeChinesePinyinCount))
+        };
+
+        var tbIn = CreateEditorTextBox(nameof(vm.TxtKaraokeChinesePinyinInput));
+        var p1 = WrapPanelBorder("📝 Chinese Pinyin Lyrics (Paste here)", tbIn, countText);
+
+        var tbOut = CreateEditorTextBox(nameof(vm.TxtKaraokeChinesePinyinOutput), isReadOnly: true);
+        var p2 = WrapPanelBorder("🎤 Karaoke Output (∞ and ♫)", tbOut);
+
+        var toolStack = MakeKaraokeWordListToolbar(
+            vm.LoadDefaultWordListChinesePinyinCommand,
+            vm.EditWordListChinesePinyinCommand,
+            vm.CustomSongListChinesePinyinCommand,
+            vm.AddToWordListChinesePinyinCommand,
+            vm.SaveWordListChinesePinyinCommand,
+            vm.LoadWordListChinesePinyinCommand);
+
+        var editContainer = new Grid
+        {
+            RowDefinitions =
+            {
+                new RowDefinition { Height = GridLength.Auto },
+                new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }
+            }
+        };
+        editContainer.Add(toolStack, 0, 0);
+        var tbEdit = CreateEditorTextBox(nameof(vm.TxtKaraokeChinesePinyinEditable));
+        editContainer.Add(tbEdit, 1, 0);
+
+        var btnCopy = UiUtil.MakeButton("📋 Copy Karaoke", vm.CopyKaraokeChinesePinyinCommand);
+        btnCopy.Background = new SolidColorBrush(Color.Parse("#0078D4"));
+        btnCopy.Foreground = Brushes.White;
+        var p3 = WrapPanelBorder("✏️ Editable (Modify)", editContainer, null, btnCopy);
+
+        grid.Add(p1, 0, 0);
+        grid.Add(p2, 0, 1);
+        grid.Add(p3, 0, 2);
+
+        KaraokeSelectionSyncHelper.Attach(tbIn, tbOut, tbEdit, () => vm.CurrentChinesePinyinMappingResult);
 
         return grid;
     }
