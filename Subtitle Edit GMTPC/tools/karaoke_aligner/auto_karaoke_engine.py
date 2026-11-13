@@ -43,6 +43,12 @@ from collections import defaultdict
 import pyphen
 import jaconv
 
+try:
+    from zh_trans import trad_to_simp, is_traditional_chinese
+except Exception:
+    def trad_to_simp(t): return t
+    def is_traditional_chinese(t): return False
+
 dic_en = pyphen.Pyphen(lang='en_US')
 
 def extract_acoustic_features(waveform, sample_rate=16000):
@@ -156,8 +162,15 @@ def detect_language(text):
     if any(c in vi_chars for c in text):
         return "vi"
 
-    if re.search(r'[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FAF]', text):
+    # Nếu có Hiragana hoặc Katakana -> Chắc chắn là Tiếng Nhật
+    if re.search(r'[\u3040-\u309F\u30A0-\u30FF]', text):
         return "ja"
+
+    # Nếu có chữ Hán Hanzi (không có Kana) -> Tiếng Trung
+    if re.search(r'[\u4E00-\u9FAF]', text):
+        if is_traditional_chinese(text):
+            return "zh-tw"
+        return "zh-cn"
 
     ja_romaji_markers = {
         "kimi", "natsu", "owari", "shourai", "yume", "kibou", "wasurenai", "deaeru",
@@ -176,13 +189,52 @@ def detect_language(text):
         "mata", "wo", "wa", "ga", "ni", "de", "mo", "to", "te", "ta", "no"
     }
 
+    zh_pinyin_markers = {
+        "wo", "ni", "ta", "men", "shi", "bu", "de", "le", "ma", "zai",
+        "you", "ai", "hen", "hao", "shuo", "dao", "xiang", "qu", "lai",
+        "zhe", "na", "ge", "zhong", "guo", "dou", "yao", "kan", "hui",
+        "yi", "xin", "sheng", "shang", "xia", "tian", "di", "ren"
+    }
+
     words = re.findall(r'[A-Za-z]+', text.lower())
     if words:
         ja_count = sum(1 for w in words if w in ja_romaji_markers)
         if ja_count >= 3 or (len(words) > 0 and (ja_count / len(words)) >= 0.15):
             return "ja"
+        zh_count = sum(1 for w in words if w in zh_pinyin_markers)
+        if zh_count >= 3 or (len(words) > 0 and (zh_count / len(words)) >= 0.15):
+            return "zh-cn"
 
     return "en"
+
+def split_into_syllables_zh(raw_token):
+    raw_token_clean = raw_token.strip()
+    if not raw_token_clean:
+        return []
+
+    if '/' in raw_token_clean:
+        parts = [p for p in raw_token_clean.split('/') if p]
+        res = []
+        for p in parts:
+            simp = trad_to_simp(p)
+            res.append({"original": p, "phonemes": simp})
+        return res
+
+    tokens = re.findall(r'[\u4e00-\u9fff]|[A-Za-z]+|[0-9]+', raw_token_clean)
+    if not tokens:
+        clean = re.sub(r'[.,?!;:\"\'()\-–]', '', raw_token_clean)
+        return [{"original": raw_token_clean, "phonemes": trad_to_simp(clean)}]
+
+    res = []
+    for tok in tokens:
+        if re.match(r'[\u4e00-\u9fff]', tok):
+            # Chữ Hán: bảo tồn chữ gốc trong original (kể cả Phồn thể), chuyển sang Giản thể trong phonemes để tra cứu CTC Vocab
+            simp = trad_to_simp(tok)
+            res.append({"original": tok, "phonemes": simp})
+        else:
+            # Pinyin hoặc chữ Latinh/tiếng Anh xen kẽ (mô hình wav2vec2 Jonatas dùng chữ in hoa cho A-Z)
+            res.append({"original": tok, "phonemes": tok.upper()})
+    return res
 
 def split_into_syllables_ja(raw_token):
     raw_token_clean = raw_token.strip()
@@ -520,7 +572,7 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
         full_lyrics_text = " ".join(raw_lines)
 
         detected = detect_language(full_lyrics_text)
-        if lang == "auto" or (lang == "en" and detected in ("ja", "vi")):
+        if lang == "auto" or (lang == "en" and detected in ("ja", "vi", "zh", "zh-cn", "zh-tw")):
             if detected != lang:
                 print(f"[!] Language auto-detected/corrected from '{lang}' to '{detected}' based on lyrics content.", flush=True)
                 lang = detected
@@ -544,6 +596,8 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
             model_name = "nguyenvulebinh/wav2vec2-base-vietnamese-250h"
         elif lang == "ja":
             model_name = "vumichien/wav2vec2-large-xlsr-japanese-hiragana"
+        elif lang in ("zh", "zh-cn", "zh-tw"):
+            model_name = "jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn"
         else:
             model_name = "facebook/wav2vec2-base-960h"
         
@@ -570,12 +624,17 @@ def run_karaoke_pipeline(input_media, lyrics_path=None, output_ass=None, lang="a
         lines_info = []
         line_moras = []
         for l_idx, line in enumerate(raw_lines):
-            words = line.split()
+            if lang in ("zh", "zh-cn", "zh-tw"):
+                words = line.split() if ' ' in line else [line]
+            else:
+                words = line.split()
             words_data = []
             l_mora_count = 0
             for w_idx, w in enumerate(words):
                 if lang == "ja":
                     syl_items = split_into_syllables_ja(w)
+                elif lang in ("zh", "zh-cn", "zh-tw"):
+                    syl_items = split_into_syllables_zh(w)
                 elif lang == "en":
                     syl_items = [{"original": s, "phonemes": clean_token(s)} for s in split_into_syllables_en(w)]
                 else:
@@ -934,7 +993,7 @@ if __name__ == "__main__":
     parser.add_argument("--input", required=True, help="Input media file (video or audio)")
     parser.add_argument("--lyrics", default=None, help="Input text lyrics file")
     parser.add_argument("--output", default=None, help="Output .ass file")
-    parser.add_argument("--lang", default="auto", choices=["auto", "en", "vi", "ja"], help="Language: auto, en, vi or ja")
+    parser.add_argument("--lang", default="auto", choices=["auto", "en", "vi", "ja", "zh", "zh-cn", "zh-tw"], help="Language: auto, en, vi, ja, zh-cn, zh-tw")
     parser.add_argument("--ffmpeg", default="ffmpeg", help="Path to ffmpeg executable")
     parser.add_argument("--export-vocal", default=None, help="Path to export extracted vocal file")
     parser.add_argument("--export-background", default=None, help="Path to export background/instrumental file")

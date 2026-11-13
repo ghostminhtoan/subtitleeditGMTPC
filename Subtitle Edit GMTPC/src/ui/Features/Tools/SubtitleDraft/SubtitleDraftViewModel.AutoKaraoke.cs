@@ -495,9 +495,11 @@ public partial class SubtitleDraftViewModel
 
         var langCode = SelectedAutoKaraokeLangIndex switch
         {
-            1 => "en",
-            2 => "vi",
-            3 => "ja",
+            1 => "zh-cn",
+            2 => "zh-tw",
+            3 => "vi",
+            4 => "ja",
+            5 => "en",
             _ => "auto"
         };
 
@@ -547,6 +549,8 @@ public partial class SubtitleDraftViewModel
         {
             var langName = langCode switch
             {
+                "zh-cn" => "Chinese Simplified (Giản thể - Trung Quốc)",
+                "zh-tw" => "Chinese Traditional (Phồn thể - Đài Loan)",
                 "ja" => "Japanese (Romaji)",
                 "vi" => "Vietnamese",
                 "en" => "English",
