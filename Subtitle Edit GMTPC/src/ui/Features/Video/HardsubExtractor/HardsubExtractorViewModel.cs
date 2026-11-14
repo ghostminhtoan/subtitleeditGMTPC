@@ -9,6 +9,7 @@ using Nikse.SubtitleEdit.Features.Files.ImportImages;
 using Nikse.SubtitleEdit.Features.Shared;
 using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.Config;
+using Nikse.SubtitleEdit.Logic.Download;
 using Nikse.SubtitleEdit.Logic.Media;
 using Nikse.SubtitleEdit.UiLogic.Http;
 using SkiaSharp;
@@ -359,40 +360,29 @@ public partial class HardsubExtractorViewModel : ObservableObject
         try
         {
             IsRunning = true;
-            ProgressText = "Đang kết nối tới GitHub Release Assets để tải VideoSubFinder...";
+            ProgressText = "Đang kết nối tới GitHub Release Assets (16 luồng IDM)...";
             ProgressValue = 0;
 
-            using var httpClient = HttpClientFactoryWithProxy.CreateHttpClientWithProxy();
-            using var response = await httpClient.GetAsync(VsfDownloadUrl, HttpCompletionOption.ResponseHeadersRead);
-            response.EnsureSuccessStatusCode();
-
-            var totalBytes = response.Content.Headers.ContentLength ?? 164_461_281L;
-            await using var contentStream = await response.Content.ReadAsStreamAsync();
-            await using var fileStream = new FileStream(partFile, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
-
-            var buffer = new byte[81920];
-            long totalRead = 0;
-            int read;
-            var sw = Stopwatch.StartNew();
-
-            while ((read = await contentStream.ReadAsync(buffer, 0, buffer.Length)) > 0)
+            var downloadProgress = new Progress<FastParallelDownloader.DownloadProgressReport>(p =>
             {
-                await fileStream.WriteAsync(buffer.AsMemory(0, read));
-                totalRead += read;
+                var curMb = p.BytesDownloaded / (1024.0 * 1024.0);
+                var totMb = p.TotalBytes > 0 ? p.TotalBytes / (1024.0 * 1024.0) : 0;
+                var speedStr = FastParallelDownloader.FormatSpeed(p.SpeedBytesPerSec);
+                var etaStr = FastParallelDownloader.FormatRemainingTime(p.RemainingSeconds);
 
-                if (sw.ElapsedMilliseconds > 200 || totalRead == totalBytes)
+                Dispatcher.UIThread.Post(() =>
                 {
-                    var pct = (double)totalRead / totalBytes * 100.0;
-                    var curMb = totalRead / (1024.0 * 1024.0);
-                    var totMb = totalBytes / (1024.0 * 1024.0);
-                    ProgressValue = pct;
-                    ProgressText = $"Đang tải VideoSubFinder: {curMb:0.0} / {totMb:0.0} MB ({pct:0}%)";
-                    sw.Restart();
-                }
-            }
+                    ProgressValue = p.ProgressPercentage;
+                    ProgressText = $"[Tải về] VideoSubFinder: {curMb:0.0} / {totMb:0.0} MB ({p.ProgressPercentage:0}%) - {p.ActiveConnections} luồng ({speedStr} - ETA: {etaStr})";
+                });
+            });
 
-            fileStream.Close();
-            File.Move(partFile, targetFile, true);
+            await FastParallelDownloader.DownloadFileAsync(
+                VsfDownloadUrl,
+                targetFile,
+                downloadProgress,
+                CancellationToken.None,
+                connections: 16).ConfigureAwait(false);
 
             VsfPath = targetFile;
             VsfFound = true;

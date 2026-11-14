@@ -12,11 +12,30 @@ namespace Nikse.SubtitleEdit.Features.Tools.SubtitleDraft.Services;
 public static class AutoKaraokeTranscriptService
 {
     public const string AutoKaraokeDownloadUrl = "https://github.com/ghostminhtoan/subtitleeditGMTPC/releases/download/assets/AutoKaraoke.7z";
+    public const string MelBandRoformerDownloadUrl = "https://github.com/ghostminhtoan/subtitleeditGMTPC/releases/download/assets/MelBandRoformer.7z";
 
     public static string GetPreferredAutoKaraokeDir()
     {
         var portableDir = Configuration.DataDirectory ?? Path.Combine(AppContext.BaseDirectory, ".portable");
         return Path.Combine(portableDir, "AutoKaraoke");
+    }
+
+    public static bool IsMelBandRoformerReady()
+    {
+        var candidates = new[]
+        {
+            Path.Combine(GetPreferredAutoKaraokeDir(), "models", "melband-roformer-kim-vocals", "MelBandRoformer.ckpt"),
+            Path.Combine(AppContext.BaseDirectory, ".portable", "AutoKaraoke", "models", "melband-roformer-kim-vocals", "MelBandRoformer.ckpt"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache", "melband-roformer-infer", "melband-roformer-kim-vocals", "MelBandRoformer.ckpt")
+        };
+        foreach (var c in candidates)
+        {
+            if (File.Exists(c) && new FileInfo(c).Length > 100_000_000)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static string? FindPythonExecutable()

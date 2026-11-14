@@ -15,6 +15,7 @@ using Nikse.SubtitleEdit.Features.Shared;
 using Nikse.SubtitleEdit.Features.Tools.SubtitleDraft.Services;
 using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.Config;
+using Nikse.SubtitleEdit.Logic.Download;
 using Nikse.SubtitleEdit.Logic.SevenZipExtractor;
 using Nikse.SubtitleEdit.UiLogic.Http;
 
@@ -227,6 +228,36 @@ public partial class SubtitleDraftViewModel
             else
             {
                 return;
+            }
+        }
+
+        if (SelectedAutoKaraokeSeparatorIndex == 0 && !AutoKaraokeTranscriptService.IsMelBandRoformerReady())
+        {
+            if (Window != null)
+            {
+                var askModel = await MessageBox.Show(
+                    Window,
+                    "Tải mô hình Mel-Band RoFormer SOTA?",
+                    "Mô hình Mel-Band RoFormer (Kim Vocals SOTA ~798 MB) chưa có trên máy.\nBạn có muốn tải siêu tốc 16 luồng IDM từ GitHub Release Assets không?\n(Nếu chọn 'No', hệ thống sẽ tự động dùng Demucs AI)",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question);
+
+                if (askModel == MessageBoxResult.Yes)
+                {
+                    await DownloadMelBandRoformerAsync();
+                    if (!AutoKaraokeTranscriptService.IsMelBandRoformerReady())
+                    {
+                        SelectedAutoKaraokeSeparatorIndex = 1;
+                    }
+                }
+                else
+                {
+                    SelectedAutoKaraokeSeparatorIndex = 1;
+                }
+            }
+            else
+            {
+                SelectedAutoKaraokeSeparatorIndex = 1;
             }
         }
 
@@ -480,6 +511,36 @@ public partial class SubtitleDraftViewModel
             else
             {
                 return;
+            }
+        }
+
+        if (SelectedAutoKaraokeSeparatorIndex == 0 && !AutoKaraokeTranscriptService.IsMelBandRoformerReady())
+        {
+            if (Window != null)
+            {
+                var askModel = await MessageBox.Show(
+                    Window,
+                    "Tải mô hình Mel-Band RoFormer SOTA?",
+                    "Mô hình Mel-Band RoFormer (Kim Vocals SOTA ~798 MB) chưa có trên máy.\nBạn có muốn tải siêu tốc 16 luồng IDM từ GitHub Release Assets không?\n(Nếu chọn 'No', hệ thống sẽ tự động dùng Demucs AI)",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question);
+
+                if (askModel == MessageBoxResult.Yes)
+                {
+                    await DownloadMelBandRoformerAsync();
+                    if (!AutoKaraokeTranscriptService.IsMelBandRoformerReady())
+                    {
+                        SelectedAutoKaraokeSeparatorIndex = 1;
+                    }
+                }
+                else
+                {
+                    SelectedAutoKaraokeSeparatorIndex = 1;
+                }
+            }
+            else
+            {
+                SelectedAutoKaraokeSeparatorIndex = 1;
             }
         }
 
@@ -785,48 +846,30 @@ public partial class SubtitleDraftViewModel
         try
         {
             AutoKaraokeProgress = 0;
-            AutoKaraokeStatus = "Đang kết nối tới GitHub Release Assets...";
-            TxtAutoKaraokeLog = "[*] Bắt đầu tải gói AutoKaraoke AI (~1.2 GB)...\n";
+            AutoKaraokeStatus = "Đang kết nối tới GitHub Release Assets (16 luồng IDM)...";
+            TxtAutoKaraokeLog = "[*] Bắt đầu tải gói AutoKaraoke AI qua kết nối đa luồng siêu tốc (16 connections IDM)...\n";
 
-            using var httpClient = HttpClientFactoryWithProxy.CreateHttpClientWithProxy();
-            using var response = await httpClient.GetAsync(AutoKaraokeTranscriptService.AutoKaraokeDownloadUrl, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-
-            var totalBytes = response.Content.Headers.ContentLength ?? 1_274_274_849L;
-            await using (var contentStream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false))
-            await using (var fileStream = new FileStream(partFile, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
+            var downloadProgress = new Progress<FastParallelDownloader.DownloadProgressReport>(p =>
             {
-                var buffer = new byte[81920];
-                long totalRead = 0;
-                int read;
-                var sw = Stopwatch.StartNew();
+                var curMb = p.BytesDownloaded / (1024.0 * 1024.0);
+                var totMb = p.TotalBytes > 0 ? p.TotalBytes / (1024.0 * 1024.0) : 0;
+                var overallPct = p.ProgressPercentage * 0.70; // 0% -> 70% tải về, 70% -> 100% giải nén
+                var speedStr = FastParallelDownloader.FormatSpeed(p.SpeedBytesPerSec);
+                var etaStr = FastParallelDownloader.FormatRemainingTime(p.RemainingSeconds);
 
-                while ((read = await contentStream.ReadAsync(buffer, 0, buffer.Length, token).ConfigureAwait(false)) > 0)
+                Dispatcher.UIThread.Post(() =>
                 {
-                    await fileStream.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
-                    totalRead += read;
+                    AutoKaraokeProgress = overallPct;
+                    AutoKaraokeStatus = $"[1/2 Tải về] AutoKaraoke AI: {curMb:0.0} / {totMb:0.0} MB ({p.ProgressPercentage:0}%) - {p.ActiveConnections} luồng ({speedStr} - ETA: {etaStr})";
+                });
+            });
 
-                    if (sw.ElapsedMilliseconds > 250 || totalRead == totalBytes)
-                    {
-                        var downloadPct = (double)totalRead / totalBytes * 100.0;
-                        var overallPct = downloadPct * 0.70;
-                        var curMb = totalRead / (1024.0 * 1024.0);
-                        var totMb = totalBytes / (1024.0 * 1024.0);
-                        await Dispatcher.UIThread.InvokeAsync(() =>
-                        {
-                            AutoKaraokeProgress = overallPct;
-                            AutoKaraokeStatus = $"[1/2 Tải về] AutoKaraoke AI: {curMb:0.0} / {totMb:0.0} MB ({downloadPct:0}%)";
-                        });
-                        sw.Restart();
-                    }
-                }
-            }
-
-            if (File.Exists(targetZip))
-            {
-                File.Delete(targetZip);
-            }
-            File.Move(partFile, targetZip, true);
+            await FastParallelDownloader.DownloadFileAsync(
+                AutoKaraokeTranscriptService.AutoKaraokeDownloadUrl,
+                targetZip,
+                downloadProgress,
+                token,
+                connections: 16).ConfigureAwait(false);
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
@@ -862,12 +905,61 @@ public partial class SubtitleDraftViewModel
             }
             catch { }
 
+            // Tự động tải mô hình Mel-Band RoFormer SOTA nếu chưa có
+            if (!AutoKaraokeTranscriptService.IsMelBandRoformerReady())
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    AutoKaraokeProgress = 75;
+                    AutoKaraokeStatus = "[Tải về] Mel-Band RoFormer SOTA (~798 MB - 16 luồng IDM)...";
+                    TxtAutoKaraokeLog += "[*] Đang tải mô hình Mel-Band RoFormer Kim Vocals SOTA (~798 MB) với 16 kết nối song song IDM...\n";
+                });
+
+                var melbandZip = Path.Combine(portableDir, "MelBandRoformer.7z");
+                var melbandProgress = new Progress<FastParallelDownloader.DownloadProgressReport>(p =>
+                {
+                    var curMb = p.BytesDownloaded / (1024.0 * 1024.0);
+                    var totMb = p.TotalBytes > 0 ? p.TotalBytes / (1024.0 * 1024.0) : 0;
+                    var overallPct = 75.0 + (p.ProgressPercentage * 0.20); // 75% -> 95%
+                    var speedStr = FastParallelDownloader.FormatSpeed(p.SpeedBytesPerSec);
+                    var etaStr = FastParallelDownloader.FormatRemainingTime(p.RemainingSeconds);
+
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        AutoKaraokeProgress = overallPct;
+                        AutoKaraokeStatus = $"[Tải về] Mel-Band RoFormer: {curMb:0.0} / {totMb:0.0} MB ({p.ProgressPercentage:0}%) - {p.ActiveConnections} luồng ({speedStr} - ETA: {etaStr})";
+                    });
+                });
+
+                await FastParallelDownloader.DownloadFileAsync(
+                    AutoKaraokeTranscriptService.MelBandRoformerDownloadUrl,
+                    melbandZip,
+                    melbandProgress,
+                    token,
+                    connections: 16).ConfigureAwait(false);
+
+                var melbandTargetDir = Path.Combine(portableDir, "AutoKaraoke", "models", "melband-roformer-kim-vocals");
+                Directory.CreateDirectory(melbandTargetDir);
+
+                await Task.Run(() =>
+                {
+                    Unpacker.Extract7Zip(
+                        melbandZip,
+                        melbandTargetDir,
+                        string.Empty,
+                        _autoKaraokeCts,
+                        _ => { });
+                }, token).ConfigureAwait(false);
+
+                try { if (File.Exists(melbandZip)) File.Delete(melbandZip); } catch { }
+            }
+
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 AutoKaraokeProgress = 100;
-                AutoKaraokeStatus = "Hoàn tất 100%! AutoKaraoke AI đã sẵn sàng sử dụng.";
-                TxtAutoKaraokeLog += "[✓] Cài đặt AutoKaraoke AI thành công! Bạn có thể sử dụng ngay.\n";
-                ShowToast("AutoKaraoke AI đã cài đặt thành công!");
+                AutoKaraokeStatus = "Hoàn tất 100%! Toàn bộ AI AutoKaraoke & Mel-Band RoFormer đã sẵn sàng.";
+                TxtAutoKaraokeLog += "[✓] Cài đặt toàn bộ AI AutoKaraoke & Mel-Band RoFormer thành công! Bạn có thể sử dụng ngay.\n";
+                ShowToast("Toàn bộ AI AutoKaraoke đã cài đặt thành công!");
             });
         }
         catch (OperationCanceledException)
@@ -898,6 +990,110 @@ public partial class SubtitleDraftViewModel
             {
                 IsAutoKaraokeRunning = false;
             });
+            _autoKaraokeCts?.Dispose();
+            _autoKaraokeCts = null;
+        }
+    }
+
+    [RelayCommand]
+    public async Task DownloadMelBandRoformerAsync()
+    {
+        if (IsAutoKaraokeRunning) return;
+        if (AutoKaraokeTranscriptService.IsMelBandRoformerReady())
+        {
+            ShowToast("Mel-Band RoFormer SOTA model đã sẵn sàng!");
+            return;
+        }
+
+        var portableDir = Configuration.DataDirectory ?? Path.Combine(AppContext.BaseDirectory, ".portable");
+        var melbandZip = Path.Combine(portableDir, "MelBandRoformer.7z");
+        var melbandTargetDir = Path.Combine(portableDir, "AutoKaraoke", "models", "melband-roformer-kim-vocals");
+        Directory.CreateDirectory(melbandTargetDir);
+
+        IsAutoKaraokeRunning = true;
+        _autoKaraokeCts = new CancellationTokenSource();
+        var token = _autoKaraokeCts.Token;
+
+        try
+        {
+            AutoKaraokeProgress = 0;
+            AutoKaraokeStatus = "Đang kết nối tới GitHub Release Assets (16 luồng IDM)...";
+            TxtAutoKaraokeLog += "[*] Bắt đầu tải mô hình Mel-Band RoFormer Kim Vocals SOTA (~798 MB) với 16 kết nối song song IDM...\n";
+
+            var downloadProgress = new Progress<FastParallelDownloader.DownloadProgressReport>(p =>
+            {
+                var curMb = p.BytesDownloaded / (1024.0 * 1024.0);
+                var totMb = p.TotalBytes > 0 ? p.TotalBytes / (1024.0 * 1024.0) : 0;
+                var overallPct = p.ProgressPercentage * 0.85; // 0% -> 85% tải về, 85% -> 100% giải nén
+                var speedStr = FastParallelDownloader.FormatSpeed(p.SpeedBytesPerSec);
+                var etaStr = FastParallelDownloader.FormatRemainingTime(p.RemainingSeconds);
+
+                Dispatcher.UIThread.Post(() =>
+                {
+                    AutoKaraokeProgress = overallPct;
+                    AutoKaraokeStatus = $"[Tải về] Mel-Band RoFormer: {curMb:0.0} / {totMb:0.0} MB ({p.ProgressPercentage:0}%) - {p.ActiveConnections} luồng ({speedStr} - ETA: {etaStr})";
+                });
+            });
+
+            await FastParallelDownloader.DownloadFileAsync(
+                AutoKaraokeTranscriptService.MelBandRoformerDownloadUrl,
+                melbandZip,
+                downloadProgress,
+                token,
+                connections: 16).ConfigureAwait(false);
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                AutoKaraokeProgress = 85;
+                AutoKaraokeStatus = "Đang giải nén Mel-Band RoFormer SOTA...";
+                TxtAutoKaraokeLog += "[*] Đang giải nén Mel-Band RoFormer vào thư mục models...\n";
+            });
+
+            await Task.Run(() =>
+            {
+                Unpacker.Extract7Zip(
+                    melbandZip,
+                    melbandTargetDir,
+                    string.Empty,
+                    _autoKaraokeCts,
+                    _ => { });
+            }, token).ConfigureAwait(false);
+
+            try { if (File.Exists(melbandZip)) File.Delete(melbandZip); } catch { }
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                AutoKaraokeProgress = 100;
+                AutoKaraokeStatus = "Hoàn tất! Mel-Band RoFormer SOTA đã sẵn sàng.";
+                TxtAutoKaraokeLog += "[✓] Cài đặt Mel-Band RoFormer SOTA thành công! Bạn có thể sử dụng ngay.\n";
+                ShowToast("Mel-Band RoFormer đã được cài đặt thành công!");
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            try { if (File.Exists(melbandZip + ".part")) File.Delete(melbandZip + ".part"); } catch { }
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                AutoKaraokeStatus = "Đã hủy tải Mel-Band RoFormer.";
+                TxtAutoKaraokeLog += "[!] Đã hủy tải Mel-Band RoFormer.\n";
+            });
+        }
+        catch (Exception ex)
+        {
+            try { if (File.Exists(melbandZip + ".part")) File.Delete(melbandZip + ".part"); } catch { }
+            await Dispatcher.UIThread.InvokeAsync(async () =>
+            {
+                AutoKaraokeStatus = $"Lỗi tải Mel-Band RoFormer: {ex.Message}";
+                TxtAutoKaraokeLog += $"[LỖI] {ex.Message}\n";
+                if (Window != null)
+                {
+                    await MessageBox.Show(Window, "Lỗi tải Mel-Band RoFormer", ex.Message, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            });
+        }
+        finally
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => { IsAutoKaraokeRunning = false; });
             _autoKaraokeCts?.Dispose();
             _autoKaraokeCts = null;
         }

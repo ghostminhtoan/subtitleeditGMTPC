@@ -15,8 +15,33 @@ public static class DownloadHelper
         IProgress<float>? progress,
         CancellationToken cancellationToken)
     {
-        await using var fileStream = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 8192, true);
-        await DownloadFileAsync(httpClient, url, fileStream, progress, cancellationToken);
+        try
+        {
+            var parallelProgress = progress != null
+                ? new Progress<FastParallelDownloader.DownloadProgressReport>(p =>
+                {
+                    progress.Report((float)Math.Clamp(p.ProgressPercentage / 100.0, 0.0, 1.0));
+                })
+                : null;
+
+            await FastParallelDownloader.DownloadFileAsync(
+                url,
+                destinationPath,
+                parallelProgress,
+                cancellationToken,
+                connections: 16,
+                customHttpClient: httpClient).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            // Fallback an toàn về luồng truyền thống nếu gặp sự cố môi trường
+            await using var fileStream = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 8192, true);
+            await DownloadFileAsync(httpClient, url, fileStream, progress, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     public static async Task DownloadFileAsync(

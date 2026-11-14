@@ -38,6 +38,18 @@ if torch.cuda.is_available():
     except Exception:
         torch.backends.cudnn.enabled = False
 
+# Tự động trỏ MELBAND_ROFORMER_MODELS_PATH đến thư mục models nội bộ của AutoKaraoke (nếu có)
+_engine_dir = os.path.dirname(os.path.abspath(__file__))
+for _m_cand in [
+    os.path.join(_engine_dir, "models"),
+    os.path.join(_engine_dir, "..", "models"),
+    os.path.join(os.path.dirname(sys.executable), "models"),
+    os.path.join(os.path.dirname(sys.executable), "..", "models")
+]:
+    if os.path.isdir(_m_cand) and not os.environ.get("MELBAND_ROFORMER_MODELS_PATH"):
+        os.environ["MELBAND_ROFORMER_MODELS_PATH"] = os.path.abspath(_m_cand)
+        break
+
 from transformers import Wav2Vec2Processor, Wav2Vec2ForCTC
 from collections import defaultdict
 import pyphen
@@ -672,6 +684,9 @@ def separate_audio_stems(raw_audio_wav, temp_dir, separator_model="mel_band_rofo
                 "--store_dir", out_dir,
                 "--device", device_str
             ]
+            models_dir_env = os.environ.get("MELBAND_ROFORMER_MODELS_PATH")
+            if models_dir_env and os.path.isdir(models_dir_env):
+                cmd_melband.extend(["--models_dir", models_dir_env])
             print(f"[*] Running Mel-Band RoFormer vocal separation (device={device_str})...", flush=True)
             proc = subprocess.Popen(cmd_melband, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
             for line in proc.stdout:

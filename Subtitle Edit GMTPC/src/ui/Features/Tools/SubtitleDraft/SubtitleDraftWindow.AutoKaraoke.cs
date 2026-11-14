@@ -274,7 +274,7 @@ public partial class SubtitleDraftWindow
         btnDownload.Background = new SolidColorBrush(Color.Parse("#005A9E"));
         btnDownload.Foreground = Brushes.White;
         btnDownload.Margin = new Thickness(0, 0, 12, 0);
-        ToolTip.SetTip(btnDownload, "Tự động tải gói AutoKaraoke AI (~1.2 GB) từ GitHub Release Assets");
+        ToolTip.SetTip(btnDownload, "Tự động tải gói AutoKaraoke AI & Mel-Band RoFormer từ GitHub Release Assets với 16 kết nối siêu tốc IDM");
 
         var progressBar = new ProgressBar
         {
