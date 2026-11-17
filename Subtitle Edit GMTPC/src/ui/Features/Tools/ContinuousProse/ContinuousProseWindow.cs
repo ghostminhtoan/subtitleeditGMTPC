@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -175,6 +176,7 @@ public partial class ContinuousProseWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 10, 0),
         };
+        StyleWhiteComboBox(cmbPunctMode);
         cmbPunctMode[!ComboBox.SelectedIndexProperty] = new Binding(nameof(vm.PunctuationModeIndex)) { Mode = BindingMode.TwoWay };
         mergeSplitGrid.Children.Add(cmbPunctMode);
 
@@ -611,5 +613,55 @@ public partial class ContinuousProseWindow : Window
 
         var dlg = new MakeKaraokeSentenceWindow(_vm);
         dlg.ShowDialog(this);
+    }
+
+    private static void StyleWhiteComboBox(ComboBox cb)
+    {
+        var darkText = new SolidColorBrush(Color.Parse("#1E1E1E"));
+        var whiteBg = Brushes.White;
+        var hoverBg = new SolidColorBrush(Color.Parse("#F8F9FA"));
+        var pressedBg = new SolidColorBrush(Color.Parse("#EDEDED"));
+        var borderBrush = new SolidColorBrush(Color.Parse("#D4D4D4"));
+
+        cb.Background = whiteBg;
+        cb.Foreground = darkText;
+        cb.BorderBrush = borderBrush;
+
+        var dict = new ResourceDictionary
+        {
+            ["ComboBoxBackground"] = whiteBg,
+            ["ComboBoxBackgroundPointerOver"] = hoverBg,
+            ["ComboBoxBackgroundPressed"] = pressedBg,
+            ["ComboBoxForeground"] = darkText,
+            ["ComboBoxForegroundPointerOver"] = darkText,
+            ["ComboBoxForegroundPressed"] = darkText,
+            ["ComboBoxBorderBrush"] = borderBrush,
+            ["ComboBoxBorderBrushPointerOver"] = new SolidColorBrush(Color.Parse("#A1A1AA")),
+            ["ComboBoxBorderBrushPressed"] = new SolidColorBrush(Color.Parse("#71717A")),
+            ["ComboBoxDropDownGlyphForeground"] = darkText,
+            ["ComboBoxDropDownGlyphForegroundPointerOver"] = darkText,
+            ["ComboBoxDropDownGlyphForegroundPressed"] = darkText,
+            ["ComboBoxDropDownBackground"] = whiteBg,
+            ["ComboBoxItemForeground"] = darkText,
+            ["ComboBoxItemForegroundPointerOver"] = darkText,
+            ["ComboBoxItemForegroundSelected"] = darkText,
+            ["ComboBoxItemBackgroundPointerOver"] = new SolidColorBrush(Color.Parse("#E5E5E5")),
+            ["ComboBoxItemBackgroundSelected"] = new SolidColorBrush(Color.Parse("#D0E8FF")),
+        };
+
+        cb.Resources.ThemeDictionaries[ThemeVariant.Dark] = dict;
+        cb.Resources.ThemeDictionaries[ThemeVariant.Light] = dict;
+
+        foreach (var (k, v) in dict)
+        {
+            cb.Resources[k] = v;
+        }
+
+        cb.ItemTemplate = new FuncDataTemplate<string>((item, _) => new TextBlock
+        {
+            Text = item,
+            Foreground = darkText,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
     }
 }
