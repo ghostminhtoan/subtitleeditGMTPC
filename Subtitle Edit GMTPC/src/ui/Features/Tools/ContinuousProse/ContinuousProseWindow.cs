@@ -1,0 +1,469 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Data;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Nikse.SubtitleEdit.Logic;
+
+namespace Nikse.SubtitleEdit.Features.Tools.ContinuousProse;
+
+public partial class ContinuousProseWindow : Window
+{
+    private readonly ContinuousProseViewModel _vm;
+    private readonly StackPanel _proseContainer;
+    private readonly ScrollViewer _scrollViewer;
+    private readonly Border _toastBorder;
+    private readonly TextBlock _toastText;
+    private CancellationTokenSource? _toastCts;
+
+    public ContinuousProseWindow(ContinuousProseViewModel vm)
+    {
+        _vm = vm;
+        DataContext = vm;
+        vm.Window = this;
+
+        Title = "Continuous Prose Monitor - GMTPC (Theo dõi văn xuôi)";
+        Width = 980;
+        Height = 700;
+        MinWidth = 650;
+        MinHeight = 450;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        CanResize = true;
+        RequestedThemeVariant = ThemeVariant.Dark;
+        Background = new SolidColorBrush(Color.Parse("#1E1E1E"));
+
+        Closed += (_, _) => vm.Cleanup();
+
+        var rootGrid = new Grid
+        {
+            RowDefinitions =
+            {
+                new RowDefinition { Height = GridLength.Auto }, // Header Toolbar
+                new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }, // Body Content
+                new RowDefinition { Height = GridLength.Auto }, // Status Footer
+            }
+        };
+
+        // --- ROW 0: TOOLBAR ---
+        var toolbarPanel = new StackPanel
+        {
+            Background = new SolidColorBrush(Color.Parse("#252526")),
+            Margin = new Thickness(0, 0, 0, 2),
+        };
+
+        // Sub-row 1: Punctuation Break Options
+        var punctGrid = new WrapPanel
+        {
+            Margin = new Thickness(12, 10, 12, 6),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        var lblPunct = new TextBlock
+        {
+            Text = "✂️ Xuống hàng khi gặp:",
+            FontWeight = FontWeight.SemiBold,
+            Foreground = new SolidColorBrush(Color.Parse("#E4E4E7")),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 14, 0),
+        };
+        punctGrid.Children.Add(lblPunct);
+
+        var chkDot = new CheckBox
+        {
+            Content = "Dấu chấm ( . )",
+            Margin = new Thickness(0, 0, 12, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        chkDot[!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.BreakOnDot)) { Mode = BindingMode.TwoWay };
+        punctGrid.Children.Add(chkDot);
+
+        var chkQuestion = new CheckBox
+        {
+            Content = "Dấu hỏi ( ? )",
+            Margin = new Thickness(0, 0, 12, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        chkQuestion[!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.BreakOnQuestion)) { Mode = BindingMode.TwoWay };
+        punctGrid.Children.Add(chkQuestion);
+
+        var chkExcl = new CheckBox
+        {
+            Content = "Dấu than ( ! )",
+            Margin = new Thickness(0, 0, 12, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        chkExcl[!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.BreakOnExclamation)) { Mode = BindingMode.TwoWay };
+        punctGrid.Children.Add(chkExcl);
+
+        var chkEllipsis = new CheckBox
+        {
+            Content = "Ba chấm ( ... )",
+            Margin = new Thickness(0, 0, 12, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        chkEllipsis[!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.BreakOnEllipsis)) { Mode = BindingMode.TwoWay };
+        punctGrid.Children.Add(chkEllipsis);
+
+        var chkComma = new CheckBox
+        {
+            Content = "Dấu phẩy ( , )",
+            Margin = new Thickness(0, 0, 12, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        chkComma[!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.BreakOnComma)) { Mode = BindingMode.TwoWay };
+        punctGrid.Children.Add(chkComma);
+
+        var chkNewLine = new CheckBox
+        {
+            Content = "Dòng gốc ( \\n )",
+            Margin = new Thickness(0, 0, 12, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        chkNewLine[!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.BreakOnOriginalNewLine)) { Mode = BindingMode.TwoWay };
+        punctGrid.Children.Add(chkNewLine);
+
+        toolbarPanel.Children.Add(punctGrid);
+
+        // Sub-row 2: Actions, Search, Zoom, Topmost
+        var actionPanel = new WrapPanel
+        {
+            Margin = new Thickness(12, 4, 12, 10),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        var btnRefresh = UiUtil.MakeButton("🔄 Làm mới", vm.RebuildParagraphsCommand);
+        btnRefresh.Margin = new Thickness(0, 0, 8, 0);
+        actionPanel.Children.Add(btnRefresh);
+
+        var btnCopy = UiUtil.MakeButton("📋 Sao chép văn xuôi", vm.CopyAllProseTextCommand);
+        btnCopy.Margin = new Thickness(0, 0, 14, 0);
+        actionPanel.Children.Add(btnCopy);
+
+        // Zoom font buttons
+        var lblFont = new TextBlock
+        {
+            Text = "Cỡ chữ:",
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = new SolidColorBrush(Color.Parse("#A1A1AA")),
+            Margin = new Thickness(0, 0, 6, 0),
+        };
+        actionPanel.Children.Add(lblFont);
+
+        var btnFontMinus = UiUtil.MakeButton("A-", vm.DecreaseFontSizeCommand);
+        btnFontMinus.Width = 34;
+        btnFontMinus.Margin = new Thickness(0, 0, 4, 0);
+        actionPanel.Children.Add(btnFontMinus);
+
+        var txtFontSize = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(2, 0, 6, 0),
+            Foreground = new SolidColorBrush(Color.Parse("#E4E4E7")),
+            FontWeight = FontWeight.SemiBold,
+        };
+        txtFontSize[!TextBlock.TextProperty] = new Binding(nameof(vm.FontSize)) { StringFormat = "{0:0}px" };
+        actionPanel.Children.Add(txtFontSize);
+
+        var btnFontPlus = UiUtil.MakeButton("A+", vm.IncreaseFontSizeCommand);
+        btnFontPlus.Width = 34;
+        btnFontPlus.Margin = new Thickness(0, 0, 16, 0);
+        actionPanel.Children.Add(btnFontPlus);
+
+        // Search box
+        var txtSearch = new TextBox
+        {
+            Width = 160,
+            PlaceholderText = "Tìm từ trong văn xuôi...",
+            Margin = new Thickness(0, 0, 4, 0),
+        };
+        txtSearch[!TextBox.TextProperty] = new Binding(nameof(vm.SearchText)) { Mode = BindingMode.TwoWay };
+        txtSearch.KeyDown += (s, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                vm.SearchNext();
+            }
+        };
+        actionPanel.Children.Add(txtSearch);
+
+        var btnSearch = UiUtil.MakeButton("Tìm tiếp", vm.SearchNextCommand);
+        btnSearch.Margin = new Thickness(0, 0, 16, 0);
+        actionPanel.Children.Add(btnSearch);
+
+        // AutoScroll & Topmost
+        var chkAutoScroll = new CheckBox
+        {
+            Content = "🎯 Tự cuộn theo DataGrid",
+            Margin = new Thickness(0, 0, 12, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        chkAutoScroll[!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.AutoScrollFollow)) { Mode = BindingMode.TwoWay };
+        actionPanel.Children.Add(chkAutoScroll);
+
+        var chkTopmost = new CheckBox
+        {
+            Content = "📌 Ghim cửa sổ",
+            Margin = new Thickness(0, 0, 12, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        chkTopmost[!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.IsTopmost)) { Mode = BindingMode.TwoWay };
+        actionPanel.Children.Add(chkTopmost);
+
+        toolbarPanel.Children.Add(actionPanel);
+
+        // Divider
+        var borderBottom = new Border
+        {
+            Height = 1,
+            Background = new SolidColorBrush(Color.Parse("#333337")),
+        };
+        toolbarPanel.Children.Add(borderBottom);
+
+        Grid.SetRow(toolbarPanel, 0);
+        rootGrid.Children.Add(toolbarPanel);
+
+        // --- ROW 1: BODY CONTENT ---
+        _proseContainer = new StackPanel
+        {
+            Margin = new Thickness(14, 12, 14, 12),
+            Spacing = 6,
+        };
+
+        _scrollViewer = new ScrollViewer
+        {
+            Content = _proseContainer,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+        };
+
+        var bodyGrid = new Grid();
+        bodyGrid.Children.Add(_scrollViewer);
+
+        // Toast overlay
+        _toastText = new TextBlock
+        {
+            Foreground = Brushes.White,
+            FontSize = 13,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        _toastBorder = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#CC000000")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#3B82F6")),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(16, 8),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, 0, 24),
+            IsVisible = false,
+            Child = _toastText,
+        };
+        bodyGrid.Children.Add(_toastBorder);
+
+        Grid.SetRow(bodyGrid, 1);
+        rootGrid.Children.Add(bodyGrid);
+
+        // --- ROW 2: STATUS BAR ---
+        var statusBar = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#18181B")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#27272A")),
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Padding = new Thickness(12, 6),
+        };
+
+        var statusGrid = new Grid
+        {
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+            }
+        };
+
+        var txtStatus = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = new SolidColorBrush(Color.Parse("#A1A1AA")),
+            FontSize = 12,
+        };
+        txtStatus[!TextBlock.TextProperty] = new Binding(nameof(vm.StatusText));
+        Grid.SetColumn(txtStatus, 0);
+        statusGrid.Children.Add(txtStatus);
+
+        var txtSelectedInfo = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Foreground = new SolidColorBrush(Color.Parse("#38BDF8")), // Light Blue
+            FontSize = 12,
+            FontWeight = FontWeight.Medium,
+        };
+        txtSelectedInfo[!TextBlock.TextProperty] = new Binding(nameof(vm.SelectedInfoText));
+        Grid.SetColumn(txtSelectedInfo, 1);
+        statusGrid.Children.Add(txtSelectedInfo);
+
+        statusBar.Child = statusGrid;
+        Grid.SetRow(statusBar, 2);
+        rootGrid.Children.Add(statusBar);
+
+        Content = rootGrid;
+
+        vm.OnRequestRebuildUi += RenderParagraphs;
+        vm.OnToastMessage += ShowToast;
+
+        RenderParagraphs();
+    }
+
+    private void RenderParagraphs()
+    {
+        _proseContainer.Children.Clear();
+
+        if (_vm.Paragraphs.Count == 0)
+        {
+            var emptyText = new TextBlock
+            {
+                Text = "Chưa có nội dung phụ đề hoặc danh sách rỗng.",
+                Foreground = new SolidColorBrush(Color.Parse("#71717A")),
+                FontSize = 15,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 40, 0, 0),
+            };
+            _proseContainer.Children.Add(emptyText);
+            return;
+        }
+
+        foreach (var paragraph in _vm.Paragraphs)
+        {
+            var pCard = new Border
+            {
+                Background = new SolidColorBrush(Color.Parse("#252526")),
+                BorderBrush = new SolidColorBrush(Color.Parse("#333337")),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Margin = new Thickness(0, 0, 0, 8),
+                Padding = new Thickness(10, 8),
+            };
+
+            var pStack = new StackPanel { Spacing = 6 };
+
+            // Paragraph header
+            var pHeader = new Grid
+            {
+                ColumnDefinitions =
+                {
+                    new ColumnDefinition { Width = GridLength.Auto },
+                    new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+                },
+                Margin = new Thickness(0, 0, 0, 2)
+            };
+
+            var pHeaderLabel = new TextBlock
+            {
+                Text = $"¶ Đoạn {paragraph.ParagraphIndex}  [{paragraph.StartTime:hh\\:mm\\:ss\\.fff} ➔ {paragraph.EndTime:hh\\:mm\\:ss\\.fff}]",
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.Parse("#71717A")),
+                Cursor = new Cursor(StandardCursorType.Hand),
+            };
+            ToolTip.SetTip(pHeaderLabel, "Nhấp để nhảy tới thời gian bắt đầu của đoạn này");
+            pHeaderLabel.PointerPressed += (_, e) =>
+            {
+                if (e.GetCurrentPoint(pHeaderLabel).Properties.IsLeftButtonPressed && paragraph.Tokens.Count > 0)
+                {
+                    _vm.SelectToken(paragraph.Tokens[0], isFromMainWindow: false);
+                }
+            };
+
+            Grid.SetColumn(pHeaderLabel, 0);
+            pHeader.Children.Add(pHeaderLabel);
+            pStack.Children.Add(pHeader);
+
+            // WrapPanel containing clickable word tokens
+            var wrap = new WrapPanel();
+            foreach (var token in paragraph.Tokens)
+            {
+                var tb = new TextBlock
+                {
+                    Text = token.Word,
+                    FontSize = _vm.FontSize,
+                    Foreground = new SolidColorBrush(Color.Parse("#D4D4D4")),
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+
+                var border = new Border
+                {
+                    Background = Brushes.Transparent,
+                    BorderBrush = Brushes.Transparent,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(3, 2),
+                    Margin = new Thickness(2, 2),
+                    Cursor = new Cursor(StandardCursorType.Hand),
+                    Child = tb,
+                };
+
+                token.ViewControl = border;
+                token.TextBlockControl = tb;
+
+                ToolTip.SetTip(border, $"Dòng #{token.Line.Number}\n{token.Line.StartTime:hh\\:mm\\:ss\\.fff} ➔ {token.Line.EndTime:hh\\:mm\\:ss\\.fff}\n(Nhấp chuột để nhảy đến timeline)");
+
+                border.PointerEntered += (s, e) =>
+                {
+                    if (_vm.SelectedToken != token)
+                    {
+                        border.Background = new SolidColorBrush(Color.Parse("#383838"));
+                    }
+                };
+
+                border.PointerExited += (s, e) =>
+                {
+                    if (_vm.SelectedToken != token)
+                    {
+                        border.Background = Brushes.Transparent;
+                    }
+                };
+
+                border.PointerPressed += (s, e) =>
+                {
+                    if (e.GetCurrentPoint(border).Properties.IsLeftButtonPressed)
+                    {
+                        _vm.SelectToken(token, isFromMainWindow: false);
+                    }
+                };
+
+                wrap.Children.Add(border);
+            }
+
+            pStack.Children.Add(wrap);
+            pCard.Child = pStack;
+            _proseContainer.Children.Add(pCard);
+        }
+    }
+
+    private void ShowToast(string message)
+    {
+        _toastCts?.Cancel();
+        _toastCts = new CancellationTokenSource();
+        var token = _toastCts.Token;
+
+        _toastText.Text = message;
+        _toastBorder.IsVisible = true;
+
+        Task.Delay(2500, token).ContinueWith(t =>
+        {
+            if (!t.IsCanceled)
+            {
+                Dispatcher.UIThread.Post(() => _toastBorder.IsVisible = false);
+            }
+        }, TaskScheduler.Default);
+    }
+}

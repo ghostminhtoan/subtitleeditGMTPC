@@ -1,0 +1,390 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Features.Main;
+using Nikse.SubtitleEdit.Logic;
+
+namespace Nikse.SubtitleEdit.Features.Tools.ContinuousProse;
+
+public class ProseWordToken
+{
+    public SubtitleLineViewModel Line { get; }
+    public int LineIndex { get; }
+    public string Word { get; }
+    public string CleanWord { get; }
+    public bool EndsWithPunctuationBreak { get; set; }
+    public Border? ViewControl { get; set; }
+    public TextBlock? TextBlockControl { get; set; }
+
+    public ProseWordToken(SubtitleLineViewModel line, int lineIndex, string word, string cleanWord)
+    {
+        Line = line;
+        LineIndex = lineIndex;
+        Word = word;
+        CleanWord = cleanWord;
+    }
+}
+
+public class ProseParagraph
+{
+    public int ParagraphIndex { get; set; }
+    public List<ProseWordToken> Tokens { get; } = new();
+    public TimeSpan StartTime => Tokens.Count > 0 ? Tokens[0].Line.StartTime : TimeSpan.Zero;
+    public TimeSpan EndTime => Tokens.Count > 0 ? Tokens[^1].Line.EndTime : TimeSpan.Zero;
+    public string FormattedText => string.Join(" ", Tokens.Select(t => t.Word));
+}
+
+public partial class ContinuousProseViewModel : ObservableObject
+{
+    public Window? Window { get; set; }
+    public ObservableCollection<SubtitleLineViewModel>? SubtitlesSource { get; private set; }
+    public Action<SubtitleLineViewModel>? RequestJumpToLine { get; set; }
+
+    // Punctuation break options
+    [ObservableProperty] private bool _breakOnDot = true;
+    [ObservableProperty] private bool _breakOnQuestion = true;
+    [ObservableProperty] private bool _breakOnExclamation = true;
+    [ObservableProperty] private bool _breakOnEllipsis = true;
+    [ObservableProperty] private bool _breakOnComma = false;
+    [ObservableProperty] private bool _breakOnOriginalNewLine = true;
+
+    // View options
+    [ObservableProperty] private bool _autoScrollFollow = true;
+    [ObservableProperty] private bool _isTopmost = false;
+    [ObservableProperty] private double _fontSize = 15;
+    [ObservableProperty] private string _searchText = string.Empty;
+    [ObservableProperty] private string _statusText = "Sẵn sàng";
+    [ObservableProperty] private string _selectedInfoText = "Chưa chọn từ nào";
+    [ObservableProperty] private int _totalWordsCount = 0;
+    [ObservableProperty] private int _totalLinesCount = 0;
+    [ObservableProperty] private int _totalParagraphsCount = 0;
+
+    public List<ProseParagraph> Paragraphs { get; } = new();
+    public List<ProseWordToken> AllTokens { get; } = new();
+    public ProseWordToken? SelectedToken { get; private set; }
+
+    public event Action? OnRequestRebuildUi;
+    public event Action<string>? OnToastMessage;
+
+    public void Initialize(ObservableCollection<SubtitleLineViewModel> subtitles, Action<SubtitleLineViewModel> requestJumpToLine)
+    {
+        if (SubtitlesSource != null)
+        {
+            SubtitlesSource.CollectionChanged -= OnSubtitlesCollectionChanged;
+        }
+
+        SubtitlesSource = subtitles;
+        RequestJumpToLine = requestJumpToLine;
+
+        if (SubtitlesSource != null)
+        {
+            SubtitlesSource.CollectionChanged += OnSubtitlesCollectionChanged;
+        }
+
+        RebuildParagraphs();
+    }
+
+    public void Cleanup()
+    {
+        if (SubtitlesSource != null)
+        {
+            SubtitlesSource.CollectionChanged -= OnSubtitlesCollectionChanged;
+        }
+        SubtitlesSource = null;
+        RequestJumpToLine = null;
+        AllTokens.Clear();
+        Paragraphs.Clear();
+        SelectedToken = null;
+    }
+
+    private void OnSubtitlesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        Dispatcher.UIThread.Post(RebuildParagraphs);
+    }
+
+    partial void OnBreakOnDotChanged(bool value) => RebuildParagraphs();
+    partial void OnBreakOnQuestionChanged(bool value) => RebuildParagraphs();
+    partial void OnBreakOnExclamationChanged(bool value) => RebuildParagraphs();
+    partial void OnBreakOnEllipsisChanged(bool value) => RebuildParagraphs();
+    partial void OnBreakOnCommaChanged(bool value) => RebuildParagraphs();
+    partial void OnBreakOnOriginalNewLineChanged(bool value) => RebuildParagraphs();
+
+    partial void OnIsTopmostChanged(bool value)
+    {
+        if (Window != null)
+        {
+            Window.Topmost = value;
+        }
+    }
+
+    [RelayCommand]
+    public void IncreaseFontSize()
+    {
+        if (FontSize < 32)
+        {
+            FontSize += 1;
+            UpdateFontSize();
+        }
+    }
+
+    [RelayCommand]
+    public void DecreaseFontSize()
+    {
+        if (FontSize > 11)
+        {
+            FontSize -= 1;
+            UpdateFontSize();
+        }
+    }
+
+    private void UpdateFontSize()
+    {
+        foreach (var token in AllTokens)
+        {
+            if (token.TextBlockControl != null)
+            {
+                token.TextBlockControl.FontSize = FontSize;
+            }
+        }
+    }
+
+    public bool ShouldBreakAfter(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        if (BreakOnOriginalNewLine && (text.Contains('\n') || text.Contains('\r')))
+        {
+            return true;
+        }
+
+        var trimmed = text.Trim().TrimEnd('"', '\'', ')', ']', '}', '”', '’', '»', '”', '›', '」', '』', '）');
+
+        if (BreakOnEllipsis && (trimmed.EndsWith("...") || trimmed.EndsWith("…") || trimmed.EndsWith("....")))
+        {
+            return true;
+        }
+
+        if (BreakOnQuestion && (trimmed.EndsWith("?") || trimmed.EndsWith("？")))
+        {
+            return true;
+        }
+
+        if (BreakOnExclamation && (trimmed.EndsWith("!") || trimmed.EndsWith("！")))
+        {
+            return true;
+        }
+
+        if (BreakOnDot && (trimmed.EndsWith(".") || trimmed.EndsWith("。")))
+        {
+            return true;
+        }
+
+        if (BreakOnComma && (trimmed.EndsWith(",") || trimmed.EndsWith("，")))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    [RelayCommand]
+    public void RebuildParagraphs()
+    {
+        AllTokens.Clear();
+        Paragraphs.Clear();
+        SelectedToken = null;
+
+        if (SubtitlesSource == null || SubtitlesSource.Count == 0)
+        {
+            StatusText = "Không có phụ đề nào để hiển thị";
+            TotalWordsCount = 0;
+            TotalLinesCount = 0;
+            TotalParagraphsCount = 0;
+            SelectedInfoText = "Chưa chọn từ nào";
+            OnRequestRebuildUi?.Invoke();
+            return;
+        }
+
+        var currentParagraph = new ProseParagraph { ParagraphIndex = 1 };
+        int wordCount = 0;
+        int lineCount = 0;
+
+        for (int i = 0; i < SubtitlesSource.Count; i++)
+        {
+            var line = SubtitlesSource[i];
+            if (line.IsReferenceOnly)
+            {
+                continue;
+            }
+
+            var cleanLineText = HtmlUtil.RemoveHtmlTags(line.Text ?? string.Empty, true).Trim();
+            if (string.IsNullOrEmpty(cleanLineText))
+            {
+                continue;
+            }
+
+            lineCount++;
+
+            // Tách các từ trong dòng phụ đề
+            var words = cleanLineText.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length == 0)
+            {
+                continue;
+            }
+
+            for (int w = 0; w < words.Length; w++)
+            {
+                var word = words[w];
+                var cleanWord = word.Trim();
+                var token = new ProseWordToken(line, i, word, cleanWord);
+                wordCount++;
+                AllTokens.Add(token);
+                currentParagraph.Tokens.Add(token);
+
+                bool shouldBreak = ShouldBreakAfter(word);
+                if (shouldBreak)
+                {
+                    token.EndsWithPunctuationBreak = true;
+                    Paragraphs.Add(currentParagraph);
+                    currentParagraph = new ProseParagraph { ParagraphIndex = Paragraphs.Count + 1 };
+                }
+            }
+        }
+
+        if (currentParagraph.Tokens.Count > 0)
+        {
+            Paragraphs.Add(currentParagraph);
+        }
+
+        TotalWordsCount = wordCount;
+        TotalLinesCount = lineCount;
+        TotalParagraphsCount = Paragraphs.Count;
+        StatusText = $"Tổng cộng: {wordCount:N0} từ | {lineCount:N0} dòng phụ đề | {Paragraphs.Count:N0} đoạn văn";
+
+        OnRequestRebuildUi?.Invoke();
+    }
+
+    public void SelectToken(ProseWordToken token, bool isFromMainWindow)
+    {
+        if (token == null)
+        {
+            return;
+        }
+
+        // Reset style token cũ
+        if (SelectedToken != null && SelectedToken.ViewControl != null && SelectedToken.TextBlockControl != null)
+        {
+            SelectedToken.ViewControl.Background = Brushes.Transparent;
+            SelectedToken.ViewControl.BorderBrush = Brushes.Transparent;
+            SelectedToken.TextBlockControl.Foreground = new SolidColorBrush(Color.Parse("#D4D4D4"));
+            SelectedToken.TextBlockControl.FontWeight = FontWeight.Normal;
+        }
+
+        SelectedToken = token;
+
+        // Apply style highlight token mới
+        if (token.ViewControl != null && token.TextBlockControl != null)
+        {
+            token.ViewControl.Background = new SolidColorBrush(Color.Parse("#0E639C")); // Accent Blue
+            token.ViewControl.BorderBrush = new SolidColorBrush(Color.Parse("#60A5FA"));
+            token.TextBlockControl.Foreground = Brushes.White;
+            token.TextBlockControl.FontWeight = FontWeight.Bold;
+
+            if (AutoScrollFollow || isFromMainWindow)
+            {
+                token.ViewControl.BringIntoView();
+            }
+        }
+
+        SelectedInfoText = $"Đang chọn: Dòng #{token.Line.Number} [{token.Line.StartTime:hh\\:mm\\:ss\\.fff} --> {token.Line.EndTime:hh\\:mm\\:ss\\.fff}] - \"{token.CleanWord}\"";
+
+        if (!isFromMainWindow)
+        {
+            RequestJumpToLine?.Invoke(token.Line);
+        }
+    }
+
+    public void HighlightAndScrollToLine(SubtitleLineViewModel line)
+    {
+        if (line == null)
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            var token = AllTokens.FirstOrDefault(t => ReferenceEquals(t.Line, line) || t.Line.Number == line.Number || (SubtitlesSource != null && t.LineIndex == SubtitlesSource.IndexOf(line)));
+            if (token != null)
+            {
+                SelectToken(token, isFromMainWindow: true);
+            }
+        });
+    }
+
+    [RelayCommand]
+    public void SearchNext()
+    {
+        if (string.IsNullOrWhiteSpace(SearchText) || AllTokens.Count == 0)
+        {
+            return;
+        }
+
+        int startIndex = SelectedToken != null ? AllTokens.IndexOf(SelectedToken) + 1 : 0;
+        if (startIndex >= AllTokens.Count)
+        {
+            startIndex = 0;
+        }
+
+        var query = SearchText.Trim();
+        var match = AllTokens.Skip(startIndex).FirstOrDefault(t => t.CleanWord.Contains(query, StringComparison.OrdinalIgnoreCase))
+                    ?? AllTokens.Take(startIndex).FirstOrDefault(t => t.CleanWord.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+        if (match != null)
+        {
+            SelectToken(match, isFromMainWindow: false);
+            match.ViewControl?.BringIntoView();
+            StatusText = $"Tìm thấy từ '{query}' tại dòng #{match.Line.Number}";
+        }
+        else
+        {
+            StatusText = $"Không tìm thấy từ '{query}'";
+            OnToastMessage?.Invoke($"Không tìm thấy từ: {query}");
+        }
+    }
+
+    [RelayCommand]
+    public async Task CopyAllProseText()
+    {
+        if (Paragraphs.Count == 0)
+        {
+            return;
+        }
+
+        var sb = new StringBuilder();
+        foreach (var p in Paragraphs)
+        {
+            sb.AppendLine(p.FormattedText);
+        }
+
+        var text = sb.ToString();
+        if (Window != null)
+        {
+            await ClipboardHelper.SetTextAsync(Window, text);
+            OnToastMessage?.Invoke("Đã sao chép toàn bộ văn xuôi vào Clipboard!");
+            StatusText = "Đã sao chép toàn bộ văn xuôi vào Clipboard!";
+        }
+    }
+}

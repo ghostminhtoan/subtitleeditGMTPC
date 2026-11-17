@@ -619,6 +619,11 @@ public static class InitMenu
             Header = "Subtitle Draft - GMTPC...",
             Command = vm.ShowToolsSubtitleDraftCommand,
         });
+        menuItemTools.Items.Add(new MenuItem
+        {
+            Header = "Continuous Prose Monitor - GMTPC...",
+            Command = vm.ShowToolsContinuousProseCommand,
+        });
 
         vm.MenuPlugins.Header = Se.Language.Plugins.Title;
         vm.MenuPlugins.IsVisible = Se.Settings.Appearance.ShowPluginsMenu;

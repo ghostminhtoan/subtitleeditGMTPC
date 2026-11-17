@@ -329,6 +329,7 @@ public static class InitNativeMacMenu
         toolItems.Items.Add(Item(Clean(l.SplitSubtitle), v => v.ShowToolsSplitCommand));
         toolItems.Items.Add(new NativeMenuItemSeparator());
         toolItems.Items.Add(Item("Subtitle Draft - GMTPC...", v => v.ShowToolsSubtitleDraftCommand));
+        toolItems.Items.Add(Item("Continuous Prose Monitor - GMTPC...", v => v.ShowToolsContinuousProseCommand));
 
         // ── Plugins ───────────────────────────────────────────────────────────
         state.PluginsItem = new NativeMenuItem(Clean(Se.Language.Plugins.Title)) { Menu = new NativeMenu() };

@@ -185,6 +185,7 @@ using Nikse.SubtitleEdit.Features.Video.VideoOcr;
 using Nikse.SubtitleEdit.Features.Video.HardsubExtractor;
 using Nikse.SubtitleEdit.Features.Video.SubtitleVideoCreator;
 using Nikse.SubtitleEdit.Features.Tools.SubtitleDraft;
+using Nikse.SubtitleEdit.Features.Tools.ContinuousProse;
 using Nikse.SubtitleEdit.Features.Video.TextToSpeech;
 using Nikse.SubtitleEdit.Features.Video.TextToSpeech.ActorVoices;
 using Nikse.SubtitleEdit.Features.Video.TextToSpeech.AutoCast;
@@ -11750,6 +11751,57 @@ public partial class MainViewModel :
         catch (Exception ex)
         {
             SeLogger.Error(ex, "Loi mo Subtitle Draft - GMTPC");
+        }
+    }
+
+    private ContinuousProseViewModel? _continuousProseViewModel;
+
+    [RelayCommand]
+    private void ShowToolsContinuousProse()
+    {
+        if (Window == null)
+        {
+            return;
+        }
+
+        try
+        {
+            _windowService.ShowWindow<ContinuousProseWindow, ContinuousProseViewModel>(Window, (window, vm) =>
+            {
+                _continuousProseViewModel = vm;
+                vm.Initialize(Subtitles, line =>
+                {
+                    Dispatcher.UIThread.Post(() => JumpToSubtitleLine(line));
+                });
+                window.Closed += (_, _) =>
+                {
+                    if (_continuousProseViewModel == vm)
+                    {
+                        _continuousProseViewModel = null;
+                    }
+                };
+            });
+        }
+        catch (Exception ex)
+        {
+            SeLogger.Error(ex, "Lỗi mở Continuous Prose Monitor - GMTPC");
+        }
+    }
+
+    public void JumpToSubtitleLine(SubtitleLineViewModel line)
+    {
+        if (line == null)
+        {
+            return;
+        }
+
+        SelectAndScrollToRow(line, false);
+        var vp = GetVideoPlayerControl();
+        if (vp != null)
+        {
+            var seconds = line.StartTime.TotalSeconds;
+            vp.Position = seconds;
+            AudioVisualizerCenterOnPositionIfNeeded(line, seconds);
         }
     }
     [RelayCommand]
@@ -37343,6 +37395,8 @@ public partial class MainViewModel :
 
         if (grid.SelectedItem is SubtitleLineViewModel selectedItem)
         {
+            _continuousProseViewModel?.HighlightAndScrollToLine(selectedItem);
+
             if (Se.Settings.General.SubtitleDoubleClickAction == SubtitleDoubleClickActionType.None.ToString())
             {
                 return;
