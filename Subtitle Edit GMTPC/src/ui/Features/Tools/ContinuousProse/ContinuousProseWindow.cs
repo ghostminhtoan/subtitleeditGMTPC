@@ -617,51 +617,59 @@ public partial class ContinuousProseWindow : Window
 
     private static void StyleWhiteComboBox(ComboBox cb)
     {
-        var darkText = new SolidColorBrush(Color.Parse("#1E1E1E"));
-        var whiteBg = Brushes.White;
-        var hoverBg = new SolidColorBrush(Color.Parse("#F8F9FA"));
-        var pressedBg = new SolidColorBrush(Color.Parse("#EDEDED"));
-        var borderBrush = new SolidColorBrush(Color.Parse("#D4D4D4"));
-
-        cb.Background = whiteBg;
-        cb.Foreground = darkText;
-        cb.BorderBrush = borderBrush;
-
-        var dict = new ResourceDictionary
+        try
         {
-            ["ComboBoxBackground"] = whiteBg,
-            ["ComboBoxBackgroundPointerOver"] = hoverBg,
-            ["ComboBoxBackgroundPressed"] = pressedBg,
-            ["ComboBoxForeground"] = darkText,
-            ["ComboBoxForegroundPointerOver"] = darkText,
-            ["ComboBoxForegroundPressed"] = darkText,
-            ["ComboBoxBorderBrush"] = borderBrush,
-            ["ComboBoxBorderBrushPointerOver"] = new SolidColorBrush(Color.Parse("#A1A1AA")),
-            ["ComboBoxBorderBrushPressed"] = new SolidColorBrush(Color.Parse("#71717A")),
-            ["ComboBoxDropDownGlyphForeground"] = darkText,
-            ["ComboBoxDropDownGlyphForegroundPointerOver"] = darkText,
-            ["ComboBoxDropDownGlyphForegroundPressed"] = darkText,
-            ["ComboBoxDropDownBackground"] = whiteBg,
-            ["ComboBoxItemForeground"] = darkText,
-            ["ComboBoxItemForegroundPointerOver"] = darkText,
-            ["ComboBoxItemForegroundSelected"] = darkText,
-            ["ComboBoxItemBackgroundPointerOver"] = new SolidColorBrush(Color.Parse("#E5E5E5")),
-            ["ComboBoxItemBackgroundSelected"] = new SolidColorBrush(Color.Parse("#D0E8FF")),
-        };
+            var darkText = new SolidColorBrush(Color.Parse("#1E1E1E"));
+            var whiteBg = Brushes.White;
+            var hoverBg = new SolidColorBrush(Color.Parse("#F8F9FA"));
+            var pressedBg = new SolidColorBrush(Color.Parse("#EDEDED"));
+            var borderBrush = new SolidColorBrush(Color.Parse("#D4D4D4"));
 
-        cb.Resources.ThemeDictionaries[ThemeVariant.Dark] = dict;
-        cb.Resources.ThemeDictionaries[ThemeVariant.Light] = dict;
+            cb.Background = whiteBg;
+            cb.Foreground = darkText;
+            cb.BorderBrush = borderBrush;
 
-        foreach (var (k, v) in dict)
-        {
-            cb.Resources[k] = v;
+            ResourceDictionary CreateDict() => new()
+            {
+                ["ComboBoxBackground"] = whiteBg,
+                ["ComboBoxBackgroundPointerOver"] = hoverBg,
+                ["ComboBoxBackgroundPressed"] = pressedBg,
+                ["ComboBoxForeground"] = darkText,
+                ["ComboBoxForegroundPointerOver"] = darkText,
+                ["ComboBoxForegroundPressed"] = darkText,
+                ["ComboBoxBorderBrush"] = borderBrush,
+                ["ComboBoxBorderBrushPointerOver"] = new SolidColorBrush(Color.Parse("#A1A1AA")),
+                ["ComboBoxBorderBrushPressed"] = new SolidColorBrush(Color.Parse("#71717A")),
+                ["ComboBoxDropDownGlyphForeground"] = darkText,
+                ["ComboBoxDropDownGlyphForegroundPointerOver"] = darkText,
+                ["ComboBoxDropDownGlyphForegroundPressed"] = darkText,
+                ["ComboBoxDropDownBackground"] = whiteBg,
+                ["ComboBoxItemForeground"] = darkText,
+                ["ComboBoxItemForegroundPointerOver"] = darkText,
+                ["ComboBoxItemForegroundSelected"] = darkText,
+                ["ComboBoxItemBackgroundPointerOver"] = new SolidColorBrush(Color.Parse("#E5E5E5")),
+                ["ComboBoxItemBackgroundSelected"] = new SolidColorBrush(Color.Parse("#D0E8FF")),
+            };
+
+            cb.Resources.ThemeDictionaries[ThemeVariant.Dark] = CreateDict();
+            cb.Resources.ThemeDictionaries[ThemeVariant.Light] = CreateDict();
+
+            var directDict = CreateDict();
+            foreach (var (k, v) in directDict)
+            {
+                cb.Resources[k] = v;
+            }
+
+            cb.ItemTemplate = new FuncDataTemplate<string>((item, _) => new TextBlock
+            {
+                Text = item,
+                Foreground = darkText,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
         }
-
-        cb.ItemTemplate = new FuncDataTemplate<string>((item, _) => new TextBlock
+        catch
         {
-            Text = item,
-            Foreground = darkText,
-            VerticalAlignment = VerticalAlignment.Center,
-        });
+            // Graceful fallback to prevent window initialization failure
+        }
     }
 }
