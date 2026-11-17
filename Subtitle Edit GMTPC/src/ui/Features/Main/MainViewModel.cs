@@ -11773,6 +11773,26 @@ public partial class MainViewModel :
                 {
                     Dispatcher.UIThread.Post(() => JumpToSubtitleLine(line));
                 });
+                vm.RequestApplySubtitleToMainGrid = newSubtitle =>
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        _undoRedoManager.Do(MakeUndoRedoObject("Make Karaoke Sentences"));
+                        var assaFormat = SubtitleFormats.FirstOrDefault(f => f is AdvancedSubStationAlpha) ?? new AdvancedSubStationAlpha();
+                        if (SelectedSubtitleFormat is not (AdvancedSubStationAlpha or SubStationAlpha))
+                        {
+                            SelectedSubtitleFormat = assaFormat;
+                        }
+
+                        if (!string.IsNullOrEmpty(newSubtitle.Header))
+                        {
+                            _subtitle.Header = newSubtitle.Header;
+                        }
+
+                        SetSubtitles(newSubtitle);
+                        ShowStatus(ContinuousProseStrings.KaraokeAppliedSuccess(newSubtitle.Paragraphs.Count));
+                    });
+                };
                 window.Closed += (_, _) =>
                 {
                     if (_continuousProseViewModel == vm)

@@ -52,4 +52,39 @@ public static class ContinuousProseStrings
         IsVietnamese ? $"Không tìm thấy từ: {query}" : $"Word not found: {query}";
     public static string CopiedToClipboard =>
         IsVietnamese ? "Đã sao chép toàn bộ văn xuôi vào Clipboard!" : "Prose text copied to clipboard!";
+
+    // Karaoke feature strings
+    public static string MakeKaraokeButton => IsVietnamese ? "🎤 Tạo câu Karaoke..." : "🎤 Make Karaoke Sentence...";
+    public static string MakeKaraokeTitle => IsVietnamese ? "Tạo câu Karaoke từ văn xuôi" : "Make Karaoke Sentences from Prose";
+    public static string MakeKaraokeSubtitle => IsVietnamese
+        ? "Chuyển các đoạn văn xuôi (từ STT 1-từ) thành phụ đề câu Karaoke ASS có hiệu ứng quét màu"
+        : "Convert continuous prose paragraphs into timed ASS karaoke sentences with color-wipe effects";
+    public static string TagStyleLabel => IsVietnamese ? "Kiểu hiệu ứng Karaoke:" : "Karaoke effect style:";
+    public static string TagKfSmooth => IsVietnamese ? "{\\kf} Quét màu mượt (Khuyên dùng)" : "{\\kf} Smooth color sweep (Recommended)";
+    public static string TagKClassic => IsVietnamese ? "{\\k} Nhảy màu từng từ" : "{\\k} Step-by-step color jump";
+    public static string TagKoOutline => IsVietnamese ? "{\\ko} Đổi màu viền" : "{\\ko} Outline color change";
+    public static string GapHandlingLabel => IsVietnamese ? "Xử lý khoảng cách giữa các từ:" : "Word transition & gap handling:";
+    public static string FillGapsCheck => IsVietnamese
+        ? "Kéo dài thời lượng từ trước đến đầu từ sau (quét mượt liên tục, không ngắt quãng)"
+        : "Smooth transition (extend duration to next word's start time)";
+    public static string EnsureAssStyleCheck => IsVietnamese
+        ? "Tự động thiết lập màu sắc Karaoke tương phản trong ASS Style (Secondary -> Primary)"
+        : "Set contrasting Karaoke colors in ASS Style (Secondary -> Primary)";
+    public static string PreviewLabel => IsVietnamese ? "Xem trước các câu Karaoke mẫu:" : "Preview generated sentences:";
+    public static string ApplyToGridButton => IsVietnamese ? "Áp dụng vào Subtitle Grid" : "Apply to Subtitle Grid";
+    public static string CopyKaraokeButton => IsVietnamese ? "Sao chép mã Karaoke" : "Copy ASS Text";
+    public static string ExportAssButton => IsVietnamese ? "Xuất file .ass..." : "Export .ass File...";
+    public static string CloseButton => IsVietnamese ? "Đóng" : "Close";
+    public static string KaraokeAppliedSuccess(int count) => IsVietnamese
+        ? $"Đã tạo thành công {count} câu Karaoke ASS vào Subtitle Grid!"
+        : $"Successfully created {count} Karaoke ASS sentences in Subtitle Grid!";
+    public static string KaraokeStats(int sentences, int words, TimeSpan totalDuration) => IsVietnamese
+        ? $"Tổng cộng: {sentences} câu | {words} từ | Thời lượng: {totalDuration:hh\\:mm\\:ss}"
+        : $"Total: {sentences} sentences | {words} words | Duration: {totalDuration:hh\\:mm\\:ss}";
+    public static string ExportAssSuccess(string fileName) => IsVietnamese
+        ? $"Đã xuất file ASS thành công: {fileName}"
+        : $"Successfully exported ASS file: {fileName}";
+    public static string NoParagraphsToConvert => IsVietnamese
+        ? "Không có đoạn văn nào để tạo câu Karaoke."
+        : "No prose paragraphs available to generate karaoke sentences.";
 }

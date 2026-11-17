@@ -149,8 +149,15 @@ public partial class ContinuousProseWindow : Window
         actionPanel.Children.Add(btnRefresh);
 
         var btnCopy = UiUtil.MakeButton(ContinuousProseStrings.CopyProse, vm.CopyAllProseTextCommand);
-        btnCopy.Margin = new Thickness(0, 0, 14, 0);
+        btnCopy.Margin = new Thickness(0, 0, 10, 0);
         actionPanel.Children.Add(btnCopy);
+
+        var btnKaraoke = UiUtil.MakeButton(ContinuousProseStrings.MakeKaraokeButton);
+        btnKaraoke.Click += (_, _) => ShowMakeKaraokeDialog();
+        btnKaraoke.Margin = new Thickness(0, 0, 16, 0);
+        btnKaraoke.Background = new SolidColorBrush(Color.Parse("#1A4870"));
+        btnKaraoke.Foreground = Brushes.White;
+        actionPanel.Children.Add(btnKaraoke);
 
         // Zoom font buttons
         var lblFont = new TextBlock
@@ -492,5 +499,17 @@ public partial class ContinuousProseWindow : Window
                 Dispatcher.UIThread.Post(() => _toastBorder.IsVisible = false);
             }
         }, TaskScheduler.Default);
+    }
+
+    private void ShowMakeKaraokeDialog()
+    {
+        if (_vm.Paragraphs.Count == 0)
+        {
+            _vm.ShowToast(ContinuousProseStrings.NoParagraphsToConvert);
+            return;
+        }
+
+        var dlg = new MakeKaraokeSentenceWindow(_vm);
+        dlg.ShowDialog(this);
     }
 }

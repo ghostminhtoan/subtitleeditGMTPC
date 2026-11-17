@@ -13,8 +13,10 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Nikse.SubtitleEdit.Core.Common;
+using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Features.Main;
 using Nikse.SubtitleEdit.Logic;
+using SkiaSharp;
 
 namespace Nikse.SubtitleEdit.Features.Tools.ContinuousProse;
 
@@ -48,6 +50,16 @@ public class ProseParagraph
     public Border? CardControl { get; set; }
 }
 
+public class KaraokeSentenceResult
+{
+    public int Index { get; set; }
+    public TimeSpan StartTime { get; set; }
+    public TimeSpan EndTime { get; set; }
+    public string KaraokeText { get; set; } = string.Empty;
+    public string PlainText { get; set; } = string.Empty;
+    public int WordCount { get; set; }
+}
+
 public partial class ContinuousProseViewModel : ObservableObject
 {
     private static readonly SolidColorBrush TextNormalBrush = new(Color.Parse("#D4D4D4"));
@@ -58,6 +70,7 @@ public partial class ContinuousProseViewModel : ObservableObject
     public Window? Window { get; set; }
     public ObservableCollection<SubtitleLineViewModel>? SubtitlesSource { get; private set; }
     public Action<SubtitleLineViewModel>? RequestJumpToLine { get; set; }
+    public Action<Subtitle>? RequestApplySubtitleToMainGrid { get; set; }
 
     // Punctuation break options
     [ObservableProperty] private bool _breakOnDot = true;
@@ -561,5 +574,185 @@ public partial class ContinuousProseViewModel : ObservableObject
             OnToastMessage?.Invoke(ContinuousProseStrings.CopiedToClipboard);
             StatusText = ContinuousProseStrings.CopiedToClipboard;
         }
+    }
+
+    public void ShowToast(string message)
+    {
+        OnToastMessage?.Invoke(message);
+        StatusText = message;
+    }
+
+    public List<KaraokeSentenceResult> GenerateKaraokeSentences(string tag = @"\kf", bool fillGaps = true)
+    {
+        var results = new List<KaraokeSentenceResult>();
+        if (Paragraphs.Count == 0)
+        {
+            return results;
+        }
+
+        int idx = 1;
+        foreach (var paragraph in Paragraphs)
+        {
+            var tokens = paragraph.Tokens;
+            if (tokens.Count == 0)
+            {
+                continue;
+            }
+
+            var sb = new StringBuilder();
+            var plainSb = new StringBuilder();
+            var startTime = paragraph.StartTime;
+            var endTime = paragraph.EndTime;
+
+            if (endTime <= startTime)
+            {
+                endTime = startTime.Add(TimeSpan.FromSeconds(Math.Max(1.0, tokens.Count * 0.4)));
+            }
+
+            for (int i = 0; i < tokens.Count; i++)
+            {
+                var cur = tokens[i];
+                var word = cur.CleanWord;
+                // Escape curly braces so ASS override tags don't break
+                word = word.Replace("{", "(").Replace("}", ")");
+
+                var wordStart = cur.Line.StartTime;
+                var wordEnd = cur.Line.EndTime;
+
+                double naturalMs = (wordEnd - wordStart).TotalMilliseconds;
+                if (naturalMs <= 0)
+                {
+                    naturalMs = 100;
+                }
+
+                double durationMs;
+                if (fillGaps && i < tokens.Count - 1)
+                {
+                    var nextStart = tokens[i + 1].Line.StartTime;
+                    double msToNext = (nextStart - wordStart).TotalMilliseconds;
+                    if (msToNext > 0 && msToNext <= 3000)
+                    {
+                        durationMs = msToNext;
+                    }
+                    else
+                    {
+                        durationMs = naturalMs;
+                    }
+                }
+                else
+                {
+                    durationMs = naturalMs;
+                }
+
+                int centiseconds = (int)Math.Round(durationMs / 10.0);
+                if (centiseconds < 1)
+                {
+                    centiseconds = 1;
+                }
+
+                sb.Append('{').Append(tag).Append(centiseconds).Append('}').Append(word);
+                plainSb.Append(word);
+
+                if (i < tokens.Count - 1)
+                {
+                    sb.Append(' ');
+                    plainSb.Append(' ');
+                }
+            }
+
+            results.Add(new KaraokeSentenceResult
+            {
+                Index = idx++,
+                StartTime = startTime,
+                EndTime = endTime,
+                KaraokeText = sb.ToString(),
+                PlainText = plainSb.ToString(),
+                WordCount = tokens.Count,
+            });
+        }
+
+        return results;
+    }
+
+    public void ApplyKaraokeToGrid(string tag = @"\kf", bool fillGaps = true, bool ensureStyle = true)
+    {
+        var sentences = GenerateKaraokeSentences(tag, fillGaps);
+        if (sentences.Count == 0)
+        {
+            ShowToast(ContinuousProseStrings.NoParagraphsToConvert);
+            return;
+        }
+
+        var sub = new Subtitle();
+        string header = AdvancedSubStationAlpha.DefaultHeader;
+
+        if (ensureStyle)
+        {
+            var styles = AdvancedSubStationAlpha.GetSsaStylesFromHeader(header);
+            var defStyle = styles.FirstOrDefault(s => s.Name.Equals("Default", StringComparison.OrdinalIgnoreCase)) ?? styles.FirstOrDefault();
+            if (defStyle != null)
+            {
+                // In ASS: SecondaryColour is displayed before syllable highlight, PrimaryColour is active highlight
+                defStyle.Primary = SKColors.Yellow;
+                defStyle.Secondary = new SKColor(170, 170, 170); // Light gray before singing/spoken
+                defStyle.Outline = SKColors.Black;
+                defStyle.OutlineWidth = 2m;
+                defStyle.ShadowWidth = 1m;
+            }
+            header = AdvancedSubStationAlpha.GetHeaderAndStylesFromAdvancedSubStationAlpha(header, styles);
+        }
+        sub.Header = header;
+
+        foreach (var s in sentences)
+        {
+            var p = new Paragraph(s.KaraokeText, s.StartTime.TotalMilliseconds, s.EndTime.TotalMilliseconds);
+            sub.Paragraphs.Add(p);
+        }
+
+        RequestApplySubtitleToMainGrid?.Invoke(sub);
+    }
+
+    public string GenerateFullAssContent(string tag = @"\kf", bool fillGaps = true, bool ensureStyle = true)
+    {
+        var sentences = GenerateKaraokeSentences(tag, fillGaps);
+        var sub = new Subtitle();
+        string header = AdvancedSubStationAlpha.DefaultHeader;
+
+        if (ensureStyle)
+        {
+            var styles = AdvancedSubStationAlpha.GetSsaStylesFromHeader(header);
+            var defStyle = styles.FirstOrDefault(s => s.Name.Equals("Default", StringComparison.OrdinalIgnoreCase)) ?? styles.FirstOrDefault();
+            if (defStyle != null)
+            {
+                defStyle.Primary = SKColors.Yellow;
+                defStyle.Secondary = new SKColor(170, 170, 170);
+                defStyle.Outline = SKColors.Black;
+                defStyle.OutlineWidth = 2m;
+                defStyle.ShadowWidth = 1m;
+            }
+            header = AdvancedSubStationAlpha.GetHeaderAndStylesFromAdvancedSubStationAlpha(header, styles);
+        }
+        sub.Header = header;
+
+        foreach (var s in sentences)
+        {
+            sub.Paragraphs.Add(new Paragraph(s.KaraokeText, s.StartTime.TotalMilliseconds, s.EndTime.TotalMilliseconds));
+        }
+
+        var assFormat = new AdvancedSubStationAlpha();
+        return assFormat.ToText(sub, "Continuous Prose Karaoke");
+    }
+
+    public async Task CopyKaraokeSentencesAsync(string tag = @"\kf", bool fillGaps = true, bool ensureStyle = true, Window? parentWindow = null)
+    {
+        var targetWindow = parentWindow ?? Window;
+        if (targetWindow == null)
+        {
+            return;
+        }
+
+        var assContent = GenerateFullAssContent(tag, fillGaps, ensureStyle);
+        await ClipboardHelper.SetTextAsync(targetWindow, assContent);
+        ShowToast(ContinuousProseStrings.CopiedToClipboard);
     }
 }
