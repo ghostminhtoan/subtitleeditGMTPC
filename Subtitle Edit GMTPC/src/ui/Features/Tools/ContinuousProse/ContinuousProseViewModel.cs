@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -20,11 +22,12 @@ public class ProseWordToken
 {
     public SubtitleLineViewModel Line { get; }
     public int LineIndex { get; }
-    public string Word { get; }
-    public string CleanWord { get; }
+    public string Word { get; set; }
+    public string CleanWord { get; set; }
     public bool EndsWithPunctuationBreak { get; set; }
     public Border? ViewControl { get; set; }
     public TextBlock? TextBlockControl { get; set; }
+    public ProseParagraph? Paragraph { get; set; }
 
     public ProseWordToken(SubtitleLineViewModel line, int lineIndex, string word, string cleanWord)
     {
@@ -42,6 +45,7 @@ public class ProseParagraph
     public TimeSpan StartTime => Tokens.Count > 0 ? Tokens[0].Line.StartTime : TimeSpan.Zero;
     public TimeSpan EndTime => Tokens.Count > 0 ? Tokens[^1].Line.EndTime : TimeSpan.Zero;
     public string FormattedText => string.Join(" ", Tokens.Select(t => t.Word));
+    public Border? CardControl { get; set; }
 }
 
 public partial class ContinuousProseViewModel : ObservableObject
@@ -81,6 +85,8 @@ public partial class ContinuousProseViewModel : ObservableObject
     public event Action? OnRequestRebuildUi;
     public event Action<string>? OnToastMessage;
 
+    private readonly HashSet<SubtitleLineViewModel> _subscribedLines = new();
+    private CancellationTokenSource? _rebuildCts;
     private bool _isRebuilding;
 
     public ContinuousProseViewModel()
@@ -94,6 +100,7 @@ public partial class ContinuousProseViewModel : ObservableObject
         if (SubtitlesSource != null)
         {
             SubtitlesSource.CollectionChanged -= OnSubtitlesCollectionChanged;
+            UnsubscribeAllLines();
         }
 
         SubtitlesSource = subtitles;
@@ -102,6 +109,7 @@ public partial class ContinuousProseViewModel : ObservableObject
         if (SubtitlesSource != null)
         {
             SubtitlesSource.CollectionChanged += OnSubtitlesCollectionChanged;
+            SubscribeAllLines();
         }
 
         RebuildParagraphs();
@@ -113,6 +121,7 @@ public partial class ContinuousProseViewModel : ObservableObject
         {
             SubtitlesSource.CollectionChanged -= OnSubtitlesCollectionChanged;
         }
+        UnsubscribeAllLines();
         SubtitlesSource = null;
         RequestJumpToLine = null;
         AllTokens.Clear();
@@ -120,21 +129,142 @@ public partial class ContinuousProseViewModel : ObservableObject
         SelectedToken = null;
     }
 
-    private void OnSubtitlesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    private void SubscribeAllLines()
     {
-        Dispatcher.UIThread.Post(RebuildParagraphs, DispatcherPriority.Background);
+        UnsubscribeAllLines();
+
+        if (SubtitlesSource == null)
+        {
+            return;
+        }
+
+        foreach (var line in SubtitlesSource)
+        {
+            if (_subscribedLines.Add(line))
+            {
+                line.PropertyChanged += OnLinePropertyChanged;
+            }
+        }
     }
 
-    partial void OnBreakOnDotChanged(bool value) => DebounceRebuild();
-    partial void OnBreakOnQuestionChanged(bool value) => DebounceRebuild();
-    partial void OnBreakOnExclamationChanged(bool value) => DebounceRebuild();
-    partial void OnBreakOnEllipsisChanged(bool value) => DebounceRebuild();
-    partial void OnBreakOnCommaChanged(bool value) => DebounceRebuild();
-    partial void OnBreakOnOriginalNewLineChanged(bool value) => DebounceRebuild();
-
-    private void DebounceRebuild()
+    private void UnsubscribeAllLines()
     {
-        Dispatcher.UIThread.Post(RebuildParagraphs, DispatcherPriority.Background);
+        foreach (var line in _subscribedLines)
+        {
+            line.PropertyChanged -= OnLinePropertyChanged;
+        }
+        _subscribedLines.Clear();
+    }
+
+    private void OnSubtitlesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.OldItems != null)
+        {
+            foreach (SubtitleLineViewModel line in e.OldItems)
+            {
+                if (_subscribedLines.Remove(line))
+                {
+                    line.PropertyChanged -= OnLinePropertyChanged;
+                }
+            }
+        }
+
+        if (e.NewItems != null)
+        {
+            foreach (SubtitleLineViewModel line in e.NewItems)
+            {
+                if (_subscribedLines.Add(line))
+                {
+                    line.PropertyChanged += OnLinePropertyChanged;
+                }
+            }
+        }
+
+        if (e.Action == NotifyCollectionChangedAction.Reset)
+        {
+            SubscribeAllLines();
+        }
+
+        DebounceRebuild(150);
+    }
+
+    private void OnLinePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SubtitleLineViewModel.Text))
+        {
+            if (sender is SubtitleLineViewModel line)
+            {
+                Dispatcher.UIThread.Post(() => HandleLineTextChanged(line), DispatcherPriority.Normal);
+            }
+        }
+    }
+
+    private void HandleLineTextChanged(SubtitleLineViewModel line)
+    {
+        var tokensOfLine = AllTokens.Where(t => ReferenceEquals(t.Line, line)).ToList();
+        var cleanLineText = HtmlUtil.RemoveHtmlTags(line.Text ?? string.Empty, true).Trim();
+        var words = cleanLineText.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+
+        // If word count is unchanged and tokens exist, update text instantly in realtime (0ms)!
+        if (tokensOfLine.Count == words.Length && words.Length > 0)
+        {
+            bool breakChanged = false;
+            for (int i = 0; i < words.Length; i++)
+            {
+                var token = tokensOfLine[i];
+                var word = words[i];
+                token.Word = word;
+                token.CleanWord = word.Trim();
+
+                if (token.TextBlockControl != null)
+                {
+                    token.TextBlockControl.Text = word;
+                }
+
+                bool shouldBreak = ShouldBreakAfter(word);
+                if (token.EndsWithPunctuationBreak != shouldBreak)
+                {
+                    breakChanged = true;
+                }
+            }
+
+            if (SelectedToken != null && ReferenceEquals(SelectedToken.Line, line))
+            {
+                SelectedInfoText = ContinuousProseStrings.SelectedInfo(line.Number, line.StartTime, line.EndTime, SelectedToken.CleanWord);
+            }
+
+            if (breakChanged)
+            {
+                DebounceRebuild(250);
+            }
+        }
+        else
+        {
+            // Word count changed: rebuild paragraphs
+            DebounceRebuild(250);
+        }
+    }
+
+    partial void OnBreakOnDotChanged(bool value) => DebounceRebuild(50);
+    partial void OnBreakOnQuestionChanged(bool value) => DebounceRebuild(50);
+    partial void OnBreakOnExclamationChanged(bool value) => DebounceRebuild(50);
+    partial void OnBreakOnEllipsisChanged(bool value) => DebounceRebuild(50);
+    partial void OnBreakOnCommaChanged(bool value) => DebounceRebuild(50);
+    partial void OnBreakOnOriginalNewLineChanged(bool value) => DebounceRebuild(50);
+
+    private void DebounceRebuild(int delayMs = 100)
+    {
+        _rebuildCts?.Cancel();
+        _rebuildCts = new CancellationTokenSource();
+        var ct = _rebuildCts.Token;
+
+        Task.Delay(delayMs, ct).ContinueWith(t =>
+        {
+            if (!t.IsCanceled)
+            {
+                Dispatcher.UIThread.Post(RebuildParagraphs, DispatcherPriority.Normal);
+            }
+        }, TaskScheduler.Default);
     }
 
     partial void OnIsTopmostChanged(bool value)
@@ -264,7 +394,6 @@ public partial class ContinuousProseViewModel : ObservableObject
 
                 lineCount++;
 
-                // Tách các từ trong dòng phụ đề
                 var words = cleanLineText.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
                 if (words.Length == 0)
                 {
@@ -275,7 +404,10 @@ public partial class ContinuousProseViewModel : ObservableObject
                 {
                     var word = words[w];
                     var cleanWord = word.Trim();
-                    var token = new ProseWordToken(line, i, word, cleanWord);
+                    var token = new ProseWordToken(line, i, word, cleanWord)
+                    {
+                        Paragraph = currentParagraph
+                    };
                     wordCount++;
                     AllTokens.Add(token);
                     currentParagraph.Tokens.Add(token);
@@ -315,7 +447,7 @@ public partial class ContinuousProseViewModel : ObservableObject
             return;
         }
 
-        // Reset style token cũ
+        // Reset previous token style
         if (SelectedToken != null && SelectedToken.ViewControl != null && SelectedToken.TextBlockControl != null)
         {
             SelectedToken.ViewControl.Background = Brushes.Transparent;
@@ -326,7 +458,7 @@ public partial class ContinuousProseViewModel : ObservableObject
 
         SelectedToken = token;
 
-        // Apply style highlight token mới
+        // Apply new token highlight
         if (token.ViewControl != null && token.TextBlockControl != null)
         {
             token.ViewControl.Background = SelectedBackgroundBrush;
@@ -336,11 +468,14 @@ public partial class ContinuousProseViewModel : ObservableObject
 
             if (AutoScrollFollow || isFromMainWindow)
             {
-                Dispatcher.UIThread.Post(() =>
-                {
-                    token.ViewControl?.BringIntoView();
-                }, DispatcherPriority.Background);
+                // Ensure paragraph card and word control are scrolled into view
+                token.Paragraph?.CardControl?.BringIntoView();
+                token.ViewControl?.BringIntoView();
             }
+        }
+        else if (token.Paragraph?.CardControl != null && (AutoScrollFollow || isFromMainWindow))
+        {
+            token.Paragraph.CardControl.BringIntoView();
         }
 
         SelectedInfoText = ContinuousProseStrings.SelectedInfo(token.Line.Number, token.Line.StartTime, token.Line.EndTime, token.CleanWord);
@@ -370,7 +505,7 @@ public partial class ContinuousProseViewModel : ObservableObject
             {
                 SelectToken(token, isFromMainWindow: true);
             }
-        }, DispatcherPriority.Background);
+        }, DispatcherPriority.Normal);
     }
 
     [RelayCommand]
@@ -394,6 +529,7 @@ public partial class ContinuousProseViewModel : ObservableObject
         if (match != null)
         {
             SelectToken(match, isFromMainWindow: false);
+            match.Paragraph?.CardControl?.BringIntoView();
             match.ViewControl?.BringIntoView();
             StatusText = ContinuousProseStrings.WordFound(query, match.Line.Number);
         }

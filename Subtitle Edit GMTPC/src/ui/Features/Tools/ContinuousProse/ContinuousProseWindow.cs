@@ -349,7 +349,7 @@ public partial class ContinuousProseWindow : Window
             {
                 _isRendering = false;
             }
-        }, DispatcherPriority.Background);
+        }, DispatcherPriority.Normal);
     }
 
     private void RenderParagraphs()
@@ -381,6 +381,7 @@ public partial class ContinuousProseWindow : Window
                 Margin = new Thickness(0, 0, 0, 8),
                 Padding = new Thickness(10, 8),
             };
+            paragraph.CardControl = pCard;
 
             var pStack = new StackPanel { Spacing = 6 };
 
