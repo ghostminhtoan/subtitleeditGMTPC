@@ -80,6 +80,16 @@ public partial class ContinuousProseViewModel : ObservableObject
     [ObservableProperty] private bool _breakOnComma = false;
     [ObservableProperty] private bool _breakOnOriginalNewLine = true;
 
+    // Merge / Split options (like Text to Subtitle)
+    [ObservableProperty] private int _punctuationModeIndex = 1; // 0: Count all, 1: Ignore punct
+    [ObservableProperty] private string _maxChars = "0"; // CPL (0 = unconstrained)
+    [ObservableProperty] private string _maxWords = "0"; // Max words (0 = unconstrained)
+    [ObservableProperty] private string _cps = "17.0";
+    [ObservableProperty] private string _wordGapMs = "100";
+    [ObservableProperty] private string _autoSplitGapMs = "500";
+    [ObservableProperty] private bool _keepContinuous = true;
+    [ObservableProperty] private bool _autoSplitSentence = true;
+
     // View options
     [ObservableProperty] private bool _autoScrollFollow = true;
     [ObservableProperty] private bool _isTopmost = false;
@@ -265,6 +275,15 @@ public partial class ContinuousProseViewModel : ObservableObject
     partial void OnBreakOnCommaChanged(bool value) => DebounceRebuild(50);
     partial void OnBreakOnOriginalNewLineChanged(bool value) => DebounceRebuild(50);
 
+    partial void OnPunctuationModeIndexChanged(int value) => DebounceRebuild(80);
+    partial void OnMaxCharsChanged(string value) => DebounceRebuild(120);
+    partial void OnMaxWordsChanged(string value) => DebounceRebuild(120);
+    partial void OnCpsChanged(string value) => DebounceRebuild(120);
+    partial void OnWordGapMsChanged(string value) => DebounceRebuild(120);
+    partial void OnAutoSplitGapMsChanged(string value) => DebounceRebuild(120);
+    partial void OnKeepContinuousChanged(bool value) => DebounceRebuild(80);
+    partial void OnAutoSplitSentenceChanged(bool value) => DebounceRebuild(80);
+
     private void DebounceRebuild(int delayMs = 100)
     {
         _rebuildCts?.Cancel();
@@ -319,8 +338,26 @@ public partial class ContinuousProseViewModel : ObservableObject
         }
     }
 
+    public static bool IsSentenceEndPunctuation(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        var trimmed = text.Trim().TrimEnd('"', '\'', ')', ']', '}', '”', '’', '»', '”', '›', '」', '』', '）');
+        return trimmed.EndsWith('.') || trimmed.EndsWith('!') || trimmed.EndsWith('?') ||
+               trimmed.EndsWith("...") || trimmed.EndsWith("…") ||
+               trimmed.EndsWith('。') || trimmed.EndsWith('！') || trimmed.EndsWith('？');
+    }
+
     public bool ShouldBreakAfter(string text)
     {
+        if (!AutoSplitSentence)
+        {
+            return false;
+        }
+
         if (string.IsNullOrWhiteSpace(text))
         {
             return false;
@@ -387,7 +424,15 @@ public partial class ContinuousProseViewModel : ObservableObject
                 return;
             }
 
+            int.TryParse(MaxChars, out int maxChars);
+            int.TryParse(MaxWords, out int maxWords);
+            double.TryParse(Cps, out double cps);
+            int.TryParse(WordGapMs, out int wordGap);
+            int.TryParse(AutoSplitGapMs, out int autoSplitGap);
+            bool ignorePunct = PunctuationModeIndex == 1;
+
             var currentParagraph = new ProseParagraph { ParagraphIndex = 1 };
+            int currentEffectiveCharCount = 0;
             int wordCount = 0;
             int lineCount = 0;
 
@@ -417,20 +462,56 @@ public partial class ContinuousProseViewModel : ObservableObject
                 {
                     var word = words[w];
                     var cleanWord = word.Trim();
-                    var token = new ProseWordToken(line, i, word, cleanWord)
-                    {
-                        Paragraph = currentParagraph
-                    };
+                    var token = new ProseWordToken(line, i, word, cleanWord);
                     wordCount++;
+
+                    // Effective character count
+                    string cleanNoPunct = cleanWord.Trim(',', '.', '!', '?', ';', ':', '…', '\"', '\'', '(', ')', '[', ']', '{', '}', '-', '~', '“', '”', '‘', '’');
+                    int tokenEffectiveLen = ignorePunct && cleanNoPunct.Length > 0 ? cleanNoPunct.Length : word.Length;
+
+                    // 1. Auto Split Gap: pause between words
+                    bool gapBreak = false;
+                    if (autoSplitGap > 0 && currentParagraph.Tokens.Count > 0)
+                    {
+                        var prevToken = currentParagraph.Tokens[^1];
+                        double pauseMs = (token.Line.StartTime - prevToken.Line.EndTime).TotalMilliseconds;
+                        if (pauseMs >= autoSplitGap)
+                        {
+                            gapBreak = true;
+                        }
+                    }
+
+                    // 2. CPL (MaxChars) and MaxWords
+                    int spaceLen = currentParagraph.Tokens.Count == 0 ? 0 : 1;
+                    int candidateCharCount = currentEffectiveCharCount + spaceLen + tokenEffectiveLen;
+                    int candidateWordCount = currentParagraph.Tokens.Count + 1;
+
+                    bool exceedChars = maxChars > 0 && currentParagraph.Tokens.Count > 0 && candidateCharCount > maxChars;
+                    bool exceedWords = maxWords > 0 && currentParagraph.Tokens.Count > 0 && candidateWordCount > maxWords;
+
+                    if (gapBreak || exceedChars || exceedWords)
+                    {
+                        if (currentParagraph.Tokens.Count > 0)
+                        {
+                            Paragraphs.Add(currentParagraph);
+                            currentParagraph = new ProseParagraph { ParagraphIndex = Paragraphs.Count + 1 };
+                            currentEffectiveCharCount = 0;
+                        }
+                    }
+
+                    token.Paragraph = currentParagraph;
                     AllTokens.Add(token);
                     currentParagraph.Tokens.Add(token);
+                    currentEffectiveCharCount += (currentParagraph.Tokens.Count == 1 ? tokenEffectiveLen : (1 + tokenEffectiveLen));
 
-                    bool shouldBreak = ShouldBreakAfter(word);
-                    if (shouldBreak)
+                    // 3. Auto split sentence on punctuation
+                    bool punctBreak = ShouldBreakAfter(word);
+                    if (punctBreak)
                     {
                         token.EndsWithPunctuationBreak = true;
                         Paragraphs.Add(currentParagraph);
                         currentParagraph = new ProseParagraph { ParagraphIndex = Paragraphs.Count + 1 };
+                        currentEffectiveCharCount = 0;
                     }
                 }
             }
@@ -440,10 +521,64 @@ public partial class ContinuousProseViewModel : ObservableObject
                 Paragraphs.Add(currentParagraph);
             }
 
-            TotalWordsCount = wordCount;
+            // 4. Keep continuous sentence: merge small non-terminal segments
+            if (KeepContinuous && Paragraphs.Count > 1)
+            {
+                var merged = new List<ProseParagraph>();
+                ProseParagraph? cur = null;
+
+                for (int p = 0; p < Paragraphs.Count; p++)
+                {
+                    var next = Paragraphs[p];
+                    if (cur == null)
+                    {
+                        cur = next;
+                        continue;
+                    }
+
+                    var lastToken = cur.Tokens[^1];
+                    bool hasHardPunct = IsSentenceEndPunctuation(lastToken.Word);
+                    double pauseMs = (next.Tokens[0].Line.StartTime - lastToken.Line.EndTime).TotalMilliseconds;
+                    bool exceedGap = autoSplitGap > 0 && pauseMs >= autoSplitGap;
+
+                    int mergedWords = cur.Tokens.Count + next.Tokens.Count;
+                    int mergedChars = cur.FormattedText.Length + 1 + next.FormattedText.Length;
+                    bool canMergeChars = maxChars <= 0 || mergedChars <= maxChars;
+                    bool canMergeWords = maxWords <= 0 || mergedWords <= maxWords;
+
+                    if (!hasHardPunct && !exceedGap && canMergeChars && canMergeWords)
+                    {
+                        foreach (var t in next.Tokens)
+                        {
+                            t.Paragraph = cur;
+                            cur.Tokens.Add(t);
+                        }
+                    }
+                    else
+                    {
+                        merged.Add(cur);
+                        cur = next;
+                    }
+                }
+
+                if (cur != null)
+                {
+                    merged.Add(cur);
+                }
+
+                for (int i = 0; i < merged.Count; i++)
+                {
+                    merged[i].ParagraphIndex = i + 1;
+                }
+
+                Paragraphs.Clear();
+                Paragraphs.AddRange(merged);
+            }
+
+            TotalWordsCount = AllTokens.Count;
             TotalLinesCount = lineCount;
             TotalParagraphsCount = Paragraphs.Count;
-            StatusText = ContinuousProseStrings.TotalStats(wordCount, lineCount, Paragraphs.Count);
+            StatusText = ContinuousProseStrings.TotalStats(AllTokens.Count, lineCount, Paragraphs.Count);
 
             OnRequestRebuildUi?.Invoke();
         }
@@ -451,6 +586,30 @@ public partial class ContinuousProseViewModel : ObservableObject
         {
             _isRebuilding = false;
         }
+    }
+
+    [RelayCommand]
+    public void ApplyMergedSentencesToGrid()
+    {
+        if (Paragraphs.Count == 0)
+        {
+            ShowToast(ContinuousProseStrings.NoParagraphsToConvert);
+            return;
+        }
+
+        var sub = new Subtitle();
+        sub.Header = AdvancedSubStationAlpha.DefaultHeader;
+
+        foreach (var p in Paragraphs)
+        {
+            if (p.Tokens.Count == 0) continue;
+            var text = p.FormattedText;
+            var pItem = new Paragraph(text, p.StartTime.TotalMilliseconds, p.EndTime.TotalMilliseconds);
+            sub.Paragraphs.Add(pItem);
+        }
+
+        RequestApplySubtitleToMainGrid?.Invoke(sub);
+        ShowToast(ContinuousProseStrings.AppliedMergedSuccess(sub.Paragraphs.Count));
     }
 
     public void SelectToken(ProseWordToken token, bool isFromMainWindow)

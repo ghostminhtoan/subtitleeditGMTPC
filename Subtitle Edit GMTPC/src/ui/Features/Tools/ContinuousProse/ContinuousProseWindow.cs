@@ -137,7 +137,100 @@ public partial class ContinuousProseWindow : Window
 
         toolbarPanel.Children.Add(punctGrid);
 
-        // Sub-row 2: Actions, Search, Zoom, Topmost
+        // Sub-row 2: Merge & Split Sentence Rules (like Text to Subtitle)
+        var mergeSplitGrid = new WrapPanel
+        {
+            Margin = new Thickness(12, 0, 12, 6),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        var lblMergeSplit = new TextBlock
+        {
+            Text = ContinuousProseStrings.MergeSplitTitle,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = new SolidColorBrush(Color.Parse("#38BDF8")), // Cyan/Sky blue
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 10, 0),
+        };
+        mergeSplitGrid.Children.Add(lblMergeSplit);
+
+        // Punctuation Mode ComboBox
+        var lblPunctMode = new TextBlock
+        {
+            Text = ContinuousProseStrings.PunctuationLabel,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = new SolidColorBrush(Color.Parse("#A1A1AA")),
+            Margin = new Thickness(0, 0, 4, 0),
+        };
+        mergeSplitGrid.Children.Add(lblPunctMode);
+
+        var cmbPunctMode = new ComboBox
+        {
+            Width = 145,
+            ItemsSource = new[]
+            {
+                ContinuousProseStrings.CountAllChars,
+                ContinuousProseStrings.IgnorePunctuation,
+            },
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 10, 0),
+        };
+        cmbPunctMode[!ComboBox.SelectedIndexProperty] = new Binding(nameof(vm.PunctuationModeIndex)) { Mode = BindingMode.TwoWay };
+        mergeSplitGrid.Children.Add(cmbPunctMode);
+
+        // Helper to add label + small textbox
+        void AddNumericOption(string labelText, string bindingProperty, double width)
+        {
+            var lbl = new TextBlock
+            {
+                Text = labelText,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = new SolidColorBrush(Color.Parse("#A1A1AA")),
+                Margin = new Thickness(0, 0, 4, 0),
+            };
+            mergeSplitGrid.Children.Add(lbl);
+
+            var tb = new TextBox
+            {
+                Width = width,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 10, 0),
+            };
+            tb[!TextBox.TextProperty] = new Binding(bindingProperty) { Mode = BindingMode.TwoWay };
+            mergeSplitGrid.Children.Add(tb);
+        }
+
+        AddNumericOption(ContinuousProseStrings.CplLabel, nameof(vm.MaxChars), 46);
+        AddNumericOption(ContinuousProseStrings.WordsLabel, nameof(vm.MaxWords), 44);
+        AddNumericOption(ContinuousProseStrings.CpsLabel, nameof(vm.Cps), 44);
+        AddNumericOption(ContinuousProseStrings.WordGapLabel, nameof(vm.WordGapMs), 52);
+        AddNumericOption(ContinuousProseStrings.AutoSplitGapLabel, nameof(vm.AutoSplitGapMs), 52);
+
+        // Keep continuous sentence CheckBox
+        var chkContinuous = new CheckBox
+        {
+            Content = ContinuousProseStrings.KeepContinuousCheck,
+            Foreground = new SolidColorBrush(Color.Parse("#00E5FF")), // Cyan
+            Margin = new Thickness(0, 0, 10, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        chkContinuous[!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.KeepContinuous)) { Mode = BindingMode.TwoWay };
+        mergeSplitGrid.Children.Add(chkContinuous);
+
+        // Auto split sentence CheckBox
+        var chkAutoBreak = new CheckBox
+        {
+            Content = ContinuousProseStrings.AutoSplitSentenceCheck,
+            Foreground = new SolidColorBrush(Color.Parse("#E4E4E7")),
+            Margin = new Thickness(0, 0, 10, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        chkAutoBreak[!CheckBox.IsCheckedProperty] = new Binding(nameof(vm.AutoSplitSentence)) { Mode = BindingMode.TwoWay };
+        mergeSplitGrid.Children.Add(chkAutoBreak);
+
+        toolbarPanel.Children.Add(mergeSplitGrid);
+
+        // Sub-row 3: Actions, Search, Zoom, Topmost
         var actionPanel = new WrapPanel
         {
             Margin = new Thickness(12, 4, 12, 10),
@@ -154,10 +247,17 @@ public partial class ContinuousProseWindow : Window
 
         var btnKaraoke = UiUtil.MakeButton(ContinuousProseStrings.MakeKaraokeButton);
         btnKaraoke.Click += (_, _) => ShowMakeKaraokeDialog();
-        btnKaraoke.Margin = new Thickness(0, 0, 16, 0);
+        btnKaraoke.Margin = new Thickness(0, 0, 10, 0);
         btnKaraoke.Background = new SolidColorBrush(Color.Parse("#1A4870"));
         btnKaraoke.Foreground = Brushes.White;
         actionPanel.Children.Add(btnKaraoke);
+
+        var btnApplyMerged = UiUtil.MakeButton(ContinuousProseStrings.ApplyMergedToGrid);
+        btnApplyMerged.Click += (_, _) => vm.ApplyMergedSentencesToGrid();
+        btnApplyMerged.Margin = new Thickness(0, 0, 16, 0);
+        btnApplyMerged.Background = new SolidColorBrush(Color.Parse("#2D5A27"));
+        btnApplyMerged.Foreground = Brushes.White;
+        actionPanel.Children.Add(btnApplyMerged);
 
         // Zoom font buttons
         var lblFont = new TextBlock

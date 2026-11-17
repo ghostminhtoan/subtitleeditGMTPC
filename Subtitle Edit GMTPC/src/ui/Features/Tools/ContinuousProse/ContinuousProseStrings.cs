@@ -87,4 +87,27 @@ public static class ContinuousProseStrings
     public static string NoParagraphsToConvert => IsVietnamese
         ? "Không có đoạn văn nào để tạo câu Karaoke."
         : "No prose paragraphs available to generate karaoke sentences.";
+
+    // Merge / Split sentence strings (Text to Subtitle style)
+    public static string MergeSplitTitle => IsVietnamese ? "Gộp / tách câu:" : "Merge / Split rules:";
+    public static string PunctuationLabel => IsVietnamese ? "Dấu câu:" : "Punctuation:";
+    public static string CountAllChars => IsVietnamese ? "Đếm tất cả ký tự" : "Count all characters";
+    public static string IgnorePunctuation => IsVietnamese ? "Bỏ qua dấu câu" : "Ignore punctuation";
+    public static string CplLabel => IsVietnamese ? "CPL (Ký tự):" : "CPL (Chars):";
+    public static string WordsLabel => IsVietnamese ? "Số từ:" : "Words:";
+    public static string CpsLabel => IsVietnamese ? "CPS:" : "CPS:";
+    public static string WordGapLabel => IsVietnamese ? "Word Gap (ms):" : "Word Gap (ms):";
+    public static string AutoSplitGapLabel => IsVietnamese ? "Auto Split Gap (ms):" : "Auto Split Gap (ms):";
+    public static string KeepContinuousCheck => IsVietnamese
+        ? "Giữ câu liên tục (Keep continuous sentence)"
+        : "Keep continuous sentence";
+    public static string AutoSplitSentenceCheck => IsVietnamese
+        ? "Tự ngắt theo dấu câu (Auto split sentence)"
+        : "Auto split sentence";
+    public static string ApplyMergedToGrid => IsVietnamese
+        ? "🔀 Gộp câu vào DataGrid"
+        : "🔀 Apply Merged to Grid";
+    public static string AppliedMergedSuccess(int count) => IsVietnamese
+        ? $"Đã gộp thành công {count} câu phụ đề vào DataGrid!"
+        : $"Successfully applied {count} merged subtitle sentences to DataGrid!";
 }
