@@ -1,4 +1,4 @@
-﻿using Avalonia;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using CommunityToolkit.Mvvm.Input;
@@ -7,6 +7,7 @@ using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.Config;
 using Nikse.SubtitleEdit.Logic.VideoPlayers.LibMpvDynamic;
+using Nikse.SubtitleEdit.Features.Tools.ContinuousProse;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -329,7 +330,7 @@ public static class InitNativeMacMenu
         toolItems.Items.Add(Item(Clean(l.SplitSubtitle), v => v.ShowToolsSplitCommand));
         toolItems.Items.Add(new NativeMenuItemSeparator());
         toolItems.Items.Add(Item("Subtitle Draft - GMTPC...", v => v.ShowToolsSubtitleDraftCommand));
-        toolItems.Items.Add(Item("Continuous Prose Monitor - GMTPC...", v => v.ShowToolsContinuousProseCommand));
+        toolItems.Items.Add(Item(ContinuousProseStrings.MenuTitle, v => v.ShowToolsContinuousProseCommand));
 
         // ── Plugins ───────────────────────────────────────────────────────────
         state.PluginsItem = new NativeMenuItem(Clean(Se.Language.Plugins.Title)) { Menu = new NativeMenu() };

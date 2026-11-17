@@ -26129,6 +26129,8 @@ public partial class MainViewModel :
             return;
         }
 
+        _continuousProseViewModel?.HighlightAndScrollToLine(subtitle);
+
         // Same guard as SelectAndScrollToRow: a long scroll recycles the focused TableViewRow
         // container, silently dropping keyboard focus out of the grid. This is the video-playhead
         // sync path, so it fires on every seek step - once the focused row was recycled, the
@@ -36913,6 +36915,8 @@ public partial class MainViewModel :
         {
             _teletextLineCountSubtitleId = value.Id;
             _teletextLineCountLastSeen = (value.Text ?? string.Empty).CountLines();
+
+            _continuousProseViewModel?.HighlightAndScrollToLine(value);
         }
     }
 

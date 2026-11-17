@@ -15,12 +15,19 @@ namespace Nikse.SubtitleEdit.Features.Tools.ContinuousProse;
 
 public partial class ContinuousProseWindow : Window
 {
+    private static readonly SolidColorBrush CardBackgroundBrush = new(Color.Parse("#252526"));
+    private static readonly SolidColorBrush CardBorderBrush = new(Color.Parse("#333337"));
+    private static readonly SolidColorBrush ParagraphHeaderBrush = new(Color.Parse("#71717A"));
+    private static readonly SolidColorBrush TextNormalBrush = new(Color.Parse("#D4D4D4"));
+    private static readonly SolidColorBrush WordHoverBrush = new(Color.Parse("#383838"));
+
     private readonly ContinuousProseViewModel _vm;
     private readonly StackPanel _proseContainer;
     private readonly ScrollViewer _scrollViewer;
     private readonly Border _toastBorder;
     private readonly TextBlock _toastText;
     private CancellationTokenSource? _toastCts;
+    private bool _isRendering;
 
     public ContinuousProseWindow(ContinuousProseViewModel vm)
     {
@@ -28,7 +35,7 @@ public partial class ContinuousProseWindow : Window
         DataContext = vm;
         vm.Window = this;
 
-        Title = "Continuous Prose Monitor - GMTPC (Theo dõi văn xuôi)";
+        Title = ContinuousProseStrings.Title;
         Width = 980;
         Height = 700;
         MinWidth = 650;
@@ -66,7 +73,7 @@ public partial class ContinuousProseWindow : Window
 
         var lblPunct = new TextBlock
         {
-            Text = "✂️ Xuống hàng khi gặp:",
+            Text = ContinuousProseStrings.LineBreakOn,
             FontWeight = FontWeight.SemiBold,
             Foreground = new SolidColorBrush(Color.Parse("#E4E4E7")),
             VerticalAlignment = VerticalAlignment.Center,
@@ -76,7 +83,7 @@ public partial class ContinuousProseWindow : Window
 
         var chkDot = new CheckBox
         {
-            Content = "Dấu chấm ( . )",
+            Content = ContinuousProseStrings.Period,
             Margin = new Thickness(0, 0, 12, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -85,7 +92,7 @@ public partial class ContinuousProseWindow : Window
 
         var chkQuestion = new CheckBox
         {
-            Content = "Dấu hỏi ( ? )",
+            Content = ContinuousProseStrings.QuestionMark,
             Margin = new Thickness(0, 0, 12, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -94,7 +101,7 @@ public partial class ContinuousProseWindow : Window
 
         var chkExcl = new CheckBox
         {
-            Content = "Dấu than ( ! )",
+            Content = ContinuousProseStrings.ExclamationMark,
             Margin = new Thickness(0, 0, 12, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -103,7 +110,7 @@ public partial class ContinuousProseWindow : Window
 
         var chkEllipsis = new CheckBox
         {
-            Content = "Ba chấm ( ... )",
+            Content = ContinuousProseStrings.Ellipsis,
             Margin = new Thickness(0, 0, 12, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -112,7 +119,7 @@ public partial class ContinuousProseWindow : Window
 
         var chkComma = new CheckBox
         {
-            Content = "Dấu phẩy ( , )",
+            Content = ContinuousProseStrings.Comma,
             Margin = new Thickness(0, 0, 12, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -121,7 +128,7 @@ public partial class ContinuousProseWindow : Window
 
         var chkNewLine = new CheckBox
         {
-            Content = "Dòng gốc ( \\n )",
+            Content = ContinuousProseStrings.OriginalNewLine,
             Margin = new Thickness(0, 0, 12, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -137,18 +144,18 @@ public partial class ContinuousProseWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
         };
 
-        var btnRefresh = UiUtil.MakeButton("🔄 Làm mới", vm.RebuildParagraphsCommand);
+        var btnRefresh = UiUtil.MakeButton(ContinuousProseStrings.Refresh, vm.RebuildParagraphsCommand);
         btnRefresh.Margin = new Thickness(0, 0, 8, 0);
         actionPanel.Children.Add(btnRefresh);
 
-        var btnCopy = UiUtil.MakeButton("📋 Sao chép văn xuôi", vm.CopyAllProseTextCommand);
+        var btnCopy = UiUtil.MakeButton(ContinuousProseStrings.CopyProse, vm.CopyAllProseTextCommand);
         btnCopy.Margin = new Thickness(0, 0, 14, 0);
         actionPanel.Children.Add(btnCopy);
 
         // Zoom font buttons
         var lblFont = new TextBlock
         {
-            Text = "Cỡ chữ:",
+            Text = ContinuousProseStrings.FontSize,
             VerticalAlignment = VerticalAlignment.Center,
             Foreground = new SolidColorBrush(Color.Parse("#A1A1AA")),
             Margin = new Thickness(0, 0, 6, 0),
@@ -179,7 +186,7 @@ public partial class ContinuousProseWindow : Window
         var txtSearch = new TextBox
         {
             Width = 160,
-            PlaceholderText = "Tìm từ trong văn xuôi...",
+            PlaceholderText = ContinuousProseStrings.SearchWatermark,
             Margin = new Thickness(0, 0, 4, 0),
         };
         txtSearch[!TextBox.TextProperty] = new Binding(nameof(vm.SearchText)) { Mode = BindingMode.TwoWay };
@@ -192,14 +199,14 @@ public partial class ContinuousProseWindow : Window
         };
         actionPanel.Children.Add(txtSearch);
 
-        var btnSearch = UiUtil.MakeButton("Tìm tiếp", vm.SearchNextCommand);
+        var btnSearch = UiUtil.MakeButton(ContinuousProseStrings.FindNext, vm.SearchNextCommand);
         btnSearch.Margin = new Thickness(0, 0, 16, 0);
         actionPanel.Children.Add(btnSearch);
 
         // AutoScroll & Topmost
         var chkAutoScroll = new CheckBox
         {
-            Content = "🎯 Tự cuộn theo DataGrid",
+            Content = ContinuousProseStrings.AutoScrollWithDataGrid,
             Margin = new Thickness(0, 0, 12, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -208,7 +215,7 @@ public partial class ContinuousProseWindow : Window
 
         var chkTopmost = new CheckBox
         {
-            Content = "📌 Ghim cửa sổ",
+            Content = ContinuousProseStrings.AlwaysOnTop,
             Margin = new Thickness(0, 0, 12, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -318,10 +325,31 @@ public partial class ContinuousProseWindow : Window
 
         Content = rootGrid;
 
-        vm.OnRequestRebuildUi += RenderParagraphs;
+        vm.OnRequestRebuildUi += ScheduleRenderParagraphs;
         vm.OnToastMessage += ShowToast;
 
-        RenderParagraphs();
+        ScheduleRenderParagraphs();
+    }
+
+    private void ScheduleRenderParagraphs()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isRendering)
+            {
+                return;
+            }
+
+            _isRendering = true;
+            try
+            {
+                RenderParagraphs();
+            }
+            finally
+            {
+                _isRendering = false;
+            }
+        }, DispatcherPriority.Background);
     }
 
     private void RenderParagraphs()
@@ -332,8 +360,8 @@ public partial class ContinuousProseWindow : Window
         {
             var emptyText = new TextBlock
             {
-                Text = "Chưa có nội dung phụ đề hoặc danh sách rỗng.",
-                Foreground = new SolidColorBrush(Color.Parse("#71717A")),
+                Text = ContinuousProseStrings.EmptySubtitles,
+                Foreground = ParagraphHeaderBrush,
                 FontSize = 15,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 Margin = new Thickness(0, 40, 0, 0),
@@ -346,8 +374,8 @@ public partial class ContinuousProseWindow : Window
         {
             var pCard = new Border
             {
-                Background = new SolidColorBrush(Color.Parse("#252526")),
-                BorderBrush = new SolidColorBrush(Color.Parse("#333337")),
+                Background = CardBackgroundBrush,
+                BorderBrush = CardBorderBrush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6),
                 Margin = new Thickness(0, 0, 0, 8),
@@ -369,12 +397,12 @@ public partial class ContinuousProseWindow : Window
 
             var pHeaderLabel = new TextBlock
             {
-                Text = $"¶ Đoạn {paragraph.ParagraphIndex}  [{paragraph.StartTime:hh\\:mm\\:ss\\.fff} ➔ {paragraph.EndTime:hh\\:mm\\:ss\\.fff}]",
+                Text = ContinuousProseStrings.ParagraphHeader(paragraph.ParagraphIndex, paragraph.StartTime, paragraph.EndTime),
                 FontSize = 11,
-                Foreground = new SolidColorBrush(Color.Parse("#71717A")),
+                Foreground = ParagraphHeaderBrush,
                 Cursor = new Cursor(StandardCursorType.Hand),
             };
-            ToolTip.SetTip(pHeaderLabel, "Nhấp để nhảy tới thời gian bắt đầu của đoạn này");
+
             pHeaderLabel.PointerPressed += (_, e) =>
             {
                 if (e.GetCurrentPoint(pHeaderLabel).Properties.IsLeftButtonPressed && paragraph.Tokens.Count > 0)
@@ -395,7 +423,7 @@ public partial class ContinuousProseWindow : Window
                 {
                     Text = token.Word,
                     FontSize = _vm.FontSize,
-                    Foreground = new SolidColorBrush(Color.Parse("#D4D4D4")),
+                    Foreground = TextNormalBrush,
                     VerticalAlignment = VerticalAlignment.Center,
                 };
 
@@ -414,13 +442,11 @@ public partial class ContinuousProseWindow : Window
                 token.ViewControl = border;
                 token.TextBlockControl = tb;
 
-                ToolTip.SetTip(border, $"Dòng #{token.Line.Number}\n{token.Line.StartTime:hh\\:mm\\:ss\\.fff} ➔ {token.Line.EndTime:hh\\:mm\\:ss\\.fff}\n(Nhấp chuột để nhảy đến timeline)");
-
                 border.PointerEntered += (s, e) =>
                 {
                     if (_vm.SelectedToken != token)
                     {
-                        border.Background = new SolidColorBrush(Color.Parse("#383838"));
+                        border.Background = WordHoverBrush;
                     }
                 };
 

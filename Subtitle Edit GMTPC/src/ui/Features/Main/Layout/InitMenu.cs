@@ -11,6 +11,7 @@ using Nikse.SubtitleEdit.Core.SubtitleFormats;
 using Nikse.SubtitleEdit.Logic;
 using Nikse.SubtitleEdit.Logic.Config;
 using Nikse.SubtitleEdit.Logic.ValueConverters;
+using Nikse.SubtitleEdit.Features.Tools.ContinuousProse;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -621,7 +622,7 @@ public static class InitMenu
         });
         menuItemTools.Items.Add(new MenuItem
         {
-            Header = "Continuous Prose Monitor - GMTPC...",
+            Header = ContinuousProseStrings.MenuTitle,
             Command = vm.ShowToolsContinuousProseCommand,
         });
 
