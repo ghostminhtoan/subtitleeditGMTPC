@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -28,9 +30,9 @@ public class MakeKaraokeSentenceWindow : Window
         _vm = vm;
 
         Title = ContinuousProseStrings.MakeKaraokeTitle;
-        Width = 780;
+        Width = 840;
         Height = 560;
-        MinWidth = 600;
+        MinWidth = 650;
         MinHeight = 450;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         CanResize = true;
@@ -108,18 +110,15 @@ public class MakeKaraokeSentenceWindow : Window
         };
         tagStyleRow.Children.Add(lblTag);
 
+        var effects = ContinuousProseViewModel.GetAvailableKaraokeEffects();
         _cmbTagStyle = new ComboBox
         {
-            Width = 320,
-            ItemsSource = new[]
-            {
-                ContinuousProseStrings.TagKfSmooth,
-                ContinuousProseStrings.TagKClassic,
-                ContinuousProseStrings.TagKoOutline,
-            },
+            Width = 440,
+            ItemsSource = effects,
             SelectedIndex = 0,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        StyleWhiteComboBox(_cmbTagStyle);
         _cmbTagStyle.SelectionChanged += (_, _) => UpdatePreview();
         tagStyleRow.Children.Add(_cmbTagStyle);
 
@@ -260,21 +259,28 @@ public class MakeKaraokeSentenceWindow : Window
         UpdatePreview();
     }
 
-    private string GetSelectedTag()
+    private KaraokeEffectStyle GetSelectedEffect()
     {
-        return _cmbTagStyle.SelectedIndex switch
+        if (_cmbTagStyle.SelectedItem is KaraokeEffectStyle eff)
         {
-            1 => @"\k",
-            2 => @"\ko",
-            _ => @"\kf",
-        };
+            return eff;
+        }
+
+        var list = ContinuousProseViewModel.GetAvailableKaraokeEffects();
+        int idx = _cmbTagStyle.SelectedIndex;
+        if (idx >= 0 && idx < list.Count)
+        {
+            return list[idx];
+        }
+
+        return list[0];
     }
 
     private void UpdatePreview()
     {
-        var tag = GetSelectedTag();
+        var effect = GetSelectedEffect();
         var fillGaps = _chkFillGaps.IsChecked == true;
-        var sentences = _vm.GenerateKaraokeSentences(tag, fillGaps);
+        var sentences = _vm.GenerateKaraokeSentences(effect, fillGaps);
 
         if (sentences.Count == 0)
         {
@@ -312,21 +318,21 @@ public class MakeKaraokeSentenceWindow : Window
 
     private void OnApply()
     {
-        var tag = GetSelectedTag();
+        var effect = GetSelectedEffect();
         var fillGaps = _chkFillGaps.IsChecked == true;
         var ensureStyle = _chkEnsureAssStyle.IsChecked == true;
 
-        _vm.ApplyKaraokeToGrid(tag, fillGaps, ensureStyle);
+        _vm.ApplyKaraokeToGrid(effect, fillGaps, ensureStyle);
         Close();
     }
 
     private async Task OnCopy()
     {
-        var tag = GetSelectedTag();
+        var effect = GetSelectedEffect();
         var fillGaps = _chkFillGaps.IsChecked == true;
         var ensureStyle = _chkEnsureAssStyle.IsChecked == true;
 
-        await _vm.CopyKaraokeSentencesAsync(tag, fillGaps, ensureStyle, this);
+        await _vm.CopyKaraokeSentencesAsync(effect, fillGaps, ensureStyle, this);
     }
 
     private async Task OnExport()
@@ -350,16 +356,77 @@ public class MakeKaraokeSentenceWindow : Window
 
         if (file != null)
         {
-            var tag = GetSelectedTag();
+            var effect = GetSelectedEffect();
             var fillGaps = _chkFillGaps.IsChecked == true;
             var ensureStyle = _chkEnsureAssStyle.IsChecked == true;
 
-            var content = _vm.GenerateFullAssContent(tag, fillGaps, ensureStyle);
+            var content = _vm.GenerateFullAssContent(effect, fillGaps, ensureStyle);
             var savePath = file.Path.LocalPath;
             await File.WriteAllTextAsync(savePath, content, Encoding.UTF8);
 
             var fileName = Path.GetFileName(savePath);
             _vm.ShowToast(ContinuousProseStrings.ExportAssSuccess(fileName));
+        }
+    }
+
+    private static void StyleWhiteComboBox(ComboBox cb)
+    {
+        try
+        {
+            var darkText = new SolidColorBrush(Color.Parse("#1E1E1E"));
+            var whiteBg = Brushes.White;
+            var pressedBg = new SolidColorBrush(Color.Parse("#EDEDED"));
+            var borderBrush = new SolidColorBrush(Color.Parse("#D4D4D4"));
+
+            cb.Background = whiteBg;
+            cb.Foreground = darkText;
+            cb.BorderBrush = borderBrush;
+
+            ResourceDictionary CreateDict() => new()
+            {
+                ["ComboBoxBackground"] = whiteBg,
+                ["ComboBoxBackgroundPointerOver"] = whiteBg,
+                ["ComboBoxBackgroundPressed"] = pressedBg,
+                ["ComboBoxForeground"] = darkText,
+                ["ComboBoxForegroundPointerOver"] = darkText,
+                ["ComboBoxForegroundPressed"] = darkText,
+                ["ComboBoxBorderBrush"] = borderBrush,
+                ["ComboBoxBorderBrushPointerOver"] = new SolidColorBrush(Color.Parse("#A1A1AA")),
+                ["ComboBoxBorderBrushPressed"] = new SolidColorBrush(Color.Parse("#71717A")),
+                ["ComboBoxDropDownGlyphForeground"] = darkText,
+                ["ComboBoxDropDownGlyphForegroundPointerOver"] = darkText,
+                ["ComboBoxDropDownGlyphForegroundPressed"] = darkText,
+                ["ComboBoxDropDownBackground"] = whiteBg,
+                ["ComboBoxItemForeground"] = darkText,
+                ["ComboBoxItemForegroundPointerOver"] = darkText,
+                ["ComboBoxItemForegroundSelected"] = darkText,
+                ["ComboBoxItemBackgroundPointerOver"] = new SolidColorBrush(Color.Parse("#E5E5E5")),
+                ["ComboBoxItemBackgroundSelected"] = new SolidColorBrush(Color.Parse("#D0E8FF")),
+            };
+
+            cb.Resources.ThemeDictionaries[ThemeVariant.Dark] = CreateDict();
+            cb.Resources.ThemeDictionaries[ThemeVariant.Light] = CreateDict();
+
+            var directDict = CreateDict();
+            foreach (var (k, v) in directDict)
+            {
+                cb.Resources[k] = v;
+            }
+
+            cb.ItemTemplate = new FuncDataTemplate<object>((item, _) =>
+            {
+                var text = item is KaraokeEffectStyle eff ? eff.DisplayName : item?.ToString() ?? string.Empty;
+                return new TextBlock
+                {
+                    Text = text,
+                    Foreground = darkText,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+            });
+        }
+        catch
+        {
+            // Graceful fallback to prevent window initialization failure
         }
     }
 }

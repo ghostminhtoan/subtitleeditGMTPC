@@ -60,6 +60,20 @@ public class KaraokeSentenceResult
     public int WordCount { get; set; }
 }
 
+public class KaraokeEffectStyle
+{
+    public int Index { get; set; }
+    public string DisplayName { get; set; } = string.Empty;
+    public string TagPrefix { get; set; } = @"\kf";
+    public string LinePrefixTags { get; set; } = string.Empty;
+    public SKColor PrimaryColor { get; set; } = SKColors.Yellow;
+    public SKColor SecondaryColor { get; set; } = new SKColor(160, 160, 160);
+    public SKColor OutlineColor { get; set; } = SKColors.Black;
+    public decimal OutlineWidth { get; set; } = 2m;
+
+    public override string ToString() => DisplayName;
+}
+
 public partial class ContinuousProseViewModel : ObservableObject
 {
     private static readonly SolidColorBrush TextNormalBrush = new(Color.Parse("#D4D4D4"));
@@ -741,8 +755,126 @@ public partial class ContinuousProseViewModel : ObservableObject
         StatusText = message;
     }
 
-    public List<KaraokeSentenceResult> GenerateKaraokeSentences(string tag = @"\kf", bool fillGaps = true)
+    public static List<KaraokeEffectStyle> GetAvailableKaraokeEffects()
     {
+        return new List<KaraokeEffectStyle>
+        {
+            new()
+            {
+                Index = 0,
+                DisplayName = ContinuousProseStrings.Tag0_KfGold,
+                TagPrefix = @"\kf",
+                LinePrefixTags = @"{\1c&H00D7FF&\2c&HA0A0A0&\3c&H000000&\bord2}",
+                PrimaryColor = new SKColor(255, 215, 0),
+                SecondaryColor = new SKColor(160, 160, 160),
+                OutlineColor = SKColors.Black,
+                OutlineWidth = 2m,
+            },
+            new()
+            {
+                Index = 1,
+                DisplayName = ContinuousProseStrings.Tag1_KClassic,
+                TagPrefix = @"\k",
+                LinePrefixTags = @"{\1c&H00D7FF&\2c&HA0A0A0&\3c&H000000&\bord2}",
+                PrimaryColor = new SKColor(255, 215, 0),
+                SecondaryColor = new SKColor(160, 160, 160),
+                OutlineColor = SKColors.Black,
+                OutlineWidth = 2m,
+            },
+            new()
+            {
+                Index = 2,
+                DisplayName = ContinuousProseStrings.Tag2_KfCyanGlow,
+                TagPrefix = @"\kf",
+                LinePrefixTags = @"{\1c&HFFFF00&\2c&H666666&\3c&HFFCC00&\blur3\bord2}",
+                PrimaryColor = new SKColor(0, 255, 255),
+                SecondaryColor = new SKColor(102, 102, 102),
+                OutlineColor = new SKColor(0, 204, 255),
+                OutlineWidth = 2m,
+            },
+            new()
+            {
+                Index = 3,
+                DisplayName = ContinuousProseStrings.Tag3_KfHotPink,
+                TagPrefix = @"\kf",
+                LinePrefixTags = @"{\1c&H852AFF&\2c&H777777&\3c&H220022&\bord2}",
+                PrimaryColor = new SKColor(255, 42, 133),
+                SecondaryColor = new SKColor(119, 119, 119),
+                OutlineColor = new SKColor(34, 0, 34),
+                OutlineWidth = 2m,
+            },
+            new()
+            {
+                Index = 4,
+                DisplayName = ContinuousProseStrings.Tag4_KfElectricLime,
+                TagPrefix = @"\kf",
+                LinePrefixTags = @"{\1c&H14FF39&\2c&H555555&\3c&H003300&\blur1\bord2}",
+                PrimaryColor = new SKColor(57, 255, 20),
+                SecondaryColor = new SKColor(85, 85, 85),
+                OutlineColor = new SKColor(0, 51, 0),
+                OutlineWidth = 2m,
+            },
+            new()
+            {
+                Index = 5,
+                DisplayName = ContinuousProseStrings.Tag5_KfSunsetOrange,
+                TagPrefix = @"\kf",
+                LinePrefixTags = @"{\1c&H0080FF&\2c&H666666&\3c&H001A33&\bord2}",
+                PrimaryColor = new SKColor(255, 128, 0),
+                SecondaryColor = new SKColor(102, 102, 102),
+                OutlineColor = new SKColor(51, 26, 0),
+                OutlineWidth = 2m,
+            },
+            new()
+            {
+                Index = 6,
+                DisplayName = ContinuousProseStrings.Tag6_KfPurpleViolet,
+                TagPrefix = @"\kf",
+                LinePrefixTags = @"{\1c&HF755A8&\2c&H666666&\3c&H300050&\blur2\bord2}",
+                PrimaryColor = new SKColor(168, 85, 247),
+                SecondaryColor = new SKColor(102, 102, 102),
+                OutlineColor = new SKColor(80, 0, 48),
+                OutlineWidth = 2m,
+            },
+            new()
+            {
+                Index = 7,
+                DisplayName = ContinuousProseStrings.Tag7_KModernCyan,
+                TagPrefix = @"\k",
+                LinePrefixTags = @"{\1c&HFFFF00&\2c&H707070&\3c&H000000&\bord2}",
+                PrimaryColor = new SKColor(0, 255, 255),
+                SecondaryColor = new SKColor(112, 112, 112),
+                OutlineColor = SKColors.Black,
+                OutlineWidth = 2m,
+            },
+            new()
+            {
+                Index = 8,
+                DisplayName = ContinuousProseStrings.Tag8_KfRubyContrast,
+                TagPrefix = @"\kf",
+                LinePrefixTags = @"{\1c&HFFFFFF&\2c&H888888&\3c&H0000CC&\bord3}",
+                PrimaryColor = SKColors.White,
+                SecondaryColor = new SKColor(136, 136, 136),
+                OutlineColor = new SKColor(204, 0, 0),
+                OutlineWidth = 3m,
+            },
+            new()
+            {
+                Index = 9,
+                DisplayName = ContinuousProseStrings.Tag9_KfUnderline,
+                TagPrefix = @"\kf",
+                LinePrefixTags = @"{\1c&H00E5FF&\2c&H888888&\u1\3c&H000000&\bord2}",
+                PrimaryColor = new SKColor(255, 229, 0),
+                SecondaryColor = new SKColor(136, 136, 136),
+                OutlineColor = SKColors.Black,
+                OutlineWidth = 2m,
+            },
+        };
+    }
+
+    public List<KaraokeSentenceResult> GenerateKaraokeSentences(KaraokeEffectStyle? effect = null, bool fillGaps = true)
+    {
+        effect ??= GetAvailableKaraokeEffects()[0];
         var results = new List<KaraokeSentenceResult>();
         if (Paragraphs.Count == 0)
         {
@@ -766,6 +898,11 @@ public partial class ContinuousProseViewModel : ObservableObject
             if (endTime <= startTime)
             {
                 endTime = startTime.Add(TimeSpan.FromSeconds(Math.Max(1.0, tokens.Count * 0.4)));
+            }
+
+            if (!string.IsNullOrEmpty(effect.LinePrefixTags))
+            {
+                sb.Append(effect.LinePrefixTags);
             }
 
             for (int i = 0; i < tokens.Count; i++)
@@ -809,7 +946,7 @@ public partial class ContinuousProseViewModel : ObservableObject
                     centiseconds = 1;
                 }
 
-                sb.Append('{').Append(tag).Append(centiseconds).Append('}').Append(word);
+                sb.Append('{').Append(effect.TagPrefix).Append(centiseconds).Append('}').Append(word);
                 plainSb.Append(word);
 
                 if (i < tokens.Count - 1)
@@ -833,9 +970,10 @@ public partial class ContinuousProseViewModel : ObservableObject
         return results;
     }
 
-    public void ApplyKaraokeToGrid(string tag = @"\kf", bool fillGaps = true, bool ensureStyle = true)
+    public void ApplyKaraokeToGrid(KaraokeEffectStyle? effect = null, bool fillGaps = true, bool ensureStyle = true)
     {
-        var sentences = GenerateKaraokeSentences(tag, fillGaps);
+        effect ??= GetAvailableKaraokeEffects()[0];
+        var sentences = GenerateKaraokeSentences(effect, fillGaps);
         if (sentences.Count == 0)
         {
             ShowToast(ContinuousProseStrings.NoParagraphsToConvert);
@@ -851,11 +989,10 @@ public partial class ContinuousProseViewModel : ObservableObject
             var defStyle = styles.FirstOrDefault(s => s.Name.Equals("Default", StringComparison.OrdinalIgnoreCase)) ?? styles.FirstOrDefault();
             if (defStyle != null)
             {
-                // In ASS: SecondaryColour is displayed before syllable highlight, PrimaryColour is active highlight
-                defStyle.Primary = SKColors.Yellow;
-                defStyle.Secondary = new SKColor(170, 170, 170); // Light gray before singing/spoken
-                defStyle.Outline = SKColors.Black;
-                defStyle.OutlineWidth = 2m;
+                defStyle.Primary = effect.PrimaryColor;
+                defStyle.Secondary = effect.SecondaryColor;
+                defStyle.Outline = effect.OutlineColor;
+                defStyle.OutlineWidth = effect.OutlineWidth;
                 defStyle.ShadowWidth = 1m;
             }
             header = AdvancedSubStationAlpha.GetHeaderAndStylesFromAdvancedSubStationAlpha(header, styles);
@@ -871,9 +1008,10 @@ public partial class ContinuousProseViewModel : ObservableObject
         RequestApplySubtitleToMainGrid?.Invoke(sub);
     }
 
-    public string GenerateFullAssContent(string tag = @"\kf", bool fillGaps = true, bool ensureStyle = true)
+    public string GenerateFullAssContent(KaraokeEffectStyle? effect = null, bool fillGaps = true, bool ensureStyle = true)
     {
-        var sentences = GenerateKaraokeSentences(tag, fillGaps);
+        effect ??= GetAvailableKaraokeEffects()[0];
+        var sentences = GenerateKaraokeSentences(effect, fillGaps);
         var sub = new Subtitle();
         string header = AdvancedSubStationAlpha.DefaultHeader;
 
@@ -883,10 +1021,10 @@ public partial class ContinuousProseViewModel : ObservableObject
             var defStyle = styles.FirstOrDefault(s => s.Name.Equals("Default", StringComparison.OrdinalIgnoreCase)) ?? styles.FirstOrDefault();
             if (defStyle != null)
             {
-                defStyle.Primary = SKColors.Yellow;
-                defStyle.Secondary = new SKColor(170, 170, 170);
-                defStyle.Outline = SKColors.Black;
-                defStyle.OutlineWidth = 2m;
+                defStyle.Primary = effect.PrimaryColor;
+                defStyle.Secondary = effect.SecondaryColor;
+                defStyle.Outline = effect.OutlineColor;
+                defStyle.OutlineWidth = effect.OutlineWidth;
                 defStyle.ShadowWidth = 1m;
             }
             header = AdvancedSubStationAlpha.GetHeaderAndStylesFromAdvancedSubStationAlpha(header, styles);
@@ -902,7 +1040,7 @@ public partial class ContinuousProseViewModel : ObservableObject
         return assFormat.ToText(sub, "Continuous Prose Karaoke");
     }
 
-    public async Task CopyKaraokeSentencesAsync(string tag = @"\kf", bool fillGaps = true, bool ensureStyle = true, Window? parentWindow = null)
+    public async Task CopyKaraokeSentencesAsync(KaraokeEffectStyle? effect = null, bool fillGaps = true, bool ensureStyle = true, Window? parentWindow = null)
     {
         var targetWindow = parentWindow ?? Window;
         if (targetWindow == null)
@@ -910,7 +1048,7 @@ public partial class ContinuousProseViewModel : ObservableObject
             return;
         }
 
-        var assContent = GenerateFullAssContent(tag, fillGaps, ensureStyle);
+        var assContent = GenerateFullAssContent(effect, fillGaps, ensureStyle);
         await ClipboardHelper.SetTextAsync(targetWindow, assContent);
         ShowToast(ContinuousProseStrings.CopiedToClipboard);
     }

@@ -634,7 +634,7 @@ public partial class ContinuousProseWindow : Window
             ResourceDictionary CreateDict() => new()
             {
                 ["ComboBoxBackground"] = whiteBg,
-                ["ComboBoxBackgroundPointerOver"] = hoverBg,
+                ["ComboBoxBackgroundPointerOver"] = whiteBg,
                 ["ComboBoxBackgroundPressed"] = pressedBg,
                 ["ComboBoxForeground"] = darkText,
                 ["ComboBoxForegroundPointerOver"] = darkText,
