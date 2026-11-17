@@ -198,6 +198,7 @@ public partial class ContinuousProseWindow : Window
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 10, 0),
             };
+            StyleWhiteTextBox(tb);
             tb[!TextBox.TextProperty] = new Binding(bindingProperty) { Mode = BindingMode.TwoWay };
             mergeSplitGrid.Children.Add(tb);
         }
@@ -298,6 +299,7 @@ public partial class ContinuousProseWindow : Window
             PlaceholderText = ContinuousProseStrings.SearchWatermark,
             Margin = new Thickness(0, 0, 4, 0),
         };
+        StyleWhiteTextBox(txtSearch);
         txtSearch[!TextBox.TextProperty] = new Binding(nameof(vm.SearchText)) { Mode = BindingMode.TwoWay };
         txtSearch.KeyDown += (s, e) =>
         {
@@ -666,6 +668,55 @@ public partial class ContinuousProseWindow : Window
                 Foreground = darkText,
                 VerticalAlignment = VerticalAlignment.Center,
             });
+        }
+        catch
+        {
+            // Graceful fallback to prevent window initialization failure
+        }
+    }
+
+    private static void StyleWhiteTextBox(TextBox tb)
+    {
+        try
+        {
+            var darkText = new SolidColorBrush(Color.Parse("#1E1E1E"));
+            var whiteBg = Brushes.White;
+            var hoverBg = new SolidColorBrush(Color.Parse("#FDFDFD"));
+            var focusBg = Brushes.White;
+            var placeholderBrush = new SolidColorBrush(Color.Parse("#71717A"));
+            var borderBrush = new SolidColorBrush(Color.Parse("#D4D4D4"));
+            var borderHoverBrush = new SolidColorBrush(Color.Parse("#A1A1AA"));
+            var borderFocusBrush = new SolidColorBrush(Color.Parse("#0078D4"));
+
+            tb.Background = whiteBg;
+            tb.Foreground = darkText;
+            tb.CaretBrush = darkText;
+            tb.BorderBrush = borderBrush;
+
+            ResourceDictionary CreateDict() => new()
+            {
+                ["TextControlBackground"] = whiteBg,
+                ["TextControlBackgroundPointerOver"] = hoverBg,
+                ["TextControlBackgroundFocused"] = focusBg,
+                ["TextControlForeground"] = darkText,
+                ["TextControlForegroundPointerOver"] = darkText,
+                ["TextControlForegroundFocused"] = darkText,
+                ["TextControlPlaceholderForeground"] = placeholderBrush,
+                ["TextControlPlaceholderForegroundPointerOver"] = placeholderBrush,
+                ["TextControlPlaceholderForegroundFocused"] = placeholderBrush,
+                ["TextControlBorderBrush"] = borderBrush,
+                ["TextControlBorderBrushPointerOver"] = borderHoverBrush,
+                ["TextControlBorderBrushFocused"] = borderFocusBrush,
+            };
+
+            tb.Resources.ThemeDictionaries[ThemeVariant.Dark] = CreateDict();
+            tb.Resources.ThemeDictionaries[ThemeVariant.Light] = CreateDict();
+
+            var directDict = CreateDict();
+            foreach (var (k, v) in directDict)
+            {
+                tb.Resources[k] = v;
+            }
         }
         catch
         {
