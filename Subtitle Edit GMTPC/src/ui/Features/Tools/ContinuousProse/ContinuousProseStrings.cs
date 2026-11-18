@@ -60,36 +60,36 @@ public static class ContinuousProseStrings
         ? "Chuyển các đoạn văn xuôi (từ STT 1-từ) thành phụ đề câu Karaoke ASS có hiệu ứng quét màu"
         : "Convert continuous prose paragraphs into timed ASS karaoke sentences with color-wipe effects";
     public static string TagStyleLabel => IsVietnamese ? "Kiểu hiệu ứng Karaoke:" : "Karaoke effect style:";
-    public static string Tag0_KfSmooth => IsVietnamese
-        ? "{\\kf} Quét màu mượt (Smooth Color Sweep)"
-        : "{\\kf} Smooth Color Sweep";
-    public static string Tag1_KJump => IsVietnamese
-        ? "{\\k} Nhảy màu từng từ (Step-by-Step Jump)"
-        : "{\\k} Step-by-Step Jump";
-    public static string Tag2_KProg => IsVietnamese
+    public static string Tag0_WavePop => IsVietnamese
+        ? "{\\kf} Lượn sóng phóng to chữ (Wave Pop Highlight)"
+        : "{\\kf} Wave Pop Highlight (Dynamic)";
+    public static string Tag1_WaveJump => IsVietnamese
+        ? "{\\k} Lượn sóng nhảy chữ (Wave Step Jump)"
+        : "{\\k} Wave Step Jump (Dynamic)";
+    public static string Tag2_WaveHeight => IsVietnamese
+        ? "{\\kf} Lượn sóng nảy cao (Wave Height Bounce)"
+        : "{\\kf} Wave Height Bounce (Dynamic)";
+    public static string Tag3_WaveGlow => IsVietnamese
+        ? "{\\kf} Lượn sóng phát sáng (Wave Glow Bloom)"
+        : "{\\kf} Wave Glow Bloom (Dynamic)";
+    public static string Tag4_KfSmooth => IsVietnamese
+        ? "{\\kf} Quét màu mượt chuẩn (Smooth Color Sweep)"
+        : "{\\kf} Smooth Color Sweep (Classic)";
+    public static string Tag5_KJump => IsVietnamese
+        ? "{\\k} Nhảy màu từng từ chuẩn (Step-by-Step Jump)"
+        : "{\\k} Step-by-Step Jump (Classic)";
+    public static string Tag6_KProg => IsVietnamese
         ? "{\\K} Quét tiến trình (Progressive Fill)"
         : "{\\K} Progressive Fill";
-    public static string Tag3_Underline => IsVietnamese
-        ? "{\\u1} Gạch chân (Underline Accent)"
+    public static string Tag7_Underline => IsVietnamese
+        ? "{\\u1} Gạch chân lời thoại (Underline Accent)"
         : "{\\u1} Underline Accent";
-    public static string Tag4_GlowBlur => IsVietnamese
-        ? "{\\blur} Tỏa sáng mờ viền (Soft Glow Blur)"
-        : "{\\blur} Soft Glow Blur";
-    public static string Tag5_BoldPunch => IsVietnamese
-        ? "{\\b1} In đậm nổi bật (Bold Punch)"
+    public static string Tag8_BoldPunch => IsVietnamese
+        ? "{\\b1} In đậm sắc nét (Bold Punch)"
         : "{\\b1} Bold Punch";
-    public static string Tag6_ItalicSlant => IsVietnamese
+    public static string Tag9_ItalicSlant => IsVietnamese
         ? "{\\i1} In nghiêng nghệ thuật (Elegant Italic)"
         : "{\\i1} Elegant Italic";
-    public static string Tag7_ThickOutline => IsVietnamese
-        ? "{\\bord} Viền dày tương phản (Thick Outline)"
-        : "{\\bord} Thick Outline";
-    public static string Tag8_DeepShadow => IsVietnamese
-        ? "{\\shad} Đổ bóng 3D nổi khối (Deep Shadow)"
-        : "{\\shad} Deep Shadow (3D Drop)";
-    public static string Tag9_ZoomPop => IsVietnamese
-        ? "{\\fsc} Phóng to chữ 115% (Scaled Pop Zoom)"
-        : "{\\fsc} Scaled Pop (Zoom 115%)";
     public static string GapHandlingLabel => IsVietnamese ? "Xử lý khoảng cách giữa các từ:" : "Word transition & gap handling:";
     public static string FillGapsCheck => IsVietnamese
         ? "Kéo dài thời lượng từ trước đến đầu từ sau (quét mượt liên tục, không ngắt quãng)"

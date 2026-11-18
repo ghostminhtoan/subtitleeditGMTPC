@@ -60,12 +60,22 @@ public class KaraokeSentenceResult
     public int WordCount { get; set; }
 }
 
+public enum KaraokeAnimationType
+{
+    None = 0,
+    WavePop = 1,        // Chữ tới đâu phóng to (125%) lượn sóng rồi co về 100%
+    WaveJump = 2,       // Nhảy chữ tức thì \k kết hợp lượn sóng phóng to chữ
+    WaveHeight = 3,     // Chữ tới đâu nảy cao lên trục dọc (140%) rồi co về
+    WaveGlow = 4,       // Chữ tới đâu phát sáng hào quang viền (\blur4 -> \blur0)
+}
+
 public class KaraokeEffectStyle
 {
     public int Index { get; set; }
     public string DisplayName { get; set; } = string.Empty;
     public string TagPrefix { get; set; } = @"\kf";
     public string LinePrefixTags { get; set; } = string.Empty;
+    public KaraokeAnimationType Animation { get; set; } = KaraokeAnimationType.None;
 
     public override string ToString() => DisplayName;
 }
@@ -760,72 +770,82 @@ public partial class ContinuousProseViewModel : ObservableObject
             new()
             {
                 Index = 0,
-                DisplayName = ContinuousProseStrings.Tag0_KfSmooth,
+                DisplayName = ContinuousProseStrings.Tag0_WavePop,
                 TagPrefix = @"\kf",
                 LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.WavePop,
             },
             new()
             {
                 Index = 1,
-                DisplayName = ContinuousProseStrings.Tag1_KJump,
+                DisplayName = ContinuousProseStrings.Tag1_WaveJump,
                 TagPrefix = @"\k",
                 LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.WaveJump,
             },
             new()
             {
                 Index = 2,
-                DisplayName = ContinuousProseStrings.Tag2_KProg,
-                TagPrefix = @"\K",
+                DisplayName = ContinuousProseStrings.Tag2_WaveHeight,
+                TagPrefix = @"\kf",
                 LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.WaveHeight,
             },
             new()
             {
                 Index = 3,
-                DisplayName = ContinuousProseStrings.Tag3_Underline,
+                DisplayName = ContinuousProseStrings.Tag3_WaveGlow,
                 TagPrefix = @"\kf",
-                LinePrefixTags = @"{\u1}",
+                LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.WaveGlow,
             },
             new()
             {
                 Index = 4,
-                DisplayName = ContinuousProseStrings.Tag4_GlowBlur,
+                DisplayName = ContinuousProseStrings.Tag4_KfSmooth,
                 TagPrefix = @"\kf",
-                LinePrefixTags = @"{\blur3}",
+                LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.None,
             },
             new()
             {
                 Index = 5,
-                DisplayName = ContinuousProseStrings.Tag5_BoldPunch,
-                TagPrefix = @"\kf",
-                LinePrefixTags = @"{\b1}",
+                DisplayName = ContinuousProseStrings.Tag5_KJump,
+                TagPrefix = @"\k",
+                LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.None,
             },
             new()
             {
                 Index = 6,
-                DisplayName = ContinuousProseStrings.Tag6_ItalicSlant,
-                TagPrefix = @"\kf",
-                LinePrefixTags = @"{\i1}",
+                DisplayName = ContinuousProseStrings.Tag6_KProg,
+                TagPrefix = @"\K",
+                LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.None,
             },
             new()
             {
                 Index = 7,
-                DisplayName = ContinuousProseStrings.Tag7_ThickOutline,
+                DisplayName = ContinuousProseStrings.Tag7_Underline,
                 TagPrefix = @"\kf",
-                LinePrefixTags = @"{\bord4}",
+                LinePrefixTags = @"{\u1}",
+                Animation = KaraokeAnimationType.None,
             },
             new()
             {
                 Index = 8,
-                DisplayName = ContinuousProseStrings.Tag8_DeepShadow,
+                DisplayName = ContinuousProseStrings.Tag8_BoldPunch,
                 TagPrefix = @"\kf",
-                LinePrefixTags = @"{\shad4}",
+                LinePrefixTags = @"{\b1}",
+                Animation = KaraokeAnimationType.None,
             },
             new()
             {
                 Index = 9,
-                DisplayName = ContinuousProseStrings.Tag9_ZoomPop,
+                DisplayName = ContinuousProseStrings.Tag9_ItalicSlant,
                 TagPrefix = @"\kf",
-                LinePrefixTags = @"{\fscx115\fscy115}",
+                LinePrefixTags = @"{\i1}",
+                Animation = KaraokeAnimationType.None,
             },
         };
     }
@@ -904,7 +924,30 @@ public partial class ContinuousProseViewModel : ObservableObject
                     centiseconds = 1;
                 }
 
-                sb.Append('{').Append(effect.TagPrefix).Append(centiseconds).Append('}').Append(word);
+                int wordStartMs = (int)Math.Max(0, Math.Round((wordStart - startTime).TotalMilliseconds));
+                int wordDurMs = (int)Math.Round(durationMs);
+                int wordEndMs = wordStartMs + wordDurMs;
+                int midMs = wordStartMs + Math.Max(1, (int)(wordDurMs * 0.45));
+
+                string wordTag;
+                switch (effect.Animation)
+                {
+                    case KaraokeAnimationType.WavePop:
+                    case KaraokeAnimationType.WaveJump:
+                        wordTag = $"{{\\fscx100\\fscy100\\t({wordStartMs},{midMs},\\fscx125\\fscy125)\\t({midMs},{wordEndMs},\\fscx100\\fscy100){effect.TagPrefix}{centiseconds}}}";
+                        break;
+                    case KaraokeAnimationType.WaveHeight:
+                        wordTag = $"{{\\fscy100\\t({wordStartMs},{midMs},\\fscy140)\\t({midMs},{wordEndMs},\\fscy100){effect.TagPrefix}{centiseconds}}}";
+                        break;
+                    case KaraokeAnimationType.WaveGlow:
+                        wordTag = $"{{\\blur0\\t({wordStartMs},{midMs},\\blur4)\\t({midMs},{wordEndMs},\\blur0){effect.TagPrefix}{centiseconds}}}";
+                        break;
+                    default:
+                        wordTag = $"{{{effect.TagPrefix}{centiseconds}}}";
+                        break;
+                }
+
+                sb.Append(wordTag).Append(word);
                 plainSb.Append(word);
 
                 if (i < tokens.Count - 1)
