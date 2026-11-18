@@ -63,10 +63,49 @@ public class KaraokeSentenceResult
 public enum KaraokeAnimationType
 {
     None = 0,
-    WavePop = 1,        // Chữ tới đâu phóng to (125%) lượn sóng rồi co về 100%
-    WaveJump = 2,       // Nhảy chữ tức thì \k kết hợp lượn sóng phóng to chữ
-    WaveHeight = 3,     // Chữ tới đâu nảy cao lên trục dọc (140%) rồi co về
-    WaveGlow = 4,       // Chữ tới đâu phát sáng hào quang viền (\blur4 -> \blur0)
+    WavePop = 1,            // Lượn sóng phóng to chữ (125%)
+    WaveJump = 2,           // Nhảy chữ \k lượn sóng
+    HeartbeatPulse = 3,     // Gợi ý #3: Nhịp tim đập đúp (115% -> 100% -> 120% -> 100%)
+    MechanicalPress = 4,    // Gợi ý #4: Ấn phím cơ nén chìm (\fsc92 -> \fsc100)
+    FlipUp3D = 5,           // Gợi ý #5: Lật lọng 3D trục X (\frx-60 -> \frx0)
+    ColumnSpin3D = 6,       // Gợi ý #6: Xoay trụ 3D trục Y (\fry75 -> \fry0)
+    PendulumSwing = 7,      // Gợi ý #7: Đu đưa con lắc (\frz-6 -> \frz6 -> \frz0)
+    WindShear = 8,          // Gợi ý #8: Gió lướt xiên chéo (\fax-0.35 -> \fax0)
+    KerningBreathe = 9,     // Gợi ý #9: Giãn khoảng cách ký tự (\fsp6 -> \fsp0)
+    ItalicSurge = 10,       // Gợi ý #11: Lướt nghiêng nhấn nhá (\i1 khi đọc, \i0 khi xong)
+    DropShadow3D = 11,      // Gợi ý #12: Bóng đổ 3D nhấc bổng (\xshad5\yshad5 -> \xshad1\yshad1)
+    BorderShockwave = 12,   // Gợi ý #13: Xung lực viền chữ (\bord5 -> \bord1.5)
+    SoftGlowBloom = 13,     // Gợi ý #14: Tỏa sáng sương mờ dịu mắt (\blur6 -> \blur0)
+    GhostingReveal = 14,    // Gợi ý #15: Mờ ảo trước khi đọc (\alpha&H70& -> \alpha&H00&)
+    BoomDropSettle = 15,    // Gợi ý #16: Bùng nổ kích thước rồi định vị (\fsc150 -> \fsc100)
+    GlitchJitter = 16,      // Gợi ý #17: Rung giật nhiễu số (\frz6 -> \frz-5 -> \frz0)
+    RippleWave = 17,        // Gợi ý #18: Sóng lan tỏa liên hoàn (\fsc130 -> \fsc100)
+    VerticalElevator = 18,  // Gợi ý #19: Thang máy nhún bổng trục Y (\fscy145 -> \fscy100)
+    CinemaSlowRise = 19,    // Gợi ý #20: Nâng lướt điện ảnh chậm rãi (\blur2\fscx108 -> \blur0\fscx100)
+}
+
+public class KaraokeSentenceItem : ObservableObject
+{
+    public int Index { get; set; }
+    public TimeSpan StartTime { get; set; }
+    public TimeSpan EndTime { get; set; }
+    public string PlainText { get; set; } = string.Empty;
+    public int WordCount { get; set; }
+    public List<ProseWordToken> Tokens { get; set; } = new();
+
+    private bool _isSelected;
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => SetProperty(ref _isSelected, value);
+    }
+
+    private KaraokeEffectStyle? _customEffect;
+    public KaraokeEffectStyle? CustomEffect
+    {
+        get => _customEffect;
+        set => SetProperty(ref _customEffect, value);
+    }
 }
 
 public class KaraokeEffectStyle
@@ -763,6 +802,31 @@ public partial class ContinuousProseViewModel : ObservableObject
         StatusText = message;
     }
 
+    public List<KaraokeSentenceItem> GetKaraokeSentenceItems()
+    {
+        var items = new List<KaraokeSentenceItem>();
+        int idx = 1;
+        foreach (var p in Paragraphs)
+        {
+            if (p.Tokens.Count == 0)
+            {
+                continue;
+            }
+
+            var text = string.Join(" ", p.Tokens.Select(t => t.CleanWord));
+            items.Add(new KaraokeSentenceItem
+            {
+                Index = idx++,
+                StartTime = p.StartTime,
+                EndTime = p.EndTime,
+                PlainText = text,
+                WordCount = p.Tokens.Count,
+                Tokens = new List<ProseWordToken>(p.Tokens),
+            });
+        }
+        return items;
+    }
+
     public static List<KaraokeEffectStyle> GetAvailableKaraokeEffects()
     {
         return new List<KaraokeEffectStyle>
@@ -786,92 +850,194 @@ public partial class ContinuousProseViewModel : ObservableObject
             new()
             {
                 Index = 2,
-                DisplayName = ContinuousProseStrings.Tag2_WaveHeight,
+                DisplayName = ContinuousProseStrings.Tag2_HeartbeatPulse,
                 TagPrefix = @"\kf",
                 LinePrefixTags = string.Empty,
-                Animation = KaraokeAnimationType.WaveHeight,
+                Animation = KaraokeAnimationType.HeartbeatPulse,
             },
             new()
             {
                 Index = 3,
-                DisplayName = ContinuousProseStrings.Tag3_WaveGlow,
+                DisplayName = ContinuousProseStrings.Tag3_MechanicalPress,
                 TagPrefix = @"\kf",
                 LinePrefixTags = string.Empty,
-                Animation = KaraokeAnimationType.WaveGlow,
+                Animation = KaraokeAnimationType.MechanicalPress,
             },
             new()
             {
                 Index = 4,
-                DisplayName = ContinuousProseStrings.Tag4_KfSmooth,
+                DisplayName = ContinuousProseStrings.Tag4_FlipUp3D,
+                TagPrefix = @"\kf",
+                LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.FlipUp3D,
+            },
+            new()
+            {
+                Index = 5,
+                DisplayName = ContinuousProseStrings.Tag5_ColumnSpin3D,
+                TagPrefix = @"\kf",
+                LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.ColumnSpin3D,
+            },
+            new()
+            {
+                Index = 6,
+                DisplayName = ContinuousProseStrings.Tag6_PendulumSwing,
+                TagPrefix = @"\kf",
+                LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.PendulumSwing,
+            },
+            new()
+            {
+                Index = 7,
+                DisplayName = ContinuousProseStrings.Tag7_WindShear,
+                TagPrefix = @"\kf",
+                LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.WindShear,
+            },
+            new()
+            {
+                Index = 8,
+                DisplayName = ContinuousProseStrings.Tag8_KerningBreathe,
+                TagPrefix = @"\kf",
+                LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.KerningBreathe,
+            },
+            new()
+            {
+                Index = 9,
+                DisplayName = ContinuousProseStrings.Tag9_ItalicSurge,
+                TagPrefix = @"\kf",
+                LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.ItalicSurge,
+            },
+            new()
+            {
+                Index = 10,
+                DisplayName = ContinuousProseStrings.Tag10_DropShadow3D,
+                TagPrefix = @"\kf",
+                LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.DropShadow3D,
+            },
+            new()
+            {
+                Index = 11,
+                DisplayName = ContinuousProseStrings.Tag11_BorderShockwave,
+                TagPrefix = @"\kf",
+                LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.BorderShockwave,
+            },
+            new()
+            {
+                Index = 12,
+                DisplayName = ContinuousProseStrings.Tag12_SoftGlowBloom,
+                TagPrefix = @"\kf",
+                LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.SoftGlowBloom,
+            },
+            new()
+            {
+                Index = 13,
+                DisplayName = ContinuousProseStrings.Tag13_GhostingReveal,
+                TagPrefix = @"\kf",
+                LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.GhostingReveal,
+            },
+            new()
+            {
+                Index = 14,
+                DisplayName = ContinuousProseStrings.Tag14_BoomDropSettle,
+                TagPrefix = @"\kf",
+                LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.BoomDropSettle,
+            },
+            new()
+            {
+                Index = 15,
+                DisplayName = ContinuousProseStrings.Tag15_GlitchJitter,
+                TagPrefix = @"\kf",
+                LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.GlitchJitter,
+            },
+            new()
+            {
+                Index = 16,
+                DisplayName = ContinuousProseStrings.Tag16_RippleWave,
+                TagPrefix = @"\kf",
+                LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.RippleWave,
+            },
+            new()
+            {
+                Index = 17,
+                DisplayName = ContinuousProseStrings.Tag17_VerticalElevator,
+                TagPrefix = @"\kf",
+                LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.VerticalElevator,
+            },
+            new()
+            {
+                Index = 18,
+                DisplayName = ContinuousProseStrings.Tag18_CinemaSlowRise,
+                TagPrefix = @"\kf",
+                LinePrefixTags = string.Empty,
+                Animation = KaraokeAnimationType.CinemaSlowRise,
+            },
+            new()
+            {
+                Index = 19,
+                DisplayName = ContinuousProseStrings.Tag19_KfSmooth,
                 TagPrefix = @"\kf",
                 LinePrefixTags = string.Empty,
                 Animation = KaraokeAnimationType.None,
             },
             new()
             {
-                Index = 5,
-                DisplayName = ContinuousProseStrings.Tag5_KJump,
+                Index = 20,
+                DisplayName = ContinuousProseStrings.Tag20_KJump,
                 TagPrefix = @"\k",
                 LinePrefixTags = string.Empty,
                 Animation = KaraokeAnimationType.None,
             },
             new()
             {
-                Index = 6,
-                DisplayName = ContinuousProseStrings.Tag6_KProg,
+                Index = 21,
+                DisplayName = ContinuousProseStrings.Tag21_KProg,
                 TagPrefix = @"\K",
                 LinePrefixTags = string.Empty,
-                Animation = KaraokeAnimationType.None,
-            },
-            new()
-            {
-                Index = 7,
-                DisplayName = ContinuousProseStrings.Tag7_Underline,
-                TagPrefix = @"\kf",
-                LinePrefixTags = @"{\u1}",
-                Animation = KaraokeAnimationType.None,
-            },
-            new()
-            {
-                Index = 8,
-                DisplayName = ContinuousProseStrings.Tag8_BoldPunch,
-                TagPrefix = @"\kf",
-                LinePrefixTags = @"{\b1}",
-                Animation = KaraokeAnimationType.None,
-            },
-            new()
-            {
-                Index = 9,
-                DisplayName = ContinuousProseStrings.Tag9_ItalicSlant,
-                TagPrefix = @"\kf",
-                LinePrefixTags = @"{\i1}",
                 Animation = KaraokeAnimationType.None,
             },
         };
     }
 
-    public List<KaraokeSentenceResult> GenerateKaraokeSentences(KaraokeEffectStyle? effect = null, bool fillGaps = true)
+    public List<KaraokeSentenceResult> GenerateKaraokeSentences(
+        KaraokeEffectStyle? defaultEffect = null, 
+        bool fillGaps = true, 
+        IReadOnlyList<KaraokeSentenceItem>? customItems = null)
     {
-        effect ??= GetAvailableKaraokeEffects()[0];
+        defaultEffect ??= GetAvailableKaraokeEffects()[0];
         var results = new List<KaraokeSentenceResult>();
-        if (Paragraphs.Count == 0)
+
+        var items = customItems ?? (IReadOnlyList<KaraokeSentenceItem>)GetKaraokeSentenceItems();
+        if (items.Count == 0)
         {
             return results;
         }
 
-        int idx = 1;
-        foreach (var paragraph in Paragraphs)
+        foreach (var item in items)
         {
-            var tokens = paragraph.Tokens;
+            var tokens = item.Tokens;
             if (tokens.Count == 0)
             {
                 continue;
             }
 
+            var effect = item.CustomEffect ?? defaultEffect;
+
             var sb = new StringBuilder();
             var plainSb = new StringBuilder();
-            var startTime = paragraph.StartTime;
-            var endTime = paragraph.EndTime;
+            var startTime = item.StartTime;
+            var endTime = item.EndTime;
 
             if (endTime <= startTime)
             {
@@ -933,14 +1099,80 @@ public partial class ContinuousProseViewModel : ObservableObject
                 switch (effect.Animation)
                 {
                     case KaraokeAnimationType.WavePop:
-                    case KaraokeAnimationType.WaveJump:
                         wordTag = $"{{\\fscx100\\fscy100\\t({wordStartMs},{midMs},\\fscx125\\fscy125)\\t({midMs},{wordEndMs},\\fscx100\\fscy100){effect.TagPrefix}{centiseconds}}}";
                         break;
-                    case KaraokeAnimationType.WaveHeight:
-                        wordTag = $"{{\\fscy100\\t({wordStartMs},{midMs},\\fscy140)\\t({midMs},{wordEndMs},\\fscy100){effect.TagPrefix}{centiseconds}}}";
+                    case KaraokeAnimationType.WaveJump:
+                        wordTag = $"{{\\fscx100\\fscy100\\t({wordStartMs},{midMs},\\fscx125\\fscy125)\\t({midMs},{wordEndMs},\\fscx100\\fscy100)\\k{centiseconds}}}";
                         break;
-                    case KaraokeAnimationType.WaveGlow:
-                        wordTag = $"{{\\blur0\\t({wordStartMs},{midMs},\\blur4)\\t({midMs},{wordEndMs},\\blur0){effect.TagPrefix}{centiseconds}}}";
+                    case KaraokeAnimationType.HeartbeatPulse:
+                        int p1 = wordStartMs + Math.Max(1, (int)(wordDurMs * 0.25));
+                        int p2 = wordStartMs + Math.Max(2, (int)(wordDurMs * 0.50));
+                        int p3 = wordStartMs + Math.Max(3, (int)(wordDurMs * 0.75));
+                        wordTag = $"{{\\fsc100\\t({wordStartMs},{p1},\\fsc115)\\t({p1},{p2},\\fsc100)\\t({p2},{p3},\\fsc120)\\t({p3},{wordEndMs},\\fsc100){effect.TagPrefix}{centiseconds}}}";
+                        break;
+                    case KaraokeAnimationType.MechanicalPress:
+                        int pressMs = wordStartMs + Math.Max(1, (int)(wordDurMs * 0.35));
+                        wordTag = $"{{\\fsc100\\t({wordStartMs},{pressMs},\\fsc92)\\t({pressMs},{wordEndMs},\\fsc100){effect.TagPrefix}{centiseconds}}}";
+                        break;
+                    case KaraokeAnimationType.FlipUp3D:
+                        int flipMs = wordStartMs + Math.Max(1, (int)(wordDurMs * 0.6));
+                        wordTag = $"{{\\frx-60\\t({wordStartMs},{flipMs},\\frx0){effect.TagPrefix}{centiseconds}}}";
+                        break;
+                    case KaraokeAnimationType.ColumnSpin3D:
+                        int spinMs = wordStartMs + Math.Max(1, (int)(wordDurMs * 0.55));
+                        wordTag = $"{{\\fry75\\t({wordStartMs},{spinMs},\\fry0){effect.TagPrefix}{centiseconds}}}";
+                        break;
+                    case KaraokeAnimationType.PendulumSwing:
+                        int sw1 = wordStartMs + Math.Max(1, (int)(wordDurMs * 0.45));
+                        wordTag = $"{{\\frz0\\t({wordStartMs},{sw1},\\frz-6)\\t({sw1},{wordEndMs},\\frz0){effect.TagPrefix}{centiseconds}}}";
+                        break;
+                    case KaraokeAnimationType.WindShear:
+                        int shearMs = wordStartMs + Math.Max(1, (int)(wordDurMs * 0.45));
+                        wordTag = $"{{\\fax0\\t({wordStartMs},{shearMs},\\fax-0.35)\\t({shearMs},{wordEndMs},\\fax0){effect.TagPrefix}{centiseconds}}}";
+                        break;
+                    case KaraokeAnimationType.KerningBreathe:
+                        int brMs = wordStartMs + Math.Max(1, (int)(wordDurMs * 0.5));
+                        wordTag = $"{{\\fsp0\\t({wordStartMs},{brMs},\\fsp6)\\t({brMs},{wordEndMs},\\fsp0){effect.TagPrefix}{centiseconds}}}";
+                        break;
+                    case KaraokeAnimationType.ItalicSurge:
+                        wordTag = $"{{\\t({wordStartMs},{wordStartMs + 10},\\i1)\\t({wordEndMs},{wordEndMs + 10},\\i0){effect.TagPrefix}{centiseconds}}}";
+                        break;
+                    case KaraokeAnimationType.DropShadow3D:
+                        int shMs = wordStartMs + Math.Max(1, (int)(wordDurMs * 0.5));
+                        wordTag = $"{{\\xshad1\\yshad1\\t({wordStartMs},{shMs},\\xshad5\\yshad5)\\t({shMs},{wordEndMs},\\xshad1\\yshad1){effect.TagPrefix}{centiseconds}}}";
+                        break;
+                    case KaraokeAnimationType.BorderShockwave:
+                        int shockMs = wordStartMs + Math.Max(1, (int)(wordDurMs * 0.3));
+                        wordTag = $"{{\\bord1.5\\t({wordStartMs},{shockMs},\\bord5)\\t({shockMs},{wordEndMs},\\bord1.5){effect.TagPrefix}{centiseconds}}}";
+                        break;
+                    case KaraokeAnimationType.SoftGlowBloom:
+                        int glowMs = wordStartMs + Math.Max(1, (int)(wordDurMs * 0.5));
+                        wordTag = $"{{\\blur0\\t({wordStartMs},{glowMs},\\blur6)\\t({glowMs},{wordEndMs},\\blur0){effect.TagPrefix}{centiseconds}}}";
+                        break;
+                    case KaraokeAnimationType.GhostingReveal:
+                        int revMs = wordStartMs + Math.Min(60, Math.Max(1, (int)(wordDurMs * 0.2)));
+                        wordTag = $"{{\\alpha&H70&\\t({wordStartMs},{revMs},\\alpha&H00&){effect.TagPrefix}{centiseconds}}}";
+                        break;
+                    case KaraokeAnimationType.BoomDropSettle:
+                        int boomMs = wordStartMs + Math.Max(1, (int)(wordDurMs * 0.4));
+                        wordTag = $"{{\\fsc150\\t({wordStartMs},{boomMs},\\fsc100){effect.TagPrefix}{centiseconds}}}";
+                        break;
+                    case KaraokeAnimationType.GlitchJitter:
+                        int g1 = wordStartMs + Math.Max(1, (int)(wordDurMs * 0.15));
+                        int g2 = wordStartMs + Math.Max(2, (int)(wordDurMs * 0.35));
+                        int g3 = wordStartMs + Math.Max(3, (int)(wordDurMs * 0.55));
+                        wordTag = $"{{\\t({wordStartMs},{g1},\\frz6)\\t({g1},{g2},\\frz-5)\\t({g2},{g3},\\frz0){effect.TagPrefix}{centiseconds}}}";
+                        break;
+                    case KaraokeAnimationType.RippleWave:
+                        int ripMid = wordStartMs + Math.Max(1, (int)(wordDurMs * 0.5));
+                        wordTag = $"{{\\fsc100\\t({wordStartMs},{ripMid},\\fsc130)\\t({ripMid},{wordEndMs},\\fsc100){effect.TagPrefix}{centiseconds}}}";
+                        break;
+                    case KaraokeAnimationType.VerticalElevator:
+                        int eleMid = wordStartMs + Math.Max(1, (int)(wordDurMs * 0.5));
+                        wordTag = $"{{\\fscy100\\t({wordStartMs},{eleMid},\\fscy145)\\t({eleMid},{wordEndMs},\\fscy100){effect.TagPrefix}{centiseconds}}}";
+                        break;
+                    case KaraokeAnimationType.CinemaSlowRise:
+                        wordTag = $"{{\\blur2\\fscx108\\t({wordStartMs},{wordEndMs},\\blur0\\fscx100){effect.TagPrefix}{centiseconds}}}";
                         break;
                     default:
                         wordTag = $"{{{effect.TagPrefix}{centiseconds}}}";
@@ -959,7 +1191,7 @@ public partial class ContinuousProseViewModel : ObservableObject
 
             results.Add(new KaraokeSentenceResult
             {
-                Index = idx++,
+                Index = item.Index,
                 StartTime = startTime,
                 EndTime = endTime,
                 KaraokeText = sb.ToString(),
@@ -971,10 +1203,14 @@ public partial class ContinuousProseViewModel : ObservableObject
         return results;
     }
 
-    public void ApplyKaraokeToGrid(KaraokeEffectStyle? effect = null, bool fillGaps = true, bool ensureStyle = true)
+    public void ApplyKaraokeToGrid(
+        KaraokeEffectStyle? defaultEffect = null, 
+        bool fillGaps = true, 
+        bool ensureStyle = true,
+        IReadOnlyList<KaraokeSentenceItem>? customItems = null)
     {
-        effect ??= GetAvailableKaraokeEffects()[0];
-        var sentences = GenerateKaraokeSentences(effect, fillGaps);
+        defaultEffect ??= GetAvailableKaraokeEffects()[0];
+        var sentences = GenerateKaraokeSentences(defaultEffect, fillGaps, customItems);
         if (sentences.Count == 0)
         {
             ShowToast(ContinuousProseStrings.NoParagraphsToConvert);
@@ -1009,10 +1245,14 @@ public partial class ContinuousProseViewModel : ObservableObject
         RequestApplySubtitleToMainGrid?.Invoke(sub);
     }
 
-    public string GenerateFullAssContent(KaraokeEffectStyle? effect = null, bool fillGaps = true, bool ensureStyle = true)
+    public string GenerateFullAssContent(
+        KaraokeEffectStyle? defaultEffect = null, 
+        bool fillGaps = true, 
+        bool ensureStyle = true,
+        IReadOnlyList<KaraokeSentenceItem>? customItems = null)
     {
-        effect ??= GetAvailableKaraokeEffects()[0];
-        var sentences = GenerateKaraokeSentences(effect, fillGaps);
+        defaultEffect ??= GetAvailableKaraokeEffects()[0];
+        var sentences = GenerateKaraokeSentences(defaultEffect, fillGaps, customItems);
         var sub = new Subtitle();
         string header = AdvancedSubStationAlpha.DefaultHeader;
 
@@ -1040,7 +1280,12 @@ public partial class ContinuousProseViewModel : ObservableObject
         return assFormat.ToText(sub, "Continuous Prose Karaoke");
     }
 
-    public async Task CopyKaraokeSentencesAsync(KaraokeEffectStyle? effect = null, bool fillGaps = true, bool ensureStyle = true, Window? parentWindow = null)
+    public async Task CopyKaraokeSentencesAsync(
+        KaraokeEffectStyle? defaultEffect = null, 
+        bool fillGaps = true, 
+        bool ensureStyle = true, 
+        Window? parentWindow = null,
+        IReadOnlyList<KaraokeSentenceItem>? customItems = null)
     {
         var targetWindow = parentWindow ?? Window;
         if (targetWindow == null)
@@ -1048,7 +1293,7 @@ public partial class ContinuousProseViewModel : ObservableObject
             return;
         }
 
-        var assContent = GenerateFullAssContent(effect, fillGaps, ensureStyle);
+        var assContent = GenerateFullAssContent(defaultEffect, fillGaps, ensureStyle, customItems);
         await ClipboardHelper.SetTextAsync(targetWindow, assContent);
         ShowToast(ContinuousProseStrings.CopiedToClipboard);
     }

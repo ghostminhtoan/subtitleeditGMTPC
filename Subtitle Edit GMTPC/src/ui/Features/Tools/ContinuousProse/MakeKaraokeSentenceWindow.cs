@@ -19,21 +19,28 @@ namespace Nikse.SubtitleEdit.Features.Tools.ContinuousProse;
 public class MakeKaraokeSentenceWindow : Window
 {
     private readonly ContinuousProseViewModel _vm;
+    private readonly List<KaraokeSentenceItem> _items;
+    private readonly List<ComboBox> _itemComboBoxes = new();
+    private readonly List<CheckBox> _itemCheckBoxes = new();
+
     private readonly ComboBox _cmbTagStyle;
+    private readonly TextBox _txtLineRange;
     private readonly CheckBox _chkFillGaps;
     private readonly CheckBox _chkEnsureAssStyle;
     private readonly TextBlock _txtStats;
     private readonly TextBox _txtPreview;
+    private readonly TabControl _tabControl;
 
     public MakeKaraokeSentenceWindow(ContinuousProseViewModel vm)
     {
         _vm = vm;
+        _items = _vm.GetKaraokeSentenceItems();
 
         Title = ContinuousProseStrings.MakeKaraokeTitle;
-        Width = 840;
-        Height = 560;
-        MinWidth = 650;
-        MinHeight = 450;
+        Width = 920;
+        Height = 640;
+        MinWidth = 720;
+        MinHeight = 500;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         CanResize = true;
         RequestedThemeVariant = ThemeVariant.Dark;
@@ -46,7 +53,7 @@ public class MakeKaraokeSentenceWindow : Window
             {
                 new RowDefinition { Height = GridLength.Auto }, // Header
                 new RowDefinition { Height = GridLength.Auto }, // Options Card
-                new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }, // Preview Card
+                new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }, // Main Tabs (Lines vs Preview)
                 new RowDefinition { Height = GridLength.Auto }, // Bottom Buttons
             }
         };
@@ -54,7 +61,7 @@ public class MakeKaraokeSentenceWindow : Window
         // --- ROW 0: HEADER ---
         var headerPanel = new StackPanel
         {
-            Margin = new Thickness(0, 0, 0, 14),
+            Margin = new Thickness(0, 0, 0, 12),
             Spacing = 4,
         };
 
@@ -79,7 +86,7 @@ public class MakeKaraokeSentenceWindow : Window
         Grid.SetRow(headerPanel, 0);
         rootGrid.Children.Add(headerPanel);
 
-        // --- ROW 1: OPTIONS CARD ---
+        // --- ROW 1: OPTIONS & SCOPE CARD ---
         var optionsCard = new Border
         {
             Background = new SolidColorBrush(Color.Parse("#252526")),
@@ -90,9 +97,9 @@ public class MakeKaraokeSentenceWindow : Window
             Margin = new Thickness(0, 0, 0, 12),
         };
 
-        var optionsPanel = new StackPanel { Spacing = 8 };
+        var optionsPanel = new StackPanel { Spacing = 10 };
 
-        // Tag Style Row
+        // Row 1A: Default Karaoke Effect
         var tagStyleRow = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -106,14 +113,14 @@ public class MakeKaraokeSentenceWindow : Window
             FontWeight = FontWeight.SemiBold,
             Foreground = new SolidColorBrush(Color.Parse("#E4E4E7")),
             VerticalAlignment = VerticalAlignment.Center,
-            Width = 160,
+            Width = 190,
         };
         tagStyleRow.Children.Add(lblTag);
 
         var effects = ContinuousProseViewModel.GetAvailableKaraokeEffects();
         _cmbTagStyle = new ComboBox
         {
-            Width = 440,
+            Width = 460,
             ItemsSource = effects,
             SelectedIndex = 0,
             VerticalAlignment = VerticalAlignment.Center,
@@ -124,42 +131,131 @@ public class MakeKaraokeSentenceWindow : Window
 
         optionsPanel.Children.Add(tagStyleRow);
 
-        // Gap Handling Option
+        // Row 1B: Target Lines & Assign Tools
+        var assignRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        var lblRange = new TextBlock
+        {
+            Text = ContinuousProseStrings.TargetLinesLabel,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = new SolidColorBrush(Color.Parse("#E4E4E7")),
+            VerticalAlignment = VerticalAlignment.Center,
+            Width = 190,
+        };
+        assignRow.Children.Add(lblRange);
+
+        _txtLineRange = new TextBox
+        {
+            Width = 160,
+            PlaceholderText = ContinuousProseStrings.RangePlaceholder,
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = new SolidColorBrush(Color.Parse("#1A1A1A")),
+            Foreground = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.Parse("#333337")),
+            Padding = new Thickness(6, 4),
+        };
+        assignRow.Children.Add(_txtLineRange);
+
+        var btnAssign = UiUtil.MakeButton(ContinuousProseStrings.AssignToLinesButton);
+        btnAssign.Background = new SolidColorBrush(Color.Parse("#0E639C"));
+        btnAssign.Foreground = Brushes.White;
+        btnAssign.Padding = new Thickness(10, 4);
+        btnAssign.Click += (_, _) => OnAssignEffectToLines();
+        assignRow.Children.Add(btnAssign);
+
+        var btnReset = UiUtil.MakeButton(ContinuousProseStrings.ResetLineEffectsButton);
+        btnReset.Padding = new Thickness(10, 4);
+        btnReset.Click += (_, _) => OnResetLineEffects();
+        assignRow.Children.Add(btnReset);
+
+        var btnSelectAll = UiUtil.MakeButton(ContinuousProseStrings.SelectAllLinesButton);
+        btnSelectAll.Padding = new Thickness(8, 4);
+        btnSelectAll.Click += (_, _) => SetAllLinesSelected(true);
+        assignRow.Children.Add(btnSelectAll);
+
+        var btnDeselectAll = UiUtil.MakeButton(ContinuousProseStrings.DeselectAllLinesButton);
+        btnDeselectAll.Padding = new Thickness(8, 4);
+        btnDeselectAll.Click += (_, _) => SetAllLinesSelected(false);
+        assignRow.Children.Add(btnDeselectAll);
+
+        optionsPanel.Children.Add(assignRow);
+
+        // Row 1C: Checkboxes
+        var checkBoxesRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 20,
+            Margin = new Thickness(0, 2, 0, 0),
+        };
+
         _chkFillGaps = new CheckBox
         {
             Content = ContinuousProseStrings.FillGapsCheck,
             IsChecked = true,
-            Margin = new Thickness(0, 2, 0, 0),
         };
         _chkFillGaps.IsCheckedChanged += (_, _) => UpdatePreview();
-        optionsPanel.Children.Add(_chkFillGaps);
+        checkBoxesRow.Children.Add(_chkFillGaps);
 
-        // Ensure ASS Style Option
         _chkEnsureAssStyle = new CheckBox
         {
             Content = ContinuousProseStrings.EnsureAssStyleCheck,
             IsChecked = false,
-            Margin = new Thickness(0, 0, 0, 2),
         };
-        optionsPanel.Children.Add(_chkEnsureAssStyle);
+        checkBoxesRow.Children.Add(_chkEnsureAssStyle);
+
+        optionsPanel.Children.Add(checkBoxesRow);
 
         optionsCard.Child = optionsPanel;
         Grid.SetRow(optionsCard, 1);
         rootGrid.Children.Add(optionsCard);
 
-        // --- ROW 2: PREVIEW CARD ---
-        var previewCard = new Border
+        // --- ROW 2: TABS (LINES LIST VS ASS PREVIEW) ---
+        _tabControl = new TabControl
         {
-            Background = new SolidColorBrush(Color.Parse("#252526")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#333337")),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(14, 10),
-            Margin = new Thickness(0, 0, 0, 14),
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+
+        // TAB 1: LINES LIST
+        var linesTabItem = new TabItem
+        {
+            Header = ContinuousProseStrings.SelectLinesTab,
+            FontSize = 13,
+            FontWeight = FontWeight.SemiBold,
+        };
+
+        var linesScroll = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+        };
+
+        var linesContainer = new StackPanel
+        {
+            Spacing = 4,
+            Margin = new Thickness(0, 6, 8, 6),
+        };
+
+        PopulateLinesList(linesContainer);
+        linesScroll.Content = linesContainer;
+        linesTabItem.Content = linesScroll;
+        _tabControl.Items.Add(linesTabItem);
+
+        // TAB 2: ASS PREVIEW
+        var previewTabItem = new TabItem
+        {
+            Header = ContinuousProseStrings.PreviewTab,
+            FontSize = 13,
+            FontWeight = FontWeight.SemiBold,
         };
 
         var previewPanel = new Grid
         {
+            Margin = new Thickness(0, 6, 0, 0),
             RowDefinitions =
             {
                 new RowDefinition { Height = GridLength.Auto }, // Preview Header / Stats
@@ -189,7 +285,7 @@ public class MakeKaraokeSentenceWindow : Window
 
         _txtStats = new TextBlock
         {
-            Foreground = new SolidColorBrush(Color.Parse("#38BDF8")), // Cyan/Sky blue
+            Foreground = new SolidColorBrush(Color.Parse("#38BDF8")), // Sky blue
             FontSize = 12,
             FontWeight = FontWeight.Medium,
             VerticalAlignment = VerticalAlignment.Center,
@@ -216,9 +312,11 @@ public class MakeKaraokeSentenceWindow : Window
         Grid.SetRow(_txtPreview, 1);
         previewPanel.Children.Add(_txtPreview);
 
-        previewCard.Child = previewPanel;
-        Grid.SetRow(previewCard, 2);
-        rootGrid.Children.Add(previewCard);
+        previewTabItem.Content = previewPanel;
+        _tabControl.Items.Add(previewTabItem);
+
+        Grid.SetRow(_tabControl, 2);
+        rootGrid.Children.Add(_tabControl);
 
         // --- ROW 3: BOTTOM BUTTONS ---
         var buttonPanel = new StackPanel
@@ -273,6 +371,246 @@ public class MakeKaraokeSentenceWindow : Window
         UpdatePreview();
     }
 
+    private void PopulateLinesList(StackPanel container)
+    {
+        container.Children.Clear();
+        _itemComboBoxes.Clear();
+        _itemCheckBoxes.Clear();
+
+        var effects = ContinuousProseViewModel.GetAvailableKaraokeEffects();
+
+        // Create item source for individual line ComboBoxes: Index 0 is [Default], then 22 effects
+        var lineEffectOptions = new List<object> { ContinuousProseStrings.DefaultEffectOption };
+        lineEffectOptions.AddRange(effects);
+
+        for (int i = 0; i < _items.Count; i++)
+        {
+            var item = _items[i];
+            var rowBorder = new Border
+            {
+                Background = new SolidColorBrush(Color.Parse(i % 2 == 0 ? "#252526" : "#202022")),
+                BorderBrush = new SolidColorBrush(Color.Parse("#2D2D30")),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(8, 4),
+            };
+
+            var rowGrid = new Grid
+            {
+                ColumnDefinitions =
+                {
+                    new ColumnDefinition { Width = GridLength.Auto }, // CheckBox
+                    new ColumnDefinition { Width = new GridLength(45) }, // #Index
+                    new ColumnDefinition { Width = new GridLength(170) }, // Time
+                    new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, // PlainText
+                    new ColumnDefinition { Width = new GridLength(300) }, // ComboBox
+                }
+            };
+
+            var chk = new CheckBox
+            {
+                IsChecked = item.IsSelected,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 6, 0),
+            };
+            chk.IsCheckedChanged += (_, _) => item.IsSelected = chk.IsChecked == true;
+            _itemCheckBoxes.Add(chk);
+            Grid.SetColumn(chk, 0);
+            rowGrid.Children.Add(chk);
+
+            var txtIndex = new TextBlock
+            {
+                Text = $"#{item.Index}",
+                Foreground = new SolidColorBrush(Color.Parse("#38BDF8")),
+                FontWeight = FontWeight.Bold,
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Grid.SetColumn(txtIndex, 1);
+            rowGrid.Children.Add(txtIndex);
+
+            var txtTime = new TextBlock
+            {
+                Text = $"{FormatAssTime(item.StartTime)} ➔ {FormatAssTime(item.EndTime)}",
+                Foreground = new SolidColorBrush(Color.Parse("#A1A1AA")),
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 8, 0),
+            };
+            Grid.SetColumn(txtTime, 2);
+            rowGrid.Children.Add(txtTime);
+
+            var txtContent = new TextBlock
+            {
+                Text = item.PlainText,
+                Foreground = new SolidColorBrush(Color.Parse("#E4E4E7")),
+                FontSize = 12,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 10, 0),
+            };
+            Grid.SetColumn(txtContent, 3);
+            rowGrid.Children.Add(txtContent);
+
+            var cmb = new ComboBox
+            {
+                ItemsSource = lineEffectOptions,
+                SelectedIndex = item.CustomEffect == null ? 0 : effects.FindIndex(e => e.Index == item.CustomEffect.Index) + 1,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            StyleWhiteComboBox(cmb);
+
+            int capturedIndex = i;
+            cmb.SelectionChanged += (_, _) =>
+            {
+                if (cmb.SelectedIndex <= 0)
+                {
+                    _items[capturedIndex].CustomEffect = null;
+                }
+                else if (cmb.SelectedIndex - 1 < effects.Count)
+                {
+                    _items[capturedIndex].CustomEffect = effects[cmb.SelectedIndex - 1];
+                }
+                UpdatePreview();
+            };
+
+            _itemComboBoxes.Add(cmb);
+            Grid.SetColumn(cmb, 4);
+            rowGrid.Children.Add(cmb);
+
+            rowBorder.Child = rowGrid;
+            container.Children.Add(rowBorder);
+        }
+    }
+
+    private void SetAllLinesSelected(bool isSelected)
+    {
+        for (int i = 0; i < _items.Count; i++)
+        {
+            _items[i].IsSelected = isSelected;
+            if (i < _itemCheckBoxes.Count)
+            {
+                _itemCheckBoxes[i].IsChecked = isSelected;
+            }
+        }
+    }
+
+    private static HashSet<int> ParseLineRange(string? input, int maxLines)
+    {
+        var result = new HashSet<int>();
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return result;
+        }
+
+        var parts = input.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        foreach (var part in parts)
+        {
+            var trimmed = part.Trim();
+            if (trimmed.Contains('-'))
+            {
+                var rangeParts = trimmed.Split('-');
+                if (rangeParts.Length == 2 &&
+                    int.TryParse(rangeParts[0], out int start) &&
+                    int.TryParse(rangeParts[1], out int end))
+                {
+                    int min = Math.Max(1, Math.Min(start, end));
+                    int max = Math.Min(maxLines, Math.Max(start, end));
+                    for (int i = min; i <= max; i++)
+                    {
+                        result.Add(i);
+                    }
+                }
+            }
+            else if (int.TryParse(trimmed, out int num))
+            {
+                if (num >= 1 && num <= maxLines)
+                {
+                    result.Add(num);
+                }
+            }
+        }
+        return result;
+    }
+
+    private void OnAssignEffectToLines()
+    {
+        var targetIndices = ParseLineRange(_txtLineRange.Text, _items.Count);
+        if (targetIndices.Count == 0)
+        {
+            // If range text is empty, check checked items in list
+            for (int i = 0; i < _items.Count; i++)
+            {
+                if (_items[i].IsSelected)
+                {
+                    targetIndices.Add(_items[i].Index);
+                }
+            }
+        }
+
+        if (targetIndices.Count == 0)
+        {
+            _vm.ShowToast("Vui lòng nhập khoảng dòng (VD: 1-5, 8) hoặc tích chọn các câu trong danh sách!");
+            return;
+        }
+
+        var selectedEffect = GetSelectedEffect();
+        var effects = ContinuousProseViewModel.GetAvailableKaraokeEffects();
+        int effectOptionIndex = effects.FindIndex(e => e.Index == selectedEffect.Index) + 1;
+
+        int count = 0;
+        for (int i = 0; i < _items.Count; i++)
+        {
+            if (targetIndices.Contains(_items[i].Index))
+            {
+                _items[i].CustomEffect = selectedEffect;
+                if (i < _itemComboBoxes.Count && effectOptionIndex > 0)
+                {
+                    _itemComboBoxes[i].SelectedIndex = effectOptionIndex;
+                }
+                count++;
+            }
+        }
+
+        UpdatePreview();
+        _vm.ShowToast(ContinuousProseStrings.LineAssignedToast(count));
+    }
+
+    private void OnResetLineEffects()
+    {
+        var targetIndices = ParseLineRange(_txtLineRange.Text, _items.Count);
+        if (targetIndices.Count == 0)
+        {
+            for (int i = 0; i < _items.Count; i++)
+            {
+                if (_items[i].IsSelected)
+                {
+                    targetIndices.Add(_items[i].Index);
+                }
+            }
+        }
+
+        // If still empty, reset all lines
+        bool resetAll = targetIndices.Count == 0;
+        int count = 0;
+        for (int i = 0; i < _items.Count; i++)
+        {
+            if (resetAll || targetIndices.Contains(_items[i].Index))
+            {
+                _items[i].CustomEffect = null;
+                if (i < _itemComboBoxes.Count)
+                {
+                    _itemComboBoxes[i].SelectedIndex = 0;
+                }
+                count++;
+            }
+        }
+
+        UpdatePreview();
+        _vm.ShowToast(ContinuousProseStrings.LineResetToast(count));
+    }
+
     private KaraokeEffectStyle GetSelectedEffect()
     {
         if (_cmbTagStyle.SelectedItem is KaraokeEffectStyle eff)
@@ -305,9 +643,9 @@ public class MakeKaraokeSentenceWindow : Window
 
     private void UpdatePreview()
     {
-        var effect = GetSelectedEffect();
+        var defaultEffect = GetSelectedEffect();
         var fillGaps = _chkFillGaps.IsChecked == true;
-        var sentences = _vm.GenerateKaraokeSentences(effect, fillGaps);
+        var sentences = _vm.GenerateKaraokeSentences(defaultEffect, fillGaps, _items);
 
         if (sentences.Count == 0)
         {
@@ -342,21 +680,21 @@ public class MakeKaraokeSentenceWindow : Window
 
     private void OnApply()
     {
-        var effect = GetSelectedEffect();
+        var defaultEffect = GetSelectedEffect();
         var fillGaps = _chkFillGaps.IsChecked == true;
         var ensureStyle = _chkEnsureAssStyle.IsChecked == true;
 
-        _vm.ApplyKaraokeToGrid(effect, fillGaps, ensureStyle);
-        _vm.ShowToast(ContinuousProseStrings.KaraokeAppliedSuccess(_vm.Paragraphs.Count));
+        _vm.ApplyKaraokeToGrid(defaultEffect, fillGaps, ensureStyle, _items);
+        _vm.ShowToast(ContinuousProseStrings.KaraokeAppliedSuccess(_items.Count));
     }
 
     private async Task OnCopy()
     {
-        var effect = GetSelectedEffect();
+        var defaultEffect = GetSelectedEffect();
         var fillGaps = _chkFillGaps.IsChecked == true;
         var ensureStyle = _chkEnsureAssStyle.IsChecked == true;
 
-        await _vm.CopyKaraokeSentencesAsync(effect, fillGaps, ensureStyle, this);
+        await _vm.CopyKaraokeSentencesAsync(defaultEffect, fillGaps, ensureStyle, this, _items);
     }
 
     private async Task OnExport()
@@ -380,11 +718,11 @@ public class MakeKaraokeSentenceWindow : Window
 
         if (file != null)
         {
-            var effect = GetSelectedEffect();
+            var defaultEffect = GetSelectedEffect();
             var fillGaps = _chkFillGaps.IsChecked == true;
             var ensureStyle = _chkEnsureAssStyle.IsChecked == true;
 
-            var content = _vm.GenerateFullAssContent(effect, fillGaps, ensureStyle);
+            var content = _vm.GenerateFullAssContent(defaultEffect, fillGaps, ensureStyle, _items);
             var savePath = file.Path.LocalPath;
             await File.WriteAllTextAsync(savePath, content, Encoding.UTF8);
 
