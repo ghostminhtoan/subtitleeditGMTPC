@@ -81,6 +81,8 @@ public partial class ContinuousProseViewModel : ObservableObject
     public ObservableCollection<SubtitleLineViewModel>? SubtitlesSource { get; private set; }
     public Action<SubtitleLineViewModel>? RequestJumpToLine { get; set; }
     public Action<Subtitle>? RequestApplySubtitleToMainGrid { get; set; }
+    public Action? RequestUndo { get; set; }
+    public Action? RequestRedo { get; set; }
 
     // Punctuation break options
     [ObservableProperty] private bool _breakOnDot = true;

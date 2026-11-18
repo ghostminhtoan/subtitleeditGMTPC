@@ -236,6 +236,16 @@ public class MakeKaraokeSentenceWindow : Window
         btnApply.Padding = new Thickness(14, 6);
         buttonPanel.Children.Add(btnApply);
 
+        var btnUndo = UiUtil.MakeButton("↩ " + ContinuousProseStrings.UndoButton);
+        btnUndo.Click += (_, _) => _vm.RequestUndo?.Invoke();
+        btnUndo.Padding = new Thickness(12, 6);
+        buttonPanel.Children.Add(btnUndo);
+
+        var btnRedo = UiUtil.MakeButton("↪ " + ContinuousProseStrings.RedoButton);
+        btnRedo.Click += (_, _) => _vm.RequestRedo?.Invoke();
+        btnRedo.Padding = new Thickness(12, 6);
+        buttonPanel.Children.Add(btnRedo);
+
         var btnCopy = UiUtil.MakeButton(ContinuousProseStrings.CopyKaraokeButton);
         btnCopy.Click += async (_, _) => await OnCopy();
         btnCopy.Padding = new Thickness(12, 6);
@@ -256,6 +266,10 @@ public class MakeKaraokeSentenceWindow : Window
 
         Content = rootGrid;
 
+        Action onRebuildUi = () => Avalonia.Threading.Dispatcher.UIThread.Post(UpdatePreview);
+        _vm.OnRequestRebuildUi += onRebuildUi;
+        Closed += (_, _) => _vm.OnRequestRebuildUi -= onRebuildUi;
+
         UpdatePreview();
     }
 
@@ -274,6 +288,19 @@ public class MakeKaraokeSentenceWindow : Window
         }
 
         return list[0];
+    }
+
+    private static string FormatAssTime(TimeSpan ts)
+    {
+        var fragment = (int)Math.Round(ts.Milliseconds / 10.0, MidpointRounding.AwayFromZero);
+        if (fragment >= 100)
+        {
+            ts = new TimeSpan(ts.Days, ts.Hours, ts.Minutes, ts.Seconds, 0).Add(TimeSpan.FromSeconds(1));
+            fragment = 0;
+        }
+
+        int totalHours = ts.Days * 24 + ts.Hours;
+        return $"{totalHours}:{ts.Minutes:D2}:{ts.Seconds:D2}.{fragment:D2}";
     }
 
     private void UpdatePreview()
@@ -299,18 +326,15 @@ public class MakeKaraokeSentenceWindow : Window
         _txtStats.Text = ContinuousProseStrings.KaraokeStats(sentences.Count, totalWords, totalDuration);
 
         var sb = new StringBuilder();
-        int previewCount = Math.Min(sentences.Count, 12);
-        for (int i = 0; i < previewCount; i++)
+        for (int i = 0; i < sentences.Count; i++)
         {
             var s = sentences[i];
-            sb.AppendLine($"[{s.Index}] {s.StartTime:hh\\:mm\\:ss\\.fff} ➔ {s.EndTime:hh\\:mm\\:ss\\.fff} ({s.WordCount} words)");
-            sb.AppendLine(s.KaraokeText);
-            sb.AppendLine();
-        }
-
-        if (sentences.Count > previewCount)
-        {
-            sb.AppendLine($"... (+{sentences.Count - previewCount} more sentences)");
+            sb.Append("Dialogue: 0,")
+              .Append(FormatAssTime(s.StartTime))
+              .Append(',')
+              .Append(FormatAssTime(s.EndTime))
+              .Append(",Default,,0,0,0,,")
+              .AppendLine(s.KaraokeText);
         }
 
         _txtPreview.Text = sb.ToString();
@@ -323,7 +347,7 @@ public class MakeKaraokeSentenceWindow : Window
         var ensureStyle = _chkEnsureAssStyle.IsChecked == true;
 
         _vm.ApplyKaraokeToGrid(effect, fillGaps, ensureStyle);
-        Close();
+        _vm.ShowToast(ContinuousProseStrings.KaraokeAppliedSuccess(_vm.Paragraphs.Count));
     }
 
     private async Task OnCopy()

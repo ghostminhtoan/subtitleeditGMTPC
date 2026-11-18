@@ -99,6 +99,8 @@ public static class ContinuousProseStrings
         : "Set contrasting Karaoke colors in ASS Style (Secondary -> Primary)";
     public static string PreviewLabel => IsVietnamese ? "Xem trước các câu Karaoke mẫu:" : "Preview generated sentences:";
     public static string ApplyToGridButton => IsVietnamese ? "Áp dụng vào Subtitle Grid" : "Apply to Subtitle Grid";
+    public static string UndoButton => IsVietnamese ? "Hoàn tác" : "Undo";
+    public static string RedoButton => IsVietnamese ? "Làm lại" : "Redo";
     public static string CopyKaraokeButton => IsVietnamese ? "Sao chép mã Karaoke" : "Copy ASS Text";
     public static string ExportAssButton => IsVietnamese ? "Xuất file .ass..." : "Export .ass File...";
     public static string CloseButton => IsVietnamese ? "Đóng" : "Close";

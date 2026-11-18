@@ -29,6 +29,7 @@ public partial class ContinuousProseWindow : Window
     private readonly TextBlock _toastText;
     private CancellationTokenSource? _toastCts;
     private bool _isRendering;
+    private MakeKaraokeSentenceWindow? _karaokeDialog;
 
     public ContinuousProseWindow(ContinuousProseViewModel vm)
     {
@@ -46,7 +47,11 @@ public partial class ContinuousProseWindow : Window
         RequestedThemeVariant = ThemeVariant.Dark;
         Background = new SolidColorBrush(Color.Parse("#1E1E1E"));
 
-        Closed += (_, _) => vm.Cleanup();
+        Closed += (_, _) =>
+        {
+            _karaokeDialog?.Close();
+            vm.Cleanup();
+        };
 
         var rootGrid = new Grid
         {
@@ -613,8 +618,15 @@ public partial class ContinuousProseWindow : Window
             return;
         }
 
-        var dlg = new MakeKaraokeSentenceWindow(_vm);
-        dlg.ShowDialog(this);
+        if (_karaokeDialog != null)
+        {
+            _karaokeDialog.Activate();
+            return;
+        }
+
+        _karaokeDialog = new MakeKaraokeSentenceWindow(_vm);
+        _karaokeDialog.Closed += (_, _) => _karaokeDialog = null;
+        _karaokeDialog.Show(this);
     }
 
     private static void StyleWhiteComboBox(ComboBox cb)

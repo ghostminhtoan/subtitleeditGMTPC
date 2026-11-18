@@ -11793,6 +11793,8 @@ public partial class MainViewModel :
                         ShowStatus(ContinuousProseStrings.KaraokeAppliedSuccess(newSubtitle.Paragraphs.Count));
                     });
                 };
+                vm.RequestUndo = () => Dispatcher.UIThread.Post(PerformUndo);
+                vm.RequestRedo = () => Dispatcher.UIThread.Post(PerformRedo);
                 window.Closed += (_, _) =>
                 {
                     if (_continuousProseViewModel == vm)
