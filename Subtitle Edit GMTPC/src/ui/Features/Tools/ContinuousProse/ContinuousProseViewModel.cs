@@ -130,8 +130,56 @@ public partial class ContinuousProseViewModel : ObservableObject
     public ObservableCollection<SubtitleLineViewModel>? SubtitlesSource { get; private set; }
     public Action<SubtitleLineViewModel>? RequestJumpToLine { get; set; }
     public Action<Subtitle>? RequestApplySubtitleToMainGrid { get; set; }
+    public Action<KaraokeSentenceItem, string>? RequestPreviewOnVideoPlayer { get; set; }
+    public Action? RequestRefreshVideoPreview { get; set; }
     public Action? RequestUndo { get; set; }
     public Action? RequestRedo { get; set; }
+
+    private readonly Dictionary<int, string> _backupLinesText = new();
+
+    public void BackupOriginalSubtitleLines()
+    {
+        _backupLinesText.Clear();
+        if (SubtitlesSource == null) return;
+        for (int i = 0; i < SubtitlesSource.Count; i++)
+        {
+            _backupLinesText[i] = SubtitlesSource[i].Text;
+        }
+    }
+
+    public void RestoreOriginalSubtitleLines()
+    {
+        if (SubtitlesSource == null || _backupLinesText.Count == 0) return;
+        bool changed = false;
+        for (int i = 0; i < SubtitlesSource.Count; i++)
+        {
+            if (_backupLinesText.TryGetValue(i, out var text) && SubtitlesSource[i].Text != text)
+            {
+                SubtitlesSource[i].Text = text;
+                changed = true;
+            }
+        }
+        if (changed)
+        {
+            RequestRefreshVideoPreview?.Invoke();
+        }
+    }
+
+    public KaraokeSentenceResult GenerateKaraokeSentenceForItem(KaraokeSentenceItem item, KaraokeEffectStyle effect, bool fillGaps)
+    {
+        var singleList = new List<KaraokeSentenceItem> { item };
+        var oldEff = item.CustomEffect;
+        item.CustomEffect = effect;
+        try
+        {
+            var list = GenerateKaraokeSentences(effect, fillGaps, singleList);
+            return list.Count > 0 ? list[0] : new KaraokeSentenceResult();
+        }
+        finally
+        {
+            item.CustomEffect = oldEff;
+        }
+    }
 
     // Punctuation break options
     [ObservableProperty] private bool _breakOnDot = true;

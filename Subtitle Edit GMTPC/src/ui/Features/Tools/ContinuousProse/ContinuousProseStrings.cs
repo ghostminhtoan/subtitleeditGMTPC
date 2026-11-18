@@ -143,6 +143,15 @@ public static class ContinuousProseStrings
     public static string LineResetToast(int count) => IsVietnamese
         ? $"Đã đặt lại {count} câu về hiệu ứng mặc định!"
         : $"Reset {count} sentences to default effect!";
+    public static string PreviewEffectCheck => IsVietnamese
+        ? "Xem trước hiệu ứng Karaoke (khi rê chuột vào ComboBox 2s)"
+        : "Preview karaoke effect style (hover 2s on ComboBox)";
+    public static string PreviewLineLabel => IsVietnamese ? "Dòng xem trước:" : "Preview line:";
+    public static string HoverPreviewTitle(int lineIndex, string effectName) => IsVietnamese
+        ? $"✨ Xem trước dòng #{lineIndex} - {effectName}:"
+        : $"✨ Preview Line #{lineIndex} - {effectName}:";
+    public static string PlayOnVideoButton => IsVietnamese ? "▶ Phát lại trên Video" : "▶ Replay on Video";
+    public static string ClosePreviewButton => IsVietnamese ? "✖ Đóng" : "✖ Close";
     public static string GapHandlingLabel => IsVietnamese ? "Xử lý khoảng cách giữa các từ:" : "Word transition & gap handling:";
     public static string FillGapsCheck => IsVietnamese
         ? "Kéo dài thời lượng từ trước đến đầu từ sau (quét mượt liên tục, không ngắt quãng)"

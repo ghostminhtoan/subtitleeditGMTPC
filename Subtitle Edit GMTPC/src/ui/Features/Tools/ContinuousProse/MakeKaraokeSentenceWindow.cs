@@ -12,6 +12,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Nikse.SubtitleEdit.Logic;
 
 namespace Nikse.SubtitleEdit.Features.Tools.ContinuousProse;
@@ -24,6 +25,8 @@ public class MakeKaraokeSentenceWindow : Window
     private readonly List<CheckBox> _itemCheckBoxes = new();
 
     private readonly ComboBox _cmbTagStyle;
+    private readonly ComboBox _cmbPreviewLine;
+    private readonly CheckBox _chkPreviewEffect;
     private readonly TextBox _txtLineRange;
     private readonly CheckBox _chkFillGaps;
     private readonly CheckBox _chkEnsureAssStyle;
@@ -31,20 +34,35 @@ public class MakeKaraokeSentenceWindow : Window
     private readonly TextBox _txtPreview;
     private readonly TabControl _tabControl;
 
+    // Hover Preview UI controls
+    private readonly Border _previewEffectCard;
+    private readonly TextBlock _txtHoverTitle;
+    private readonly TextBox _txtHoverDialogue;
+    private readonly DispatcherTimer _hoverTimer;
+    private bool _isHoveringOnCombo;
+    private bool _hasApplied;
+
     public MakeKaraokeSentenceWindow(ContinuousProseViewModel vm)
     {
         _vm = vm;
         _items = _vm.GetKaraokeSentenceItems();
+        _vm.BackupOriginalSubtitleLines();
 
         Title = ContinuousProseStrings.MakeKaraokeTitle;
-        Width = 920;
-        Height = 640;
-        MinWidth = 720;
-        MinHeight = 500;
+        Width = 940;
+        Height = 670;
+        MinWidth = 740;
+        MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         CanResize = true;
         RequestedThemeVariant = ThemeVariant.Dark;
         Background = new SolidColorBrush(Color.Parse("#1E1E1E"));
+
+        _hoverTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(2),
+        };
+        _hoverTimer.Tick += OnHoverTimerTick;
 
         var rootGrid = new Grid
         {
@@ -53,6 +71,7 @@ public class MakeKaraokeSentenceWindow : Window
             {
                 new RowDefinition { Height = GridLength.Auto }, // Header
                 new RowDefinition { Height = GridLength.Auto }, // Options Card
+                new RowDefinition { Height = GridLength.Auto }, // Live Hover Preview Card
                 new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }, // Main Tabs (Lines vs Preview)
                 new RowDefinition { Height = GridLength.Auto }, // Bottom Buttons
             }
@@ -61,7 +80,7 @@ public class MakeKaraokeSentenceWindow : Window
         // --- ROW 0: HEADER ---
         var headerPanel = new StackPanel
         {
-            Margin = new Thickness(0, 0, 0, 12),
+            Margin = new Thickness(0, 0, 0, 10),
             Spacing = 4,
         };
 
@@ -94,10 +113,10 @@ public class MakeKaraokeSentenceWindow : Window
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(14, 10),
-            Margin = new Thickness(0, 0, 0, 12),
+            Margin = new Thickness(0, 0, 0, 10),
         };
 
-        var optionsPanel = new StackPanel { Spacing = 10 };
+        var optionsPanel = new StackPanel { Spacing = 8 };
 
         // Row 1A: Default Karaoke Effect
         var tagStyleRow = new StackPanel
@@ -126,12 +145,79 @@ public class MakeKaraokeSentenceWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
         };
         StyleWhiteComboBox(_cmbTagStyle);
-        _cmbTagStyle.SelectionChanged += (_, _) => UpdatePreview();
+
+        _cmbTagStyle.PointerEntered += (_, _) => OnComboBoxPointerEntered();
+        _cmbTagStyle.PointerExited += (_, _) => OnComboBoxPointerExited();
+        _cmbTagStyle.DropDownOpened += (_, _) => OnComboBoxDropDownOpened();
+        _cmbTagStyle.DropDownClosed += (_, _) => OnComboBoxDropDownClosed();
+        _cmbTagStyle.SelectionChanged += (_, _) => OnComboBoxSelectionChanged();
         tagStyleRow.Children.Add(_cmbTagStyle);
 
         optionsPanel.Children.Add(tagStyleRow);
 
-        // Row 1B: Target Lines & Assign Tools
+        // Row 1B: Preview Checkbox & Target Preview Line Selector
+        var previewControlRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        _chkPreviewEffect = new CheckBox
+        {
+            Content = ContinuousProseStrings.PreviewEffectCheck,
+            IsChecked = true,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _chkPreviewEffect.IsCheckedChanged += (_, _) =>
+        {
+            if (_chkPreviewEffect.IsChecked != true)
+            {
+                _hoverTimer.Stop();
+                if (_previewEffectCard != null)
+                {
+                    _previewEffectCard.IsVisible = false;
+                }
+            }
+        };
+        previewControlRow.Children.Add(_chkPreviewEffect);
+
+        var lblPreviewLine = new TextBlock
+        {
+            Text = ContinuousProseStrings.PreviewLineLabel,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = new SolidColorBrush(Color.Parse("#E4E4E7")),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(10, 0, 0, 0),
+        };
+        previewControlRow.Children.Add(lblPreviewLine);
+
+        var previewLineOptions = _items.Select(it =>
+        {
+            var text = it.PlainText.Length > 26 ? it.PlainText[..26] + "..." : it.PlainText;
+            return $"#{it.Index} [{FormatAssTime(it.StartTime)}]: {text}";
+        }).ToList();
+
+        _cmbPreviewLine = new ComboBox
+        {
+            Width = 260,
+            ItemsSource = previewLineOptions,
+            SelectedIndex = 0,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        StyleWhiteComboBox(_cmbPreviewLine);
+        _cmbPreviewLine.SelectionChanged += (_, _) =>
+        {
+            if (_chkPreviewEffect.IsChecked == true && _previewEffectCard != null && _previewEffectCard.IsVisible)
+            {
+                TriggerHoverEffectPreview();
+            }
+        };
+        previewControlRow.Children.Add(_cmbPreviewLine);
+
+        optionsPanel.Children.Add(previewControlRow);
+
+        // Row 1C: Target Lines & Assign Tools
         var assignRow = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -185,7 +271,7 @@ public class MakeKaraokeSentenceWindow : Window
 
         optionsPanel.Children.Add(assignRow);
 
-        // Row 1C: Checkboxes
+        // Row 1D: Gap Handling & Style Checkboxes
         var checkBoxesRow = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -214,10 +300,95 @@ public class MakeKaraokeSentenceWindow : Window
         Grid.SetRow(optionsCard, 1);
         rootGrid.Children.Add(optionsCard);
 
-        // --- ROW 2: TABS (LINES LIST VS ASS PREVIEW) ---
+        // --- ROW 2: LIVE HOVER PREVIEW CARD (SHOWS RENDERED KARAOKE EFFECT) ---
+        _previewEffectCard = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#161B22")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#0E639C")),
+            BorderThickness = new Thickness(1.5),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(12, 8),
+            Margin = new Thickness(0, 0, 0, 10),
+            IsVisible = false,
+        };
+
+        var previewCardLayout = new Grid
+        {
+            RowDefinitions =
+            {
+                new RowDefinition { Height = GridLength.Auto }, // Title + Buttons
+                new RowDefinition { Height = GridLength.Auto }, // ASS Dialogue TextBox
+            }
+        };
+
+        var previewCardHeader = new Grid
+        {
+            Margin = new Thickness(0, 0, 0, 6),
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                new ColumnDefinition { Width = GridLength.Auto },
+            }
+        };
+
+        _txtHoverTitle = new TextBlock
+        {
+            FontSize = 12,
+            FontWeight = FontWeight.Bold,
+            Foreground = new SolidColorBrush(Color.Parse("#38BDF8")),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(_txtHoverTitle, 0);
+        previewCardHeader.Children.Add(_txtHoverTitle);
+
+        var previewActions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+        };
+
+        var btnReplayVideo = UiUtil.MakeButton(ContinuousProseStrings.PlayOnVideoButton);
+        btnReplayVideo.Background = new SolidColorBrush(Color.Parse("#238636"));
+        btnReplayVideo.Foreground = Brushes.White;
+        btnReplayVideo.Padding = new Thickness(8, 3);
+        btnReplayVideo.Click += (_, _) => ReplayPreviewOnVideo();
+        previewActions.Children.Add(btnReplayVideo);
+
+        var btnClosePreview = UiUtil.MakeButton(ContinuousProseStrings.ClosePreviewButton);
+        btnClosePreview.Padding = new Thickness(8, 3);
+        btnClosePreview.Click += (_, _) => _previewEffectCard.IsVisible = false;
+        previewActions.Children.Add(btnClosePreview);
+
+        Grid.SetColumn(previewActions, 1);
+        previewCardHeader.Children.Add(previewActions);
+
+        Grid.SetRow(previewCardHeader, 0);
+        previewCardLayout.Children.Add(previewCardHeader);
+
+        _txtHoverDialogue = new TextBox
+        {
+            IsReadOnly = true,
+            FontFamily = new FontFamily("Consolas, Courier New, monospace"),
+            FontSize = 12,
+            AcceptsReturn = false,
+            TextWrapping = TextWrapping.Wrap,
+            Background = new SolidColorBrush(Color.Parse("#0D1117")),
+            Foreground = new SolidColorBrush(Color.Parse("#7EE787")), // Terminal Green
+            BorderBrush = new SolidColorBrush(Color.Parse("#30363D")),
+            Padding = new Thickness(6, 4),
+            MaxHeight = 70,
+        };
+        Grid.SetRow(_txtHoverDialogue, 1);
+        previewCardLayout.Children.Add(_txtHoverDialogue);
+
+        _previewEffectCard.Child = previewCardLayout;
+        Grid.SetRow(_previewEffectCard, 2);
+        rootGrid.Children.Add(_previewEffectCard);
+
+        // --- ROW 3: TABS (LINES LIST VS ASS PREVIEW) ---
         _tabControl = new TabControl
         {
-            Margin = new Thickness(0, 0, 0, 12),
+            Margin = new Thickness(0, 0, 0, 10),
         };
 
         // TAB 1: LINES LIST
@@ -315,10 +486,10 @@ public class MakeKaraokeSentenceWindow : Window
         previewTabItem.Content = previewPanel;
         _tabControl.Items.Add(previewTabItem);
 
-        Grid.SetRow(_tabControl, 2);
+        Grid.SetRow(_tabControl, 3);
         rootGrid.Children.Add(_tabControl);
 
-        // --- ROW 3: BOTTOM BUTTONS ---
+        // --- ROW 4: BOTTOM BUTTONS ---
         var buttonPanel = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -359,16 +530,126 @@ public class MakeKaraokeSentenceWindow : Window
         btnClose.Padding = new Thickness(12, 6);
         buttonPanel.Children.Add(btnClose);
 
-        Grid.SetRow(buttonPanel, 3);
+        Grid.SetRow(buttonPanel, 4);
         rootGrid.Children.Add(buttonPanel);
 
         Content = rootGrid;
 
         Action onRebuildUi = () => Avalonia.Threading.Dispatcher.UIThread.Post(UpdatePreview);
         _vm.OnRequestRebuildUi += onRebuildUi;
-        Closed += (_, _) => _vm.OnRequestRebuildUi -= onRebuildUi;
+        Closed += (_, _) =>
+        {
+            _hoverTimer.Stop();
+            _vm.OnRequestRebuildUi -= onRebuildUi;
+            if (!_hasApplied)
+            {
+                _vm.RestoreOriginalSubtitleLines();
+            }
+        };
 
         UpdatePreview();
+    }
+
+    private void OnComboBoxPointerEntered()
+    {
+        _isHoveringOnCombo = true;
+        StartHoverTimer();
+    }
+
+    private void OnComboBoxPointerExited()
+    {
+        _isHoveringOnCombo = false;
+        if (!_cmbTagStyle.IsDropDownOpen)
+        {
+            _hoverTimer.Stop();
+        }
+    }
+
+    private void OnComboBoxDropDownOpened()
+    {
+        _hoverTimer.Stop();
+    }
+
+    private void OnComboBoxDropDownClosed()
+    {
+        if (_chkPreviewEffect.IsChecked == true)
+        {
+            StartHoverTimer();
+        }
+    }
+
+    private void OnComboBoxSelectionChanged()
+    {
+        UpdatePreview();
+        if (_chkPreviewEffect.IsChecked == true && _isHoveringOnCombo)
+        {
+            StartHoverTimer();
+        }
+    }
+
+    private void StartHoverTimer()
+    {
+        if (_chkPreviewEffect.IsChecked != true)
+        {
+            return;
+        }
+
+        _hoverTimer.Stop();
+        _hoverTimer.Start();
+    }
+
+    private void OnHoverTimerTick(object? sender, EventArgs e)
+    {
+        _hoverTimer.Stop();
+        TriggerHoverEffectPreview();
+    }
+
+    private void TriggerHoverEffectPreview()
+    {
+        if (_chkPreviewEffect.IsChecked != true || _items.Count == 0)
+        {
+            return;
+        }
+
+        var effect = GetSelectedEffect();
+        int targetIdx = _cmbPreviewLine.SelectedIndex;
+        if (targetIdx < 0 || targetIdx >= _items.Count)
+        {
+            targetIdx = 0;
+        }
+
+        var targetItem = _items[targetIdx];
+        var sentence = _vm.GenerateKaraokeSentenceForItem(targetItem, effect, _chkFillGaps.IsChecked == true);
+
+        // Update in-window hover preview box
+        _txtHoverTitle.Text = ContinuousProseStrings.HoverPreviewTitle(targetItem.Index, effect.DisplayName);
+        _txtHoverDialogue.Text = $"Dialogue: 0,{FormatAssTime(targetItem.StartTime)},{FormatAssTime(targetItem.EndTime)},Default,,0,0,0,,{sentence.KaraokeText}";
+        _previewEffectCard.IsVisible = true;
+
+        // Play/preview on video player if available
+        _vm.RequestPreviewOnVideoPlayer?.Invoke(targetItem, sentence.KaraokeText);
+
+        _vm.ShowToast($"Preview #{targetItem.Index}: {effect.DisplayName}");
+    }
+
+    private void ReplayPreviewOnVideo()
+    {
+        if (_items.Count == 0)
+        {
+            return;
+        }
+
+        var effect = GetSelectedEffect();
+        int targetIdx = _cmbPreviewLine.SelectedIndex;
+        if (targetIdx < 0 || targetIdx >= _items.Count)
+        {
+            targetIdx = 0;
+        }
+
+        var targetItem = _items[targetIdx];
+        var sentence = _vm.GenerateKaraokeSentenceForItem(targetItem, effect, _chkFillGaps.IsChecked == true);
+
+        _vm.RequestPreviewOnVideoPlayer?.Invoke(targetItem, sentence.KaraokeText);
     }
 
     private void PopulateLinesList(StackPanel container)
@@ -379,13 +660,14 @@ public class MakeKaraokeSentenceWindow : Window
 
         var effects = ContinuousProseViewModel.GetAvailableKaraokeEffects();
 
-        // Create item source for individual line ComboBoxes: Index 0 is [Default], then 22 effects
         var lineEffectOptions = new List<object> { ContinuousProseStrings.DefaultEffectOption };
         lineEffectOptions.AddRange(effects);
 
         for (int i = 0; i < _items.Count; i++)
         {
             var item = _items[i];
+            int capturedIndex = i;
+
             var rowBorder = new Border
             {
                 Background = new SolidColorBrush(Color.Parse(i % 2 == 0 ? "#252526" : "#202022")),
@@ -461,7 +743,6 @@ public class MakeKaraokeSentenceWindow : Window
             };
             StyleWhiteComboBox(cmb);
 
-            int capturedIndex = i;
             cmb.SelectionChanged += (_, _) =>
             {
                 if (cmb.SelectedIndex <= 0)
@@ -478,6 +759,19 @@ public class MakeKaraokeSentenceWindow : Window
             _itemComboBoxes.Add(cmb);
             Grid.SetColumn(cmb, 4);
             rowGrid.Children.Add(cmb);
+
+            // Clicking any row syncs the Preview Line Selector
+            rowBorder.PointerPressed += (_, _) =>
+            {
+                if (capturedIndex >= 0 && capturedIndex < _items.Count)
+                {
+                    _cmbPreviewLine.SelectedIndex = capturedIndex;
+                    if (_chkPreviewEffect.IsChecked == true && _previewEffectCard.IsVisible)
+                    {
+                        TriggerHoverEffectPreview();
+                    }
+                }
+            };
 
             rowBorder.Child = rowGrid;
             container.Children.Add(rowBorder);
@@ -539,7 +833,6 @@ public class MakeKaraokeSentenceWindow : Window
         var targetIndices = ParseLineRange(_txtLineRange.Text, _items.Count);
         if (targetIndices.Count == 0)
         {
-            // If range text is empty, check checked items in list
             for (int i = 0; i < _items.Count; i++)
             {
                 if (_items[i].IsSelected)
@@ -591,7 +884,6 @@ public class MakeKaraokeSentenceWindow : Window
             }
         }
 
-        // If still empty, reset all lines
         bool resetAll = targetIndices.Count == 0;
         int count = 0;
         for (int i = 0; i < _items.Count; i++)
@@ -680,6 +972,7 @@ public class MakeKaraokeSentenceWindow : Window
 
     private void OnApply()
     {
+        _hasApplied = true;
         var defaultEffect = GetSelectedEffect();
         var fillGaps = _chkFillGaps.IsChecked == true;
         var ensureStyle = _chkEnsureAssStyle.IsChecked == true;

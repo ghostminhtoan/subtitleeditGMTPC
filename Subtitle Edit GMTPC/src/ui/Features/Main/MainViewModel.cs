@@ -11795,6 +11795,31 @@ public partial class MainViewModel :
                 };
                 vm.RequestUndo = () => Dispatcher.UIThread.Post(PerformUndo);
                 vm.RequestRedo = () => Dispatcher.UIThread.Post(PerformRedo);
+                vm.RequestPreviewOnVideoPlayer = (item, karaokeText) =>
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        var vp = GetVideoPlayerControl();
+                        if (vp?.VideoPlayer == null)
+                        {
+                            return;
+                        }
+
+                        var line = Subtitles.FirstOrDefault(l =>
+                            Math.Abs((l.StartTime - item.StartTime).TotalMilliseconds) < 50 &&
+                            Math.Abs((l.EndTime - item.EndTime).TotalMilliseconds) < 50)
+                            ?? Subtitles.ElementAtOrDefault(item.Index - 1);
+
+                        if (line != null)
+                        {
+                            line.Text = karaokeText;
+                            RefreshSubtitlePreview();
+                            SeekVideoPlayer(vp, item.StartTime.TotalSeconds);
+                            PlayVideo(vp);
+                        }
+                    });
+                };
+                vm.RequestRefreshVideoPreview = () => Dispatcher.UIThread.Post(RefreshSubtitlePreview);
                 window.Closed += (_, _) =>
                 {
                     if (_continuousProseViewModel == vm)
