@@ -11805,14 +11805,30 @@ public partial class MainViewModel :
                             return;
                         }
 
-                        var line = Subtitles.FirstOrDefault(l =>
-                            Math.Abs((l.StartTime - item.StartTime).TotalMilliseconds) < 50 &&
-                            Math.Abs((l.EndTime - item.EndTime).TotalMilliseconds) < 50)
+                        // Khôi phục các dòng trước đó về trạng thái nguyên bản trước khi preview câu mới
+                        vm.RestoreOriginalSubtitleLines();
+
+                        var firstTokenLine = item.Tokens.Count > 0 ? item.Tokens[0].Line : null;
+                        var firstLine = (firstTokenLine != null ? Subtitles.FirstOrDefault(l => ReferenceEquals(l, firstTokenLine)) : null)
+                            ?? Subtitles.FirstOrDefault(l => Math.Abs((l.StartTime - item.StartTime).TotalMilliseconds) < 50)
                             ?? Subtitles.ElementAtOrDefault(item.Index - 1);
 
-                        if (line != null)
+                        if (firstLine != null)
                         {
-                            line.Text = karaokeText;
+                            if (item.Tokens.Count > 1)
+                            {
+                                var otherLines = item.Tokens.Skip(1).Select(t => t.Line).Distinct();
+                                foreach (var ol in otherLines)
+                                {
+                                    if (!ReferenceEquals(ol, firstLine))
+                                    {
+                                        ol.Text = string.Empty;
+                                    }
+                                }
+                            }
+
+                            firstLine.EndTime = item.EndTime;
+                            firstLine.Text = karaokeText;
                             RefreshSubtitlePreview();
                             SeekVideoPlayer(vp, item.StartTime.TotalSeconds);
                             PlayVideo(vp);

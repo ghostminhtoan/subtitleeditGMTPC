@@ -45,6 +45,7 @@ public class MakeKaraokeSentenceWindow : Window
     public MakeKaraokeSentenceWindow(ContinuousProseViewModel vm)
     {
         _vm = vm;
+        _vm.IsSuspendedForPreview = true;
         _items = _vm.GetKaraokeSentenceItems();
         _vm.BackupOriginalSubtitleLines();
 
@@ -541,6 +542,7 @@ public class MakeKaraokeSentenceWindow : Window
         {
             _hoverTimer.Stop();
             _vm.OnRequestRebuildUi -= onRebuildUi;
+            _vm.IsSuspendedForPreview = false;
             if (!_hasApplied)
             {
                 _vm.RestoreOriginalSubtitleLines();
@@ -623,7 +625,7 @@ public class MakeKaraokeSentenceWindow : Window
 
         // Update in-window hover preview box
         _txtHoverTitle.Text = ContinuousProseStrings.HoverPreviewTitle(targetItem.Index, effect.DisplayName);
-        _txtHoverDialogue.Text = $"Dialogue: 0,{FormatAssTime(targetItem.StartTime)},{FormatAssTime(targetItem.EndTime)},Default,,0,0,0,,{sentence.KaraokeText}";
+        _txtHoverDialogue.Text = $"Dialogue: 0,{FormatAssTime(sentence.StartTime)},{FormatAssTime(sentence.EndTime)},Default,,0,0,0,,{sentence.KaraokeText}";
         _previewEffectCard.IsVisible = true;
 
         // Play/preview on video player if available
@@ -649,7 +651,9 @@ public class MakeKaraokeSentenceWindow : Window
         var targetItem = _items[targetIdx];
         var sentence = _vm.GenerateKaraokeSentenceForItem(targetItem, effect, _chkFillGaps.IsChecked == true);
 
+        _txtHoverDialogue.Text = $"Dialogue: 0,{FormatAssTime(sentence.StartTime)},{FormatAssTime(sentence.EndTime)},Default,,0,0,0,,{sentence.KaraokeText}";
         _vm.RequestPreviewOnVideoPlayer?.Invoke(targetItem, sentence.KaraokeText);
+        _vm.ShowToast($"Preview #{targetItem.Index}: {effect.DisplayName}");
     }
 
     private void PopulateLinesList(StackPanel container)
@@ -973,6 +977,7 @@ public class MakeKaraokeSentenceWindow : Window
     private void OnApply()
     {
         _hasApplied = true;
+        _vm.IsSuspendedForPreview = false;
         var defaultEffect = GetSelectedEffect();
         var fillGaps = _chkFillGaps.IsChecked == true;
         var ensureStyle = _chkEnsureAssStyle.IsChecked == true;

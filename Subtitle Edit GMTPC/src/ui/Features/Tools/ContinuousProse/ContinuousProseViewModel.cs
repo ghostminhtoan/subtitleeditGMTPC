@@ -134,29 +134,37 @@ public partial class ContinuousProseViewModel : ObservableObject
     public Action? RequestRefreshVideoPreview { get; set; }
     public Action? RequestUndo { get; set; }
     public Action? RequestRedo { get; set; }
+    public bool IsSuspendedForPreview { get; set; }
 
-    private readonly Dictionary<int, string> _backupLinesText = new();
+    private readonly Dictionary<int, (string Text, TimeSpan StartTime, TimeSpan EndTime)> _backupLines = new();
 
     public void BackupOriginalSubtitleLines()
     {
-        _backupLinesText.Clear();
+        _backupLines.Clear();
         if (SubtitlesSource == null) return;
         for (int i = 0; i < SubtitlesSource.Count; i++)
         {
-            _backupLinesText[i] = SubtitlesSource[i].Text;
+            var l = SubtitlesSource[i];
+            _backupLines[i] = (l.Text, l.StartTime, l.EndTime);
         }
     }
 
     public void RestoreOriginalSubtitleLines()
     {
-        if (SubtitlesSource == null || _backupLinesText.Count == 0) return;
+        if (SubtitlesSource == null || _backupLines.Count == 0) return;
         bool changed = false;
         for (int i = 0; i < SubtitlesSource.Count; i++)
         {
-            if (_backupLinesText.TryGetValue(i, out var text) && SubtitlesSource[i].Text != text)
+            if (_backupLines.TryGetValue(i, out var b))
             {
-                SubtitlesSource[i].Text = text;
-                changed = true;
+                var l = SubtitlesSource[i];
+                if (l.Text != b.Text || l.StartTime != b.StartTime || l.EndTime != b.EndTime)
+                {
+                    l.Text = b.Text;
+                    l.StartTime = b.StartTime;
+                    l.EndTime = b.EndTime;
+                    changed = true;
+                }
             }
         }
         if (changed)
@@ -290,6 +298,11 @@ public partial class ContinuousProseViewModel : ObservableObject
 
     private void OnSubtitlesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
+        if (IsSuspendedForPreview)
+        {
+            return;
+        }
+
         if (e.OldItems != null)
         {
             foreach (SubtitleLineViewModel line in e.OldItems)
@@ -322,6 +335,11 @@ public partial class ContinuousProseViewModel : ObservableObject
 
     private void OnLinePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (IsSuspendedForPreview)
+        {
+            return;
+        }
+
         if (e.PropertyName == nameof(SubtitleLineViewModel.Text))
         {
             if (sender is SubtitleLineViewModel line)
@@ -862,11 +880,27 @@ public partial class ContinuousProseViewModel : ObservableObject
             }
 
             var text = string.Join(" ", p.Tokens.Select(t => t.CleanWord));
+            TimeSpan start = p.StartTime;
+            TimeSpan end = p.EndTime;
+
+            foreach (var t in p.Tokens)
+            {
+                if (t.Line.EndTime > end)
+                {
+                    end = t.Line.EndTime;
+                }
+            }
+
+            if (end <= start)
+            {
+                end = start.Add(TimeSpan.FromSeconds(Math.Max(1.0, p.Tokens.Count * 0.4)));
+            }
+
             items.Add(new KaraokeSentenceItem
             {
                 Index = idx++,
-                StartTime = p.StartTime,
-                EndTime = p.EndTime,
+                StartTime = start,
+                EndTime = end,
                 PlainText = text,
                 WordCount = p.Tokens.Count,
                 Tokens = new List<ProseWordToken>(p.Tokens),
@@ -1087,6 +1121,14 @@ public partial class ContinuousProseViewModel : ObservableObject
             var startTime = item.StartTime;
             var endTime = item.EndTime;
 
+            foreach (var t in tokens)
+            {
+                if (t.Line.EndTime > endTime)
+                {
+                    endTime = t.Line.EndTime;
+                }
+            }
+
             if (endTime <= startTime)
             {
                 endTime = startTime.Add(TimeSpan.FromSeconds(Math.Max(1.0, tokens.Count * 0.4)));
@@ -1236,6 +1278,21 @@ public partial class ContinuousProseViewModel : ObservableObject
                     plainSb.Append(' ');
                 }
             }
+
+            if (tokens.Count > 0)
+            {
+                var lastToken = tokens[^1];
+                double lastDurMs = (lastToken.Line.EndTime - lastToken.Line.StartTime).TotalMilliseconds;
+                if (lastDurMs <= 0) lastDurMs = 100;
+                var lastEnd = lastToken.Line.StartTime.Add(TimeSpan.FromMilliseconds(lastDurMs));
+                if (lastEnd > endTime)
+                {
+                    endTime = lastEnd;
+                }
+            }
+
+            item.StartTime = startTime;
+            item.EndTime = endTime;
 
             results.Add(new KaraokeSentenceResult
             {
