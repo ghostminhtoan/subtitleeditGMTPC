@@ -26,6 +26,8 @@ public class ProseWordToken
     public int LineIndex { get; }
     public string Word { get; set; }
     public string CleanWord { get; set; }
+    public TimeSpan OriginalStartTime { get; }
+    public TimeSpan OriginalEndTime { get; }
     public bool EndsWithPunctuationBreak { get; set; }
     public Border? ViewControl { get; set; }
     public TextBlock? TextBlockControl { get; set; }
@@ -37,6 +39,8 @@ public class ProseWordToken
         LineIndex = lineIndex;
         Word = word;
         CleanWord = cleanWord;
+        OriginalStartTime = line.StartTime;
+        OriginalEndTime = line.EndTime;
     }
 }
 
@@ -44,8 +48,8 @@ public class ProseParagraph
 {
     public int ParagraphIndex { get; set; }
     public List<ProseWordToken> Tokens { get; } = new();
-    public TimeSpan StartTime => Tokens.Count > 0 ? Tokens[0].Line.StartTime : TimeSpan.Zero;
-    public TimeSpan EndTime => Tokens.Count > 0 ? Tokens[^1].Line.EndTime : TimeSpan.Zero;
+    public TimeSpan StartTime => Tokens.Count > 0 ? Tokens[0].OriginalStartTime : TimeSpan.Zero;
+    public TimeSpan EndTime => Tokens.Count > 0 ? Tokens[^1].OriginalEndTime : TimeSpan.Zero;
     public string FormattedText => string.Join(" ", Tokens.Select(t => t.Word));
     public Border? CardControl { get; set; }
 }
@@ -885,9 +889,9 @@ public partial class ContinuousProseViewModel : ObservableObject
 
             foreach (var t in p.Tokens)
             {
-                if (t.Line.EndTime > end)
+                if (t.OriginalEndTime > end)
                 {
-                    end = t.Line.EndTime;
+                    end = t.OriginalEndTime;
                 }
             }
 
@@ -1123,9 +1127,9 @@ public partial class ContinuousProseViewModel : ObservableObject
 
             foreach (var t in tokens)
             {
-                if (t.Line.EndTime > endTime)
+                if (t.OriginalEndTime > endTime)
                 {
-                    endTime = t.Line.EndTime;
+                    endTime = t.OriginalEndTime;
                 }
             }
 
@@ -1146,8 +1150,8 @@ public partial class ContinuousProseViewModel : ObservableObject
                 // Escape curly braces so ASS override tags don't break
                 word = word.Replace("{", "(").Replace("}", ")");
 
-                var wordStart = cur.Line.StartTime;
-                var wordEnd = cur.Line.EndTime;
+                var wordStart = cur.OriginalStartTime;
+                var wordEnd = cur.OriginalEndTime;
 
                 double naturalMs = (wordEnd - wordStart).TotalMilliseconds;
                 if (naturalMs <= 0)
@@ -1158,7 +1162,7 @@ public partial class ContinuousProseViewModel : ObservableObject
                 double durationMs;
                 if (fillGaps && i < tokens.Count - 1)
                 {
-                    var nextStart = tokens[i + 1].Line.StartTime;
+                    var nextStart = tokens[i + 1].OriginalStartTime;
                     double msToNext = (nextStart - wordStart).TotalMilliseconds;
                     if (msToNext > 0 && msToNext <= 3000)
                     {
@@ -1282,9 +1286,9 @@ public partial class ContinuousProseViewModel : ObservableObject
             if (tokens.Count > 0)
             {
                 var lastToken = tokens[^1];
-                double lastDurMs = (lastToken.Line.EndTime - lastToken.Line.StartTime).TotalMilliseconds;
+                double lastDurMs = (lastToken.OriginalEndTime - lastToken.OriginalStartTime).TotalMilliseconds;
                 if (lastDurMs <= 0) lastDurMs = 100;
-                var lastEnd = lastToken.Line.StartTime.Add(TimeSpan.FromMilliseconds(lastDurMs));
+                var lastEnd = lastToken.OriginalStartTime.Add(TimeSpan.FromMilliseconds(lastDurMs));
                 if (lastEnd > endTime)
                 {
                     endTime = lastEnd;

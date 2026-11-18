@@ -179,6 +179,7 @@ public class MakeKaraokeSentenceWindow : Window
                 {
                     _previewEffectCard.IsVisible = false;
                 }
+                _vm.RestoreOriginalSubtitleLines();
             }
         };
         previewControlRow.Children.Add(_chkPreviewEffect);
@@ -209,6 +210,7 @@ public class MakeKaraokeSentenceWindow : Window
         StyleWhiteComboBox(_cmbPreviewLine);
         _cmbPreviewLine.SelectionChanged += (_, _) =>
         {
+            _vm.RestoreOriginalSubtitleLines();
             if (_chkPreviewEffect.IsChecked == true && _previewEffectCard != null && _previewEffectCard.IsVisible)
             {
                 TriggerHoverEffectPreview();
@@ -582,6 +584,7 @@ public class MakeKaraokeSentenceWindow : Window
 
     private void OnComboBoxSelectionChanged()
     {
+        _vm.RestoreOriginalSubtitleLines();
         UpdatePreview();
         if (_chkPreviewEffect.IsChecked == true && _isHoveringOnCombo)
         {
@@ -613,6 +616,9 @@ public class MakeKaraokeSentenceWindow : Window
             return;
         }
 
+        // Hoàn tác các dòng phụ đề trước đó về nguyên bản trước khi tạo preview mới
+        _vm.RestoreOriginalSubtitleLines();
+
         var effect = GetSelectedEffect();
         int targetIdx = _cmbPreviewLine.SelectedIndex;
         if (targetIdx < 0 || targetIdx >= _items.Count)
@@ -640,6 +646,9 @@ public class MakeKaraokeSentenceWindow : Window
         {
             return;
         }
+
+        // Hoàn tác các dòng phụ đề trước đó về nguyên bản trước khi phát lại
+        _vm.RestoreOriginalSubtitleLines();
 
         var effect = GetSelectedEffect();
         int targetIdx = _cmbPreviewLine.SelectedIndex;
@@ -769,6 +778,7 @@ public class MakeKaraokeSentenceWindow : Window
             {
                 if (capturedIndex >= 0 && capturedIndex < _items.Count)
                 {
+                    _vm.RestoreOriginalSubtitleLines();
                     _cmbPreviewLine.SelectedIndex = capturedIndex;
                     if (_chkPreviewEffect.IsChecked == true && _previewEffectCard.IsVisible)
                     {
@@ -978,6 +988,7 @@ public class MakeKaraokeSentenceWindow : Window
     {
         _hasApplied = true;
         _vm.IsSuspendedForPreview = false;
+        _vm.RestoreOriginalSubtitleLines();
         var defaultEffect = GetSelectedEffect();
         var fillGaps = _chkFillGaps.IsChecked == true;
         var ensureStyle = _chkEnsureAssStyle.IsChecked == true;
