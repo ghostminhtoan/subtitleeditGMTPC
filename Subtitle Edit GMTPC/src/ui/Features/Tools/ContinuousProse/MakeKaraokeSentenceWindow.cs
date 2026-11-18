@@ -138,7 +138,7 @@ public class MakeKaraokeSentenceWindow : Window
         _chkEnsureAssStyle = new CheckBox
         {
             Content = ContinuousProseStrings.EnsureAssStyleCheck,
-            IsChecked = true,
+            IsChecked = false,
             Margin = new Thickness(0, 0, 0, 2),
         };
         optionsPanel.Children.Add(_chkEnsureAssStyle);

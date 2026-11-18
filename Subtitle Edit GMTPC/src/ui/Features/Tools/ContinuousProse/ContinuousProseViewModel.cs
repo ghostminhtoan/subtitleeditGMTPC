@@ -66,10 +66,6 @@ public class KaraokeEffectStyle
     public string DisplayName { get; set; } = string.Empty;
     public string TagPrefix { get; set; } = @"\kf";
     public string LinePrefixTags { get; set; } = string.Empty;
-    public SKColor PrimaryColor { get; set; } = SKColors.Yellow;
-    public SKColor SecondaryColor { get; set; } = new SKColor(160, 160, 160);
-    public SKColor OutlineColor { get; set; } = SKColors.Black;
-    public decimal OutlineWidth { get; set; } = 2m;
 
     public override string ToString() => DisplayName;
 }
@@ -762,112 +758,72 @@ public partial class ContinuousProseViewModel : ObservableObject
             new()
             {
                 Index = 0,
-                DisplayName = ContinuousProseStrings.Tag0_KfGold,
+                DisplayName = ContinuousProseStrings.Tag0_KfSmooth,
                 TagPrefix = @"\kf",
-                LinePrefixTags = @"{\1c&H00D7FF&\2c&HA0A0A0&\3c&H000000&\bord2}",
-                PrimaryColor = new SKColor(255, 215, 0),
-                SecondaryColor = new SKColor(160, 160, 160),
-                OutlineColor = SKColors.Black,
-                OutlineWidth = 2m,
+                LinePrefixTags = string.Empty,
             },
             new()
             {
                 Index = 1,
-                DisplayName = ContinuousProseStrings.Tag1_KClassic,
+                DisplayName = ContinuousProseStrings.Tag1_KJump,
                 TagPrefix = @"\k",
-                LinePrefixTags = @"{\1c&H00D7FF&\2c&HA0A0A0&\3c&H000000&\bord2}",
-                PrimaryColor = new SKColor(255, 215, 0),
-                SecondaryColor = new SKColor(160, 160, 160),
-                OutlineColor = SKColors.Black,
-                OutlineWidth = 2m,
+                LinePrefixTags = string.Empty,
             },
             new()
             {
                 Index = 2,
-                DisplayName = ContinuousProseStrings.Tag2_KfCyanGlow,
-                TagPrefix = @"\kf",
-                LinePrefixTags = @"{\1c&HFFFF00&\2c&H666666&\3c&HFFCC00&\blur3\bord2}",
-                PrimaryColor = new SKColor(0, 255, 255),
-                SecondaryColor = new SKColor(102, 102, 102),
-                OutlineColor = new SKColor(0, 204, 255),
-                OutlineWidth = 2m,
+                DisplayName = ContinuousProseStrings.Tag2_KProg,
+                TagPrefix = @"\K",
+                LinePrefixTags = string.Empty,
             },
             new()
             {
                 Index = 3,
-                DisplayName = ContinuousProseStrings.Tag3_KfHotPink,
+                DisplayName = ContinuousProseStrings.Tag3_Underline,
                 TagPrefix = @"\kf",
-                LinePrefixTags = @"{\1c&H852AFF&\2c&H777777&\3c&H220022&\bord2}",
-                PrimaryColor = new SKColor(255, 42, 133),
-                SecondaryColor = new SKColor(119, 119, 119),
-                OutlineColor = new SKColor(34, 0, 34),
-                OutlineWidth = 2m,
+                LinePrefixTags = @"{\u1}",
             },
             new()
             {
                 Index = 4,
-                DisplayName = ContinuousProseStrings.Tag4_KfElectricLime,
+                DisplayName = ContinuousProseStrings.Tag4_GlowBlur,
                 TagPrefix = @"\kf",
-                LinePrefixTags = @"{\1c&H14FF39&\2c&H555555&\3c&H003300&\blur1\bord2}",
-                PrimaryColor = new SKColor(57, 255, 20),
-                SecondaryColor = new SKColor(85, 85, 85),
-                OutlineColor = new SKColor(0, 51, 0),
-                OutlineWidth = 2m,
+                LinePrefixTags = @"{\blur3}",
             },
             new()
             {
                 Index = 5,
-                DisplayName = ContinuousProseStrings.Tag5_KfSunsetOrange,
+                DisplayName = ContinuousProseStrings.Tag5_BoldPunch,
                 TagPrefix = @"\kf",
-                LinePrefixTags = @"{\1c&H0080FF&\2c&H666666&\3c&H001A33&\bord2}",
-                PrimaryColor = new SKColor(255, 128, 0),
-                SecondaryColor = new SKColor(102, 102, 102),
-                OutlineColor = new SKColor(51, 26, 0),
-                OutlineWidth = 2m,
+                LinePrefixTags = @"{\b1}",
             },
             new()
             {
                 Index = 6,
-                DisplayName = ContinuousProseStrings.Tag6_KfPurpleViolet,
+                DisplayName = ContinuousProseStrings.Tag6_ItalicSlant,
                 TagPrefix = @"\kf",
-                LinePrefixTags = @"{\1c&HF755A8&\2c&H666666&\3c&H300050&\blur2\bord2}",
-                PrimaryColor = new SKColor(168, 85, 247),
-                SecondaryColor = new SKColor(102, 102, 102),
-                OutlineColor = new SKColor(80, 0, 48),
-                OutlineWidth = 2m,
+                LinePrefixTags = @"{\i1}",
             },
             new()
             {
                 Index = 7,
-                DisplayName = ContinuousProseStrings.Tag7_KModernCyan,
-                TagPrefix = @"\k",
-                LinePrefixTags = @"{\1c&HFFFF00&\2c&H707070&\3c&H000000&\bord2}",
-                PrimaryColor = new SKColor(0, 255, 255),
-                SecondaryColor = new SKColor(112, 112, 112),
-                OutlineColor = SKColors.Black,
-                OutlineWidth = 2m,
+                DisplayName = ContinuousProseStrings.Tag7_ThickOutline,
+                TagPrefix = @"\kf",
+                LinePrefixTags = @"{\bord4}",
             },
             new()
             {
                 Index = 8,
-                DisplayName = ContinuousProseStrings.Tag8_KfRubyContrast,
+                DisplayName = ContinuousProseStrings.Tag8_DeepShadow,
                 TagPrefix = @"\kf",
-                LinePrefixTags = @"{\1c&HFFFFFF&\2c&H888888&\3c&H0000CC&\bord3}",
-                PrimaryColor = SKColors.White,
-                SecondaryColor = new SKColor(136, 136, 136),
-                OutlineColor = new SKColor(204, 0, 0),
-                OutlineWidth = 3m,
+                LinePrefixTags = @"{\shad4}",
             },
             new()
             {
                 Index = 9,
-                DisplayName = ContinuousProseStrings.Tag9_KfUnderline,
+                DisplayName = ContinuousProseStrings.Tag9_ZoomPop,
                 TagPrefix = @"\kf",
-                LinePrefixTags = @"{\1c&H00E5FF&\2c&H888888&\u1\3c&H000000&\bord2}",
-                PrimaryColor = new SKColor(255, 229, 0),
-                SecondaryColor = new SKColor(136, 136, 136),
-                OutlineColor = SKColors.Black,
-                OutlineWidth = 2m,
+                LinePrefixTags = @"{\fscx115\fscy115}",
             },
         };
     }
@@ -989,11 +945,11 @@ public partial class ContinuousProseViewModel : ObservableObject
             var defStyle = styles.FirstOrDefault(s => s.Name.Equals("Default", StringComparison.OrdinalIgnoreCase)) ?? styles.FirstOrDefault();
             if (defStyle != null)
             {
-                defStyle.Primary = effect.PrimaryColor;
-                defStyle.Secondary = effect.SecondaryColor;
-                defStyle.Outline = effect.OutlineColor;
-                defStyle.OutlineWidth = effect.OutlineWidth;
-                defStyle.ShadowWidth = 1m;
+                // In ASS: If Secondary matches Primary, wipe is invisible. Ensure contrasting Secondary if needed.
+                if (defStyle.Secondary == defStyle.Primary || defStyle.Secondary == SKColors.Empty)
+                {
+                    defStyle.Secondary = new SKColor(170, 170, 170); // Light gray before singing
+                }
             }
             header = AdvancedSubStationAlpha.GetHeaderAndStylesFromAdvancedSubStationAlpha(header, styles);
         }
@@ -1021,11 +977,10 @@ public partial class ContinuousProseViewModel : ObservableObject
             var defStyle = styles.FirstOrDefault(s => s.Name.Equals("Default", StringComparison.OrdinalIgnoreCase)) ?? styles.FirstOrDefault();
             if (defStyle != null)
             {
-                defStyle.Primary = effect.PrimaryColor;
-                defStyle.Secondary = effect.SecondaryColor;
-                defStyle.Outline = effect.OutlineColor;
-                defStyle.OutlineWidth = effect.OutlineWidth;
-                defStyle.ShadowWidth = 1m;
+                if (defStyle.Secondary == defStyle.Primary || defStyle.Secondary == SKColors.Empty)
+                {
+                    defStyle.Secondary = new SKColor(170, 170, 170);
+                }
             }
             header = AdvancedSubStationAlpha.GetHeaderAndStylesFromAdvancedSubStationAlpha(header, styles);
         }
