@@ -106,16 +106,32 @@ namespace Nikse.SubtitleEdit.Features.Tools.SubtitleDraft.Services
                 if (wordMatches.Count == 0)
                     continue;
 
-                for (int w = 0; w < wordMatches.Count; w++)
+                // Gộp các token chỉ gồm dấu câu vào từ đứng ngay trước nó để tránh bị xuống hàng riêng lẻ
+                var combinedWords = new List<(string Word, int InputStart, int InputLength)>();
+                foreach (Match wm in wordMatches)
                 {
-                    var wm = wordMatches[w];
-                    var word = wm.Value;
-                    var wordInputStart = rawLineStart + wm.Index;
-                    var wordInputLen = wm.Length;
+                    bool isPunctOnly = IsPunctuationOnly(wm.Value);
+                    if (isPunctOnly && combinedWords.Count > 0)
+                    {
+                        var prev = combinedWords[^1];
+                        combinedWords[^1] = (prev.Word + wm.Value, prev.InputStart, (wm.Index + wm.Length) - (prev.InputStart - rawLineStart));
+                    }
+                    else
+                    {
+                        combinedWords.Add((wm.Value, rawLineStart + wm.Index, wm.Length));
+                    }
+                }
+
+                for (int w = 0; w < combinedWords.Count; w++)
+                {
+                    var cw = combinedWords[w];
+                    var word = cw.Word;
+                    var wordInputStart = cw.InputStart;
+                    var wordInputLen = cw.InputLength;
 
                     var isVietnamese = !isJapaneseRomajiMode && !isChinesePinyinMode && IsVietnameseWord(word);
                     var isFirstWordInLine = (w == 0);
-                    var isLastWordInLine = (w == wordMatches.Count - 1);
+                    var isLastWordInLine = (w == combinedWords.Count - 1);
 
                     if (isVietnamese)
                     {
@@ -500,6 +516,16 @@ namespace Nikse.SubtitleEdit.Features.Tools.SubtitleDraft.Services
             return word.Contains("'");
         }
 
+        private static bool IsPunctuationOnly(string str)
+        {
+            if (string.IsNullOrEmpty(str)) return false;
+            for (int i = 0; i < str.Length; i++)
+            {
+                if (char.IsLetterOrDigit(str[i])) return false;
+            }
+            return true;
+        }
+
         /// <summary>
         /// Tách từ tiếng Anh thành các âm tiết
         /// Phương pháp: đếm vowel groups (nhóm nguyên âm liên tiếp)
@@ -508,9 +534,21 @@ namespace Nikse.SubtitleEdit.Features.Tools.SubtitleDraft.Services
         private static string[] SplitEnglishSyllables(string word)
         {
             if (string.IsNullOrEmpty(word)) return new[] { word };
-            if (word.Length <= 2) return new[] { word }; // Từ quá ngắn → không tách
 
-            var lowerWord = word.ToLower();
+            int startIdx = 0;
+            while (startIdx < word.Length && !char.IsLetterOrDigit(word[startIdx])) startIdx++;
+            int endIdx = word.Length - 1;
+            while (endIdx >= startIdx && !char.IsLetterOrDigit(word[endIdx])) endIdx--;
+
+            if (startIdx > endIdx) return new[] { word };
+
+            string leading = startIdx > 0 ? word.Substring(0, startIdx) : "";
+            string trailing = endIdx < word.Length - 1 ? word.Substring(endIdx + 1) : "";
+            string core = word.Substring(startIdx, endIdx - startIdx + 1);
+
+            if (core.Length <= 2) return new[] { leading + core + trailing };
+
+            var lowerWord = core.ToLower();
             var vowels = "aeiou";
             var result = new List<string>();
 
@@ -519,17 +557,19 @@ namespace Nikse.SubtitleEdit.Features.Tools.SubtitleDraft.Services
             if (vowelGroups <= 1)
             {
                 // Chỉ có 1 âm tiết → không tách
-                return new[] { word };
+                return new[] { leading + core + trailing };
             }
 
             // Tách tại boundary giữa các vowel groups
-            result = SplitByVowelGroups(word, lowerWord, vowels);
+            result = SplitByVowelGroups(core, lowerWord, vowels);
 
             if (result.Count <= 1)
             {
-                return new[] { word };
+                return new[] { leading + core + trailing };
             }
 
+            result[0] = leading + result[0];
+            result[^1] = result[^1] + trailing;
             return result.ToArray();
         }
 
@@ -648,10 +688,22 @@ namespace Nikse.SubtitleEdit.Features.Tools.SubtitleDraft.Services
         public static string[] SplitJapaneseRomajiSyllables(string word)
         {
             if (string.IsNullOrEmpty(word)) return new[] { word };
-            if (word.Length <= 1) return new[] { word };
+
+            int startIdx = 0;
+            while (startIdx < word.Length && !char.IsLetterOrDigit(word[startIdx])) startIdx++;
+            int endIdx = word.Length - 1;
+            while (endIdx >= startIdx && !char.IsLetterOrDigit(word[endIdx])) endIdx--;
+
+            if (startIdx > endIdx) return new[] { word };
+
+            string leading = startIdx > 0 ? word.Substring(0, startIdx) : "";
+            string trailing = endIdx < word.Length - 1 ? word.Substring(endIdx + 1) : "";
+            string core = word.Substring(startIdx, endIdx - startIdx + 1);
+
+            if (core.Length <= 1) return new[] { leading + core + trailing };
 
             var result = new List<string>();
-            var lowerWord = word.ToLowerInvariant();
+            var lowerWord = core.ToLowerInvariant();
             int i = 0;
             int n = lowerWord.Length;
 
@@ -725,8 +777,10 @@ namespace Nikse.SubtitleEdit.Features.Tools.SubtitleDraft.Services
             }
 
             if (result.Count == 0)
-                return new[] { word };
+                return new[] { leading + core + trailing };
 
+            result[0] = leading + result[0];
+            result[^1] = result[^1] + trailing;
             return result.ToArray();
         }
 

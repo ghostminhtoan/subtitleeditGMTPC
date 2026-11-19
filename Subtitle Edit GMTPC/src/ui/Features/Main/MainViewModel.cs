@@ -11795,10 +11795,22 @@ public partial class MainViewModel :
                 };
                 vm.RequestUndo = () => Dispatcher.UIThread.Post(PerformUndo);
                 vm.RequestRedo = () => Dispatcher.UIThread.Post(PerformRedo);
-                vm.RequestPreviewOnVideoPlayer = (item, karaokeText) =>
+                DispatcherTimer? previewLoopTimer = null;
+                void StopPreviewLoop()
+                {
+                    if (previewLoopTimer != null)
+                    {
+                        previewLoopTimer.Stop();
+                        previewLoopTimer = null;
+                    }
+                }
+
+                vm.RequestPreviewOnVideoPlayer = (item, karaokeText, loop) =>
                 {
                     Dispatcher.UIThread.Post(() =>
                     {
+                        StopPreviewLoop();
+
                         var vp = GetVideoPlayerControl();
                         if (vp?.VideoPlayer == null)
                         {
@@ -11832,12 +11844,36 @@ public partial class MainViewModel :
                             RefreshSubtitlePreview();
                             SeekVideoPlayer(vp, item.StartTime.TotalSeconds);
                             PlayVideo(vp);
+
+                            if (loop)
+                            {
+                                previewLoopTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(50), DispatcherPriority.Normal, (_, _) =>
+                                {
+                                    if (vp == null || vp.VideoPlayer == null)
+                                    {
+                                        StopPreviewLoop();
+                                        return;
+                                    }
+
+                                    double pos = vp.VideoPlayer.Position;
+                                    double startSec = item.StartTime.TotalSeconds;
+                                    double endSec = item.EndTime.TotalSeconds;
+
+                                    if (pos >= endSec - 0.04 || pos < startSec - 1.0)
+                                    {
+                                        SeekVideoPlayer(vp, startSec);
+                                        PlayVideo(vp);
+                                    }
+                                });
+                                previewLoopTimer.Start();
+                            }
                         }
                     });
                 };
                 vm.RequestRefreshVideoPreview = () => Dispatcher.UIThread.Post(RefreshSubtitlePreview);
                 window.Closed += (_, _) =>
                 {
+                    StopPreviewLoop();
                     if (_continuousProseViewModel == vm)
                     {
                         _continuousProseViewModel = null;

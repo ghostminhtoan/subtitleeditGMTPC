@@ -134,7 +134,7 @@ public partial class ContinuousProseViewModel : ObservableObject
     public ObservableCollection<SubtitleLineViewModel>? SubtitlesSource { get; private set; }
     public Action<SubtitleLineViewModel>? RequestJumpToLine { get; set; }
     public Action<Subtitle>? RequestApplySubtitleToMainGrid { get; set; }
-    public Action<KaraokeSentenceItem, string>? RequestPreviewOnVideoPlayer { get; set; }
+    public Action<KaraokeSentenceItem, string, bool>? RequestPreviewOnVideoPlayer { get; set; }
     public Action? RequestRefreshVideoPreview { get; set; }
     public Action? RequestUndo { get; set; }
     public Action? RequestRedo { get; set; }

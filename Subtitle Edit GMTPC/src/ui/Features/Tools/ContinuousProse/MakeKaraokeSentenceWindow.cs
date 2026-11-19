@@ -27,6 +27,7 @@ public class MakeKaraokeSentenceWindow : Window
     private readonly ComboBox _cmbTagStyle;
     private readonly ComboBox _cmbPreviewLine;
     private readonly CheckBox _chkPreviewEffect;
+    private readonly CheckBox _chkLoopPreview;
     private readonly TextBox _txtLineRange;
     private readonly CheckBox _chkFillGaps;
     private readonly CheckBox _chkEnsureAssStyle;
@@ -218,6 +219,22 @@ public class MakeKaraokeSentenceWindow : Window
         };
         previewControlRow.Children.Add(_cmbPreviewLine);
 
+        _chkLoopPreview = new CheckBox
+        {
+            Content = "🔁 Loop preview",
+            IsChecked = false,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(10, 0, 0, 0),
+        };
+        _chkLoopPreview.IsCheckedChanged += (_, _) =>
+        {
+            if (_previewEffectCard != null && _previewEffectCard.IsVisible)
+            {
+                ReplayPreviewOnVideo();
+            }
+        };
+        previewControlRow.Children.Add(_chkLoopPreview);
+
         optionsPanel.Children.Add(previewControlRow);
 
         // Row 1C: Target Lines & Assign Tools
@@ -271,6 +288,43 @@ public class MakeKaraokeSentenceWindow : Window
         btnDeselectAll.Padding = new Thickness(8, 4);
         btnDeselectAll.Click += (_, _) => SetAllLinesSelected(false);
         assignRow.Children.Add(btnDeselectAll);
+
+        var btnAlternate = UiUtil.MakeButton("⚡ Xen kẽ");
+        btnAlternate.Padding = new Thickness(8, 4);
+        btnAlternate.Click += (_, _) => OnAlternateEffects();
+        assignRow.Children.Add(btnAlternate);
+
+        var btnShuffle = UiUtil.MakeButton("🎲 Ngẫu nhiên");
+        btnShuffle.Padding = new Thickness(8, 4);
+        btnShuffle.Click += (_, _) => OnShuffleEffects();
+        assignRow.Children.Add(btnShuffle);
+
+        var presetOptions = new List<string>
+        {
+            "Presets ▾",
+            "1. 🌊 Dynamic Wave (Wave Pop & Step Jump)",
+            "2. ⚡ Cyberpunk (Neon Flash & Glitch Shake)",
+            "3. 🎬 Gentle Cinema (Cinema Rise & Soft Glow)",
+            "4. 🗣 Expressive Dialogue (Italic & Kerning)",
+            "5. 💥 Punchy Impact (Shockwave & Mech Press)"
+        };
+        var cmbPresets = new ComboBox
+        {
+            Width = 195,
+            ItemsSource = presetOptions,
+            SelectedIndex = 0,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        StyleWhiteComboBox(cmbPresets);
+        cmbPresets.SelectionChanged += (_, _) =>
+        {
+            if (cmbPresets.SelectedIndex > 0)
+            {
+                OnApplyPreset(cmbPresets.SelectedIndex);
+                cmbPresets.SelectedIndex = 0;
+            }
+        };
+        assignRow.Children.Add(cmbPresets);
 
         optionsPanel.Children.Add(assignRow);
 
@@ -551,6 +605,65 @@ public class MakeKaraokeSentenceWindow : Window
             }
         };
 
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Space)
+            {
+                var focused = FocusManager?.GetFocusedElement();
+                if (focused is not TextBox)
+                {
+                    ReplayPreviewOnVideo();
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            if (e.Key == Key.Up)
+            {
+                var focused = FocusManager?.GetFocusedElement();
+                if (focused is not TextBox && _items.Count > 0)
+                {
+                    int prevIdx = Math.Max(0, _cmbPreviewLine.SelectedIndex - 1);
+                    if (prevIdx != _cmbPreviewLine.SelectedIndex)
+                    {
+                        _cmbPreviewLine.SelectedIndex = prevIdx;
+                    }
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            if (e.Key == Key.Down)
+            {
+                var focused = FocusManager?.GetFocusedElement();
+                if (focused is not TextBox && _items.Count > 0)
+                {
+                    int nextIdx = Math.Min(_items.Count - 1, _cmbPreviewLine.SelectedIndex + 1);
+                    if (nextIdx != _cmbPreviewLine.SelectedIndex)
+                    {
+                        _cmbPreviewLine.SelectedIndex = nextIdx;
+                    }
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            if (e.Key == Key.Z && e.KeyModifiers == KeyModifiers.Control)
+            {
+                _vm.RequestUndo?.Invoke();
+                e.Handled = true;
+                return;
+            }
+
+            if ((e.Key == Key.Y && e.KeyModifiers == KeyModifiers.Control) ||
+                (e.Key == Key.Z && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift)))
+            {
+                _vm.RequestRedo?.Invoke();
+                e.Handled = true;
+                return;
+            }
+        };
+
         UpdatePreview();
     }
 
@@ -635,7 +748,7 @@ public class MakeKaraokeSentenceWindow : Window
         _previewEffectCard.IsVisible = true;
 
         // Play/preview on video player if available
-        _vm.RequestPreviewOnVideoPlayer?.Invoke(targetItem, sentence.KaraokeText);
+        _vm.RequestPreviewOnVideoPlayer?.Invoke(targetItem, sentence.KaraokeText, _chkLoopPreview.IsChecked == true);
 
         _vm.ShowToast($"Preview #{targetItem.Index}: {effect.DisplayName}");
     }
@@ -661,7 +774,7 @@ public class MakeKaraokeSentenceWindow : Window
         var sentence = _vm.GenerateKaraokeSentenceForItem(targetItem, effect, _chkFillGaps.IsChecked == true);
 
         _txtHoverDialogue.Text = $"Dialogue: 0,{FormatAssTime(sentence.StartTime)},{FormatAssTime(sentence.EndTime)},Default,,0,0,0,,{sentence.KaraokeText}";
-        _vm.RequestPreviewOnVideoPlayer?.Invoke(targetItem, sentence.KaraokeText);
+        _vm.RequestPreviewOnVideoPlayer?.Invoke(targetItem, sentence.KaraokeText, _chkLoopPreview.IsChecked == true);
         _vm.ShowToast($"Preview #{targetItem.Index}: {effect.DisplayName}");
     }
 
@@ -915,6 +1028,145 @@ public class MakeKaraokeSentenceWindow : Window
 
         UpdatePreview();
         _vm.ShowToast(ContinuousProseStrings.LineResetToast(count));
+    }
+
+    private void OnAlternateEffects()
+    {
+        var targetIndices = ParseLineRange(_txtLineRange.Text, _items.Count);
+        if (targetIndices.Count == 0)
+        {
+            for (int i = 0; i < _items.Count; i++)
+            {
+                if (_items[i].IsSelected)
+                {
+                    targetIndices.Add(_items[i].Index);
+                }
+            }
+        }
+
+        bool applyAll = targetIndices.Count == 0;
+        var effects = ContinuousProseViewModel.GetAvailableKaraokeEffects();
+        if (effects.Count == 0) return;
+
+        var effectA = GetSelectedEffect();
+        var effectB = effects.FirstOrDefault(e => e.Index != effectA.Index) ?? effectA;
+
+        int optIdxA = effects.FindIndex(e => e.Index == effectA.Index) + 1;
+        int optIdxB = effects.FindIndex(e => e.Index == effectB.Index) + 1;
+
+        int count = 0;
+        for (int i = 0; i < _items.Count; i++)
+        {
+            if (applyAll || targetIndices.Contains(_items[i].Index))
+            {
+                var chosenEffect = (count % 2 == 0) ? effectA : effectB;
+                var chosenOptIdx = (count % 2 == 0) ? optIdxA : optIdxB;
+
+                _items[i].CustomEffect = chosenEffect;
+                if (i < _itemComboBoxes.Count && chosenOptIdx > 0)
+                {
+                    _itemComboBoxes[i].SelectedIndex = chosenOptIdx;
+                }
+                count++;
+            }
+        }
+
+        UpdatePreview();
+        _vm.ShowToast($"Đã áp dụng xen kẽ hiệu ứng cho {count} câu!");
+    }
+
+    private void OnShuffleEffects()
+    {
+        var targetIndices = ParseLineRange(_txtLineRange.Text, _items.Count);
+        if (targetIndices.Count == 0)
+        {
+            for (int i = 0; i < _items.Count; i++)
+            {
+                if (_items[i].IsSelected)
+                {
+                    targetIndices.Add(_items[i].Index);
+                }
+            }
+        }
+
+        bool applyAll = targetIndices.Count == 0;
+        var effects = ContinuousProseViewModel.GetAvailableKaraokeEffects();
+        if (effects.Count == 0) return;
+
+        int count = 0;
+        for (int i = 0; i < _items.Count; i++)
+        {
+            if (applyAll || targetIndices.Contains(_items[i].Index))
+            {
+                int rIdx = Random.Shared.Next(effects.Count);
+                var eff = effects[rIdx];
+                _items[i].CustomEffect = eff;
+                if (i < _itemComboBoxes.Count)
+                {
+                    _itemComboBoxes[i].SelectedIndex = rIdx + 1;
+                }
+                count++;
+            }
+        }
+
+        UpdatePreview();
+        _vm.ShowToast($"Đã phân bổ ngẫu nhiên hiệu ứng cho {count} câu!");
+    }
+
+    private void OnApplyPreset(int presetIndex)
+    {
+        var targetIndices = ParseLineRange(_txtLineRange.Text, _items.Count);
+        if (targetIndices.Count == 0)
+        {
+            for (int i = 0; i < _items.Count; i++)
+            {
+                if (_items[i].IsSelected)
+                {
+                    targetIndices.Add(_items[i].Index);
+                }
+            }
+        }
+
+        bool applyAll = targetIndices.Count == 0;
+        var effects = ContinuousProseViewModel.GetAvailableKaraokeEffects();
+        if (effects.Count == 0) return;
+
+        // Cặp hiệu ứng (IndexA, IndexB) theo presetIndex (1..5)
+        (int idxA, int idxB) = presetIndex switch
+        {
+            1 => (0, 1),   // 🌊 Dynamic Wave: Wave Pop & Wave Jump
+            2 => (15, 13), // ⚡ Cyberpunk: Glitch Jitter & Ghosting Reveal
+            3 => (18, 12), // 🎬 Gentle Cinema: Cinema Slow Rise & Soft Glow Bloom
+            4 => (9, 8),   // 🗣 Expressive Dialogue: Italic Surge & Kerning Breathe
+            5 => (11, 3),  // 💥 Punchy Impact: Border Shockwave & Mechanical Press
+            _ => (0, 1)
+        };
+
+        var effectA = effects.FirstOrDefault(e => e.Index == idxA) ?? effects[0];
+        var effectB = effects.FirstOrDefault(e => e.Index == idxB) ?? effects[Math.Min(1, effects.Count - 1)];
+
+        int optIdxA = effects.FindIndex(e => e.Index == effectA.Index) + 1;
+        int optIdxB = effects.FindIndex(e => e.Index == effectB.Index) + 1;
+
+        int count = 0;
+        for (int i = 0; i < _items.Count; i++)
+        {
+            if (applyAll || targetIndices.Contains(_items[i].Index))
+            {
+                var chosenEffect = (count % 2 == 0) ? effectA : effectB;
+                var chosenOptIdx = (count % 2 == 0) ? optIdxA : optIdxB;
+
+                _items[i].CustomEffect = chosenEffect;
+                if (i < _itemComboBoxes.Count && chosenOptIdx > 0)
+                {
+                    _itemComboBoxes[i].SelectedIndex = chosenOptIdx;
+                }
+                count++;
+            }
+        }
+
+        UpdatePreview();
+        _vm.ShowToast($"Đã áp dụng preset cho {count} câu!");
     }
 
     private KaraokeEffectStyle GetSelectedEffect()
