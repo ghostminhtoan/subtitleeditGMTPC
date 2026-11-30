@@ -271,10 +271,16 @@ public partial class ContinuousProseWindow : Window
         actionPanel.Children.Add(btnApplyMerged);
 
         var btnRestoreBreaks = UiUtil.MakeButton(ContinuousProseStrings.RestoreBreaks, vm.RestoreManualLineBreaksCommand);
-        btnRestoreBreaks.Margin = new Thickness(0, 0, 16, 0);
+        btnRestoreBreaks.Margin = new Thickness(0, 0, 10, 0);
         btnRestoreBreaks.Background = new SolidColorBrush(Color.Parse("#4A235A"));
         btnRestoreBreaks.Foreground = Brushes.White;
         actionPanel.Children.Add(btnRestoreBreaks);
+
+        var btnRestoreOriginalGrid = UiUtil.MakeButton(ContinuousProseStrings.RestoreOriginalGrid, vm.RestoreOriginalGridCommand);
+        btnRestoreOriginalGrid.Margin = new Thickness(0, 0, 16, 0);
+        btnRestoreOriginalGrid.Background = new SolidColorBrush(Color.Parse("#5B2C6F"));
+        btnRestoreOriginalGrid.Foreground = Brushes.White;
+        actionPanel.Children.Add(btnRestoreOriginalGrid);
 
         // Zoom font buttons
         var lblFont = new TextBlock

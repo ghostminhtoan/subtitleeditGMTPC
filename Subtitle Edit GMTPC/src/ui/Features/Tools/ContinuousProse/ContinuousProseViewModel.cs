@@ -144,6 +144,21 @@ public partial class ContinuousProseViewModel : ObservableObject
     public Func<bool>? IsAssFormat { get; set; }
     public bool IsSuspendedForPreview { get; set; }
 
+    private readonly List<SubtitleLineViewModel> _sourceLines = new();
+    private bool _hasAppliedMergedToGrid;
+    private bool _isApplyingMergedToGrid;
+
+    public void LoadSourceLinesFromSubtitles(IEnumerable<SubtitleLineViewModel>? subtitles)
+    {
+        _sourceLines.Clear();
+        if (subtitles == null) return;
+        foreach (var line in subtitles)
+        {
+            var vmLine = new SubtitleLineViewModel(line, false);
+            _sourceLines.Add(vmLine);
+        }
+    }
+
     private readonly Dictionary<int, (string Text, TimeSpan StartTime, TimeSpan EndTime)> _backupLines = new();
 
     public void BackupOriginalSubtitleLines()
@@ -253,6 +268,9 @@ public partial class ContinuousProseViewModel : ObservableObject
 
         SubtitlesSource = subtitles;
         RequestJumpToLine = requestJumpToLine;
+        _hasAppliedMergedToGrid = false;
+        _isApplyingMergedToGrid = false;
+        LoadSourceLinesFromSubtitles(subtitles);
 
         if (SubtitlesSource != null)
         {
@@ -273,6 +291,9 @@ public partial class ContinuousProseViewModel : ObservableObject
         SubtitlesSource = null;
         RequestJumpToLine = null;
         RequestScrollTokenIntoView = null;
+        _sourceLines.Clear();
+        _hasAppliedMergedToGrid = false;
+        _isApplyingMergedToGrid = false;
         AllTokens.Clear();
         Paragraphs.Clear();
         SelectedToken = null;
@@ -307,7 +328,7 @@ public partial class ContinuousProseViewModel : ObservableObject
 
     private void OnSubtitlesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (IsSuspendedForPreview)
+        if (IsSuspendedForPreview || _isApplyingMergedToGrid || _hasAppliedMergedToGrid)
         {
             return;
         }
@@ -339,12 +360,17 @@ public partial class ContinuousProseViewModel : ObservableObject
             SubscribeAllLines();
         }
 
+        if (SubtitlesSource != null && !_hasAppliedMergedToGrid)
+        {
+            LoadSourceLinesFromSubtitles(SubtitlesSource);
+        }
+
         DebounceRebuild(150);
     }
 
     private void OnLinePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (IsSuspendedForPreview)
+        if (IsSuspendedForPreview || _isApplyingMergedToGrid || _hasAppliedMergedToGrid)
         {
             return;
         }
@@ -353,6 +379,11 @@ public partial class ContinuousProseViewModel : ObservableObject
         {
             if (sender is SubtitleLineViewModel line)
             {
+                var src = _sourceLines.FirstOrDefault(s => s.Number == line.Number);
+                if (src != null)
+                {
+                    src.Text = line.Text;
+                }
                 Dispatcher.UIThread.Post(() => HandleLineTextChanged(line), DispatcherPriority.Normal);
             }
         }
@@ -541,7 +572,14 @@ public partial class ContinuousProseViewModel : ObservableObject
             Paragraphs.Clear();
             SelectedToken = null;
 
-            if (SubtitlesSource == null || SubtitlesSource.Count == 0)
+            if (_sourceLines.Count == 0 && SubtitlesSource != null && SubtitlesSource.Count > 0 && !_hasAppliedMergedToGrid)
+            {
+                LoadSourceLinesFromSubtitles(SubtitlesSource);
+            }
+
+            var workingLines = _sourceLines.Count > 0 ? _sourceLines : (SubtitlesSource != null ? SubtitlesSource.ToList() : new List<SubtitleLineViewModel>());
+
+            if (workingLines.Count == 0)
             {
                 StatusText = ContinuousProseStrings.EmptySubtitles;
                 TotalWordsCount = 0;
@@ -564,9 +602,9 @@ public partial class ContinuousProseViewModel : ObservableObject
             int wordCount = 0;
             int lineCount = 0;
 
-            for (int i = 0; i < SubtitlesSource.Count; i++)
+            for (int i = 0; i < workingLines.Count; i++)
             {
-                var line = SubtitlesSource[i];
+                var line = workingLines[i];
                 if (line.IsReferenceOnly)
                 {
                     continue;
@@ -740,8 +778,47 @@ public partial class ContinuousProseViewModel : ObservableObject
             sub.Paragraphs.Add(pItem);
         }
 
-        RequestApplySubtitleToMainGrid?.Invoke(sub);
-        ShowToast(ContinuousProseStrings.AppliedMergedSuccess(sub.Paragraphs.Count));
+        _isApplyingMergedToGrid = true;
+        _hasAppliedMergedToGrid = true;
+        try
+        {
+            RequestApplySubtitleToMainGrid?.Invoke(sub);
+            ShowToast(ContinuousProseStrings.AppliedMergedSuccess(sub.Paragraphs.Count));
+        }
+        finally
+        {
+            _isApplyingMergedToGrid = false;
+        }
+    }
+
+    [RelayCommand]
+    public void RestoreOriginalGrid()
+    {
+        if (_sourceLines.Count == 0)
+        {
+            ShowToast(ContinuousProseStrings.NoOriginalGridToRestore);
+            return;
+        }
+
+        var sub = new Subtitle();
+        sub.Header = AdvancedSubStationAlpha.DefaultHeader;
+        foreach (var l in _sourceLines)
+        {
+            sub.Paragraphs.Add(l.ToParagraph());
+        }
+
+        _isApplyingMergedToGrid = true;
+        _hasAppliedMergedToGrid = false;
+        try
+        {
+            RequestApplySubtitleToMainGrid?.Invoke(sub);
+            ShowToast(ContinuousProseStrings.RestoredOriginalGridSuccess(_sourceLines.Count));
+            DebounceRebuild(50);
+        }
+        finally
+        {
+            _isApplyingMergedToGrid = false;
+        }
     }
 
     public void ToggleManualLineBreak(ProseWordToken? token)
@@ -794,14 +871,15 @@ public partial class ContinuousProseViewModel : ObservableObject
     [RelayCommand]
     public void RestoreManualLineBreaks()
     {
-        if (SubtitlesSource == null || SubtitlesSource.Count == 0)
+        var targetList = _sourceLines.Count > 0 ? _sourceLines : (SubtitlesSource != null ? SubtitlesSource.ToList() : new List<SubtitleLineViewModel>());
+        if (targetList.Count == 0)
         {
             ShowToast(ContinuousProseStrings.NoBreaksToRestore);
             return;
         }
 
         int count = 0;
-        foreach (var line in SubtitlesSource)
+        foreach (var line in targetList)
         {
             if (string.IsNullOrEmpty(line.Text)) continue;
             if (line.Text.Contains("{**}"))
@@ -1461,7 +1539,16 @@ public partial class ContinuousProseViewModel : ObservableObject
             sub.Paragraphs.Add(p);
         }
 
-        RequestApplySubtitleToMainGrid?.Invoke(sub);
+        _isApplyingMergedToGrid = true;
+        _hasAppliedMergedToGrid = true;
+        try
+        {
+            RequestApplySubtitleToMainGrid?.Invoke(sub);
+        }
+        finally
+        {
+            _isApplyingMergedToGrid = false;
+        }
     }
 
     public string GenerateFullAssContent(

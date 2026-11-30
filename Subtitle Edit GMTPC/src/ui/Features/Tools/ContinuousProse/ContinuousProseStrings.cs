@@ -219,4 +219,12 @@ public static class ContinuousProseStrings
     public static string ManualBreakTooltip => IsVietnamese
         ? "Đã ngắt dòng thủ công {**}. Nhấp chuột giữa để gỡ bỏ ngắt dòng này."
         : "Manual line break {**}. Middle-click to remove this break.";
+
+    public static string RestoreOriginalGrid => IsVietnamese ? "↩ Hoàn tác về phụ đề gốc" : "↩ Restore Original Subtitles";
+    public static string RestoredOriginalGridSuccess(int count) => IsVietnamese
+        ? $"Đã hoàn tác thành công {count} dòng phụ đề gốc ban đầu vào DataGrid!"
+        : $"Successfully restored {count} original subtitles to DataGrid!";
+    public static string NoOriginalGridToRestore => IsVietnamese
+        ? "Không có phụ đề gốc ban đầu nào để hoàn tác."
+        : "No original subtitles found to restore.";
 }

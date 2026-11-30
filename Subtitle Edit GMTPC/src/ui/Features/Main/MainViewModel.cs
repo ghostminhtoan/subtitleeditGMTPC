@@ -11911,13 +11911,22 @@ public partial class MainViewModel :
             return;
         }
 
-        SelectAndScrollToRow(line, false);
+        var target = Subtitles.Contains(line)
+            ? line
+            : Subtitles.FirstOrDefault(s => s.StartTime <= line.StartTime && s.EndTime >= line.StartTime)
+              ?? Subtitles.FirstOrDefault(s => s.Number == line.Number);
+
+        if (target != null)
+        {
+            SelectAndScrollToRow(target, false);
+        }
+
         var vp = GetVideoPlayerControl();
         if (vp != null)
         {
             var seconds = line.StartTime.TotalSeconds;
             vp.Position = seconds;
-            AudioVisualizerCenterOnPositionIfNeeded(line, seconds);
+            AudioVisualizerCenterOnPositionIfNeeded(target ?? line, seconds);
         }
     }
     [RelayCommand]
