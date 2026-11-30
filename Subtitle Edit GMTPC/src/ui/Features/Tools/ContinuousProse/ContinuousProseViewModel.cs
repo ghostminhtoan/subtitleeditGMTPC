@@ -64,6 +64,7 @@ public class KaraokeSentenceResult
     public string KaraokeText { get; set; } = string.Empty;
     public string PlainText { get; set; } = string.Empty;
     public int WordCount { get; set; }
+    public SubtitleLineViewModel? SourceLine { get; set; }
 }
 
 public enum KaraokeAnimationType
@@ -135,13 +136,15 @@ public partial class ContinuousProseViewModel : ObservableObject
     public Window? Window { get; set; }
     public ObservableCollection<SubtitleLineViewModel>? SubtitlesSource { get; private set; }
     public Action<SubtitleLineViewModel>? RequestJumpToLine { get; set; }
-    public Action<Subtitle>? RequestApplySubtitleToMainGrid { get; set; }
+    public Action<Subtitle, bool>? RequestApplySubtitleToMainGrid { get; set; }
     public Action<KaraokeSentenceItem, string, bool>? RequestPreviewOnVideoPlayer { get; set; }
     public Action? RequestRefreshVideoPreview { get; set; }
     public Action? RequestUndo { get; set; }
     public Action? RequestRedo { get; set; }
     public Action<ProseWordToken, bool>? RequestScrollTokenIntoView { get; set; }
     public Func<bool>? IsAssFormat { get; set; }
+    public Func<string?>? GetCurrentSubtitleHeader { get; set; }
+    public Func<SubtitleFormat?>? GetCurrentSubtitleFormat { get; set; }
     public bool IsSuspendedForPreview { get; set; }
 
     private readonly List<SubtitleLineViewModel> _sourceLines = new();
@@ -768,13 +771,38 @@ public partial class ContinuousProseViewModel : ObservableObject
         }
 
         var sub = new Subtitle();
-        sub.Header = AdvancedSubStationAlpha.DefaultHeader;
+        var header = GetCurrentSubtitleHeader?.Invoke();
+        if (!string.IsNullOrWhiteSpace(header))
+        {
+            sub.Header = header;
+        }
+        else if (IsAssFormat?.Invoke() == true)
+        {
+            sub.Header = AdvancedSubStationAlpha.DefaultHeader;
+        }
 
         foreach (var p in Paragraphs)
         {
             if (p.Tokens.Count == 0) continue;
             var text = p.FormattedText;
-            var pItem = new Paragraph(text, p.StartTime.TotalMilliseconds, p.EndTime.TotalMilliseconds);
+            var firstLine = p.Tokens[0].Line;
+            var styleName = !string.IsNullOrWhiteSpace(firstLine.Extra) ? firstLine.Extra : firstLine.Style;
+            var pItem = new Paragraph(text, p.StartTime.TotalMilliseconds, p.EndTime.TotalMilliseconds)
+            {
+                Extra = styleName,
+                Style = styleName,
+                Actor = firstLine.Actor,
+                Layer = firstLine.Layer,
+                MarginL = firstLine.MarginL,
+                MarginR = firstLine.MarginR,
+                MarginV = firstLine.MarginV,
+                Effect = firstLine.Effect,
+                Language = firstLine.Language,
+                Region = firstLine.Region,
+                Media = firstLine.Media,
+                Forced = firstLine.Forced,
+                Bookmark = firstLine.Bookmark,
+            };
             sub.Paragraphs.Add(pItem);
         }
 
@@ -782,7 +810,7 @@ public partial class ContinuousProseViewModel : ObservableObject
         _hasAppliedMergedToGrid = true;
         try
         {
-            RequestApplySubtitleToMainGrid?.Invoke(sub);
+            RequestApplySubtitleToMainGrid?.Invoke(sub, false);
             ShowToast(ContinuousProseStrings.AppliedMergedSuccess(sub.Paragraphs.Count));
         }
         finally
@@ -801,17 +829,36 @@ public partial class ContinuousProseViewModel : ObservableObject
         }
 
         var sub = new Subtitle();
-        sub.Header = AdvancedSubStationAlpha.DefaultHeader;
+        var header = GetCurrentSubtitleHeader?.Invoke();
+        if (!string.IsNullOrWhiteSpace(header))
+        {
+            sub.Header = header;
+        }
+        else if (IsAssFormat?.Invoke() == true)
+        {
+            sub.Header = AdvancedSubStationAlpha.DefaultHeader;
+        }
+
+        var currentFormat = GetCurrentSubtitleFormat?.Invoke();
         foreach (var l in _sourceLines)
         {
-            sub.Paragraphs.Add(l.ToParagraph());
+            var p = l.ToParagraph(currentFormat);
+            if (string.IsNullOrEmpty(p.Extra))
+            {
+                p.Extra = !string.IsNullOrEmpty(l.Extra) ? l.Extra : l.Style;
+            }
+            if (string.IsNullOrEmpty(p.Style))
+            {
+                p.Style = !string.IsNullOrEmpty(l.Style) ? l.Style : l.Extra;
+            }
+            sub.Paragraphs.Add(p);
         }
 
         _isApplyingMergedToGrid = true;
         _hasAppliedMergedToGrid = false;
         try
         {
-            RequestApplySubtitleToMainGrid?.Invoke(sub);
+            RequestApplySubtitleToMainGrid?.Invoke(sub, false);
             ShowToast(ContinuousProseStrings.RestoredOriginalGridSuccess(_sourceLines.Count));
             DebounceRebuild(50);
         }
@@ -1494,6 +1541,7 @@ public partial class ContinuousProseViewModel : ObservableObject
                 KaraokeText = sb.ToString(),
                 PlainText = plainSb.ToString(),
                 WordCount = tokens.Count,
+                SourceLine = tokens.Count > 0 ? tokens[0].Line : null,
             });
         }
 
@@ -1515,7 +1563,11 @@ public partial class ContinuousProseViewModel : ObservableObject
         }
 
         var sub = new Subtitle();
-        string header = AdvancedSubStationAlpha.DefaultHeader;
+        string header = GetCurrentSubtitleHeader?.Invoke() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(header))
+        {
+            header = AdvancedSubStationAlpha.DefaultHeader;
+        }
 
         if (ensureStyle)
         {
@@ -1536,6 +1588,18 @@ public partial class ContinuousProseViewModel : ObservableObject
         foreach (var s in sentences)
         {
             var p = new Paragraph(s.KaraokeText, s.StartTime.TotalMilliseconds, s.EndTime.TotalMilliseconds);
+            if (s.SourceLine != null)
+            {
+                var styleName = !string.IsNullOrWhiteSpace(s.SourceLine.Extra) ? s.SourceLine.Extra : s.SourceLine.Style;
+                p.Extra = styleName;
+                p.Style = styleName;
+                p.Actor = s.SourceLine.Actor;
+                p.Layer = s.SourceLine.Layer;
+                p.MarginL = s.SourceLine.MarginL;
+                p.MarginR = s.SourceLine.MarginR;
+                p.MarginV = s.SourceLine.MarginV;
+                p.Effect = s.SourceLine.Effect;
+            }
             sub.Paragraphs.Add(p);
         }
 
@@ -1543,7 +1607,7 @@ public partial class ContinuousProseViewModel : ObservableObject
         _hasAppliedMergedToGrid = true;
         try
         {
-            RequestApplySubtitleToMainGrid?.Invoke(sub);
+            RequestApplySubtitleToMainGrid?.Invoke(sub, true);
         }
         finally
         {
@@ -1560,7 +1624,11 @@ public partial class ContinuousProseViewModel : ObservableObject
         defaultEffect ??= GetAvailableKaraokeEffects()[0];
         var sentences = GenerateKaraokeSentences(defaultEffect, fillGaps, customItems);
         var sub = new Subtitle();
-        string header = AdvancedSubStationAlpha.DefaultHeader;
+        string header = GetCurrentSubtitleHeader?.Invoke() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(header))
+        {
+            header = AdvancedSubStationAlpha.DefaultHeader;
+        }
 
         if (ensureStyle)
         {
@@ -1579,7 +1647,20 @@ public partial class ContinuousProseViewModel : ObservableObject
 
         foreach (var s in sentences)
         {
-            sub.Paragraphs.Add(new Paragraph(s.KaraokeText, s.StartTime.TotalMilliseconds, s.EndTime.TotalMilliseconds));
+            var p = new Paragraph(s.KaraokeText, s.StartTime.TotalMilliseconds, s.EndTime.TotalMilliseconds);
+            if (s.SourceLine != null)
+            {
+                var styleName = !string.IsNullOrWhiteSpace(s.SourceLine.Extra) ? s.SourceLine.Extra : s.SourceLine.Style;
+                p.Extra = styleName;
+                p.Style = styleName;
+                p.Actor = s.SourceLine.Actor;
+                p.Layer = s.SourceLine.Layer;
+                p.MarginL = s.SourceLine.MarginL;
+                p.MarginR = s.SourceLine.MarginR;
+                p.MarginV = s.SourceLine.MarginV;
+                p.Effect = s.SourceLine.Effect;
+            }
+            sub.Paragraphs.Add(p);
         }
 
         var assFormat = new AdvancedSubStationAlpha();

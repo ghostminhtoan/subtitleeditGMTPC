@@ -11786,28 +11786,38 @@ public partial class MainViewModel :
             {
                 _continuousProseViewModel = vm;
                 vm.IsAssFormat = () => SelectedSubtitleFormat is AdvancedSubStationAlpha or SubStationAlpha;
+                vm.GetCurrentSubtitleHeader = () => _subtitle.Header;
+                vm.GetCurrentSubtitleFormat = () => SelectedSubtitleFormat;
                 vm.Initialize(Subtitles, line =>
                 {
                     Dispatcher.UIThread.Post(() => JumpToSubtitleLine(line));
                 });
-                vm.RequestApplySubtitleToMainGrid = newSubtitle =>
+                vm.RequestApplySubtitleToMainGrid = (newSubtitle, isKaraoke) =>
                 {
                     Dispatcher.UIThread.Post(() =>
                     {
-                        _undoRedoManager.Do(MakeUndoRedoObject("Make Karaoke Sentences"));
-                        var assaFormat = SubtitleFormats.FirstOrDefault(f => f is AdvancedSubStationAlpha) ?? new AdvancedSubStationAlpha();
-                        if (SelectedSubtitleFormat is not (AdvancedSubStationAlpha or SubStationAlpha))
+                        _undoRedoManager.Do(MakeUndoRedoObject(isKaraoke ? "Make Karaoke Sentences" : "Apply Continuous Prose"));
+                        if (isKaraoke)
                         {
-                            SelectedSubtitleFormat = assaFormat;
+                            var assaFormat = SubtitleFormats.FirstOrDefault(f => f is AdvancedSubStationAlpha) ?? new AdvancedSubStationAlpha();
+                            if (SelectedSubtitleFormat is not (AdvancedSubStationAlpha or SubStationAlpha))
+                            {
+                                SelectedSubtitleFormat = assaFormat;
+                            }
                         }
 
                         if (!string.IsNullOrEmpty(newSubtitle.Header))
                         {
-                            _subtitle.Header = newSubtitle.Header;
+                            if (newSubtitle.Header != AdvancedSubStationAlpha.DefaultHeader || string.IsNullOrEmpty(_subtitle.Header))
+                            {
+                                _subtitle.Header = newSubtitle.Header;
+                            }
                         }
 
                         SetSubtitles(newSubtitle);
-                        ShowStatus(ContinuousProseStrings.KaraokeAppliedSuccess(newSubtitle.Paragraphs.Count));
+                        ShowStatus(isKaraoke
+                            ? ContinuousProseStrings.KaraokeAppliedSuccess(newSubtitle.Paragraphs.Count)
+                            : ContinuousProseStrings.AppliedMergedSuccess(newSubtitle.Paragraphs.Count));
                     });
                 };
                 vm.RequestUndo = () => Dispatcher.UIThread.Post(PerformUndo);
