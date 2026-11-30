@@ -9,6 +9,7 @@ Tài liệu quy tắc và luồng xử lý bắt buộc cho dự án Subtitle Ed
 - Tuân thủ MVVM (CommunityToolkit.Mvvm) và pattern UI code của Subtitle Edit Avalonia.
 - Build dứt điểm đạt `0 error, 0 warning`.
 - Luôn build/publish file exe standalone vào folder `Subtitle Edit GMTPC\publish\`.
+- **BẢO TỒN DỮ LIỆU .PORTABLE**: TUYỆT ĐỐI CẤM xóa thư mục `.portable` trong `Subtitle Edit GMTPC\publish\` hoặc root. KHÔNG chạy lệnh xóa `publish/*`. Thư mục `.portable` chứa toàn bộ Settings.json (cấu hình cá nhân), Dictionaries, ffmpeg, OCR, models... Nếu cần dọn dẹp trước khi publish, CHỈ xóa riêng file `SubtitleEdit.exe`, tuyệt đối không đụng đến `.portable`.
 - **BẮT BUỘC UPLOAD BETA**: Sau khi build/publish thành công, BẮT BUỘC LUÔN LUÔN TỰ ĐỘNG UPLOAD BETA LÊN GITHUB RELEASE (TAG BETA) bằng script `python "upload_beta_browser.py" --no-pause` hoặc `cmd /c "upload beta.cmd" --no-pause` (TUYỆT ĐỐI KHÔNG ĐƯỢC QUÊN HOẶC CHỜ NGƯỜI DÙNG NHẮC).
   - Phương thức: Microsoft Edge Direct-to-S3 tốc độ cao (không dùng GitHub API để stream upload file nặng).
   - Giám sát tốc độ: Trace tốc độ real-time từng giây; nếu trong 7 giây tốc độ upload < 10 Mbps thì tự động hủy và retry vô tận đến khi hoàn tất.
