@@ -138,6 +138,7 @@ public partial class ContinuousProseViewModel : ObservableObject
     public Action? RequestRefreshVideoPreview { get; set; }
     public Action? RequestUndo { get; set; }
     public Action? RequestRedo { get; set; }
+    public Action<ProseWordToken, bool>? RequestScrollTokenIntoView { get; set; }
     public bool IsSuspendedForPreview { get; set; }
 
     private readonly Dictionary<int, (string Text, TimeSpan StartTime, TimeSpan EndTime)> _backupLines = new();
@@ -268,6 +269,7 @@ public partial class ContinuousProseViewModel : ObservableObject
         UnsubscribeAllLines();
         SubtitlesSource = null;
         RequestJumpToLine = null;
+        RequestScrollTokenIntoView = null;
         AllTokens.Clear();
         Paragraphs.Clear();
         SelectedToken = null;
@@ -771,14 +773,28 @@ public partial class ContinuousProseViewModel : ObservableObject
 
             if (AutoScrollFollow || isFromMainWindow)
             {
-                // Ensure paragraph card and word control are scrolled into view
-                token.Paragraph?.CardControl?.BringIntoView();
-                token.ViewControl?.BringIntoView();
+                // Ensure paragraph card and word control are scrolled into view with 2 lines lookahead
+                if (RequestScrollTokenIntoView != null)
+                {
+                    RequestScrollTokenIntoView(token, isFromMainWindow);
+                }
+                else
+                {
+                    token.Paragraph?.CardControl?.BringIntoView();
+                    token.ViewControl?.BringIntoView();
+                }
             }
         }
         else if (token.Paragraph?.CardControl != null && (AutoScrollFollow || isFromMainWindow))
         {
-            token.Paragraph.CardControl.BringIntoView();
+            if (RequestScrollTokenIntoView != null)
+            {
+                RequestScrollTokenIntoView(token, isFromMainWindow);
+            }
+            else
+            {
+                token.Paragraph.CardControl.BringIntoView();
+            }
         }
 
         SelectedInfoText = ContinuousProseStrings.SelectedInfo(token.Line.Number, token.Line.StartTime, token.Line.EndTime, token.CleanWord);
@@ -832,8 +848,15 @@ public partial class ContinuousProseViewModel : ObservableObject
         if (match != null)
         {
             SelectToken(match, isFromMainWindow: false);
-            match.Paragraph?.CardControl?.BringIntoView();
-            match.ViewControl?.BringIntoView();
+            if (RequestScrollTokenIntoView != null)
+            {
+                RequestScrollTokenIntoView(match, true);
+            }
+            else
+            {
+                match.Paragraph?.CardControl?.BringIntoView();
+                match.ViewControl?.BringIntoView();
+            }
             StatusText = ContinuousProseStrings.WordFound(query, match.Line.Number);
         }
         else

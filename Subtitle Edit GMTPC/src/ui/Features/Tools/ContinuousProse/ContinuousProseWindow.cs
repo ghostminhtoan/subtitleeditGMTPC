@@ -50,6 +50,7 @@ public partial class ContinuousProseWindow : Window
         Closed += (_, _) =>
         {
             _karaokeDialog?.Close();
+            vm.RequestScrollTokenIntoView = null;
             vm.Cleanup();
         };
 
@@ -443,6 +444,7 @@ public partial class ContinuousProseWindow : Window
 
         vm.OnRequestRebuildUi += ScheduleRenderParagraphs;
         vm.OnToastMessage += ShowToast;
+        vm.RequestScrollTokenIntoView = ScrollTokenIntoView;
 
         ScheduleRenderParagraphs();
     }
@@ -589,6 +591,144 @@ public partial class ContinuousProseWindow : Window
             pStack.Children.Add(wrap);
             pCard.Child = pStack;
             _proseContainer.Children.Add(pCard);
+        }
+    }
+
+    public void ScrollTokenIntoView(ProseWordToken token, bool isFromMainWindow)
+    {
+        if (!_vm.AutoScrollFollow && !isFromMainWindow)
+        {
+            return;
+        }
+
+        if (_scrollViewer == null || _proseContainer == null || token == null)
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            ScrollTokenIntoViewInternal(token);
+        }, DispatcherPriority.Normal);
+    }
+
+    private void ScrollTokenIntoViewInternal(ProseWordToken token)
+    {
+        if (_scrollViewer == null || _proseContainer == null || token == null)
+        {
+            return;
+        }
+
+        double viewportHeight = _scrollViewer.Viewport.Height;
+        if (viewportHeight <= 0)
+        {
+            token.Paragraph?.CardControl?.BringIntoView();
+            token.ViewControl?.BringIntoView();
+            return;
+        }
+
+        var currentParagraph = token.Paragraph;
+        if (currentParagraph == null)
+        {
+            token.ViewControl?.BringIntoView();
+            return;
+        }
+
+        Point? tokenPt = token.ViewControl?.TranslatePoint(new Point(0, 0), _scrollViewer);
+        Point? cardPt = currentParagraph.CardControl?.TranslatePoint(new Point(0, 0), _scrollViewer);
+
+        if (!tokenPt.HasValue && !cardPt.HasValue)
+        {
+            token.Paragraph?.CardControl?.BringIntoView();
+            token.ViewControl?.BringIntoView();
+            return;
+        }
+
+        double tokenTop = tokenPt?.Y ?? (cardPt?.Y ?? 0);
+        double tokenHeight = token.ViewControl?.Bounds.Height > 0
+            ? token.ViewControl.Bounds.Height
+            : (_vm.FontSize * 1.5);
+        double tokenBottom = tokenTop + tokenHeight;
+
+        // Xác định mục tiêu bên dưới (đảm bảo luôn nhìn thấy được ít nhất 2 dòng/đoạn bên dưới)
+        int pIndex = _vm.Paragraphs.IndexOf(currentParagraph);
+        Control? targetControl = null;
+
+        if (pIndex >= 0)
+        {
+            if (pIndex + 2 < _vm.Paragraphs.Count && _vm.Paragraphs[pIndex + 2].CardControl != null)
+            {
+                targetControl = _vm.Paragraphs[pIndex + 2].CardControl;
+            }
+            else if (pIndex + 1 < _vm.Paragraphs.Count && _vm.Paragraphs[pIndex + 1].CardControl != null)
+            {
+                targetControl = _vm.Paragraphs[pIndex + 1].CardControl;
+            }
+        }
+
+        double targetBottom;
+        if (targetControl != null)
+        {
+            var targetPt = targetControl.TranslatePoint(new Point(0, 0), _scrollViewer);
+            if (targetPt.HasValue && targetControl.Bounds.Height > 0)
+            {
+                targetBottom = targetPt.Value.Y + targetControl.Bounds.Height;
+            }
+            else
+            {
+                int distance = (pIndex >= 0 && targetControl == _vm.Paragraphs[Math.Min(pIndex + 2, _vm.Paragraphs.Count - 1)].CardControl) ? 2 : 1;
+                targetBottom = tokenBottom + (distance * 70.0);
+            }
+        }
+        else
+        {
+            // Đoạn cuối cùng: đảm bảo khoảng đệm ít nhất 2 dòng chữ bên dưới
+            double lineBuffer = Math.Max(50.0, _vm.FontSize * 3.0);
+            targetBottom = tokenBottom + lineBuffer;
+        }
+
+        // Đảm bảo khoảng đệm tối thiểu 2 dòng chữ bên dưới vị trí token hiện tại
+        double minBuffer = Math.Max(50.0, _vm.FontSize * 3.0);
+        if (targetBottom < tokenBottom + minBuffer)
+        {
+            targetBottom = tokenBottom + minBuffer;
+        }
+
+        double bottomMargin = 12.0;
+        double topMargin = 16.0;
+
+        // Nếu targetBottom tràn qua đáy viewport, cuộn xuống để hiển thị
+        double overflowBottom = targetBottom - (viewportHeight - bottomMargin);
+
+        if (overflowBottom > 0.5)
+        {
+            double delta = overflowBottom;
+
+            // Phòng vệ: Không bao giờ cuộn đẩy vị trí tokenTop vượt quá mép trên (topMargin)
+            if (tokenTop - delta < topMargin)
+            {
+                delta = tokenTop - topMargin;
+            }
+
+            if (delta > 0.5)
+            {
+                double maxOffsetY = Math.Max(0, _scrollViewer.Extent.Height - viewportHeight);
+                double newOffsetY = Math.Min(maxOffsetY, Math.Max(0, _scrollViewer.Offset.Y + delta));
+                if (Math.Abs(newOffsetY - _scrollViewer.Offset.Y) > 0.5)
+                {
+                    _scrollViewer.Offset = new Vector(_scrollViewer.Offset.X, newOffsetY);
+                }
+            }
+        }
+        else if (tokenTop < topMargin)
+        {
+            // Token bị khuất ở phía trên (ví dụ khi tua ngược video hoặc click chọn ngược)
+            double delta = tokenTop - topMargin;
+            double newOffsetY = Math.Max(0, _scrollViewer.Offset.Y + delta);
+            if (Math.Abs(newOffsetY - _scrollViewer.Offset.Y) > 0.5)
+            {
+                _scrollViewer.Offset = new Vector(_scrollViewer.Offset.X, newOffsetY);
+            }
         }
     }
 
