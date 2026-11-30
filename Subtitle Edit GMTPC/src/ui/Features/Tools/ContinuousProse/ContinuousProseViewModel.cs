@@ -135,7 +135,7 @@ public partial class ContinuousProseViewModel : ObservableObject
 
     public Window? Window { get; set; }
     public ObservableCollection<SubtitleLineViewModel>? SubtitlesSource { get; private set; }
-    public Action<SubtitleLineViewModel>? RequestJumpToLine { get; set; }
+    public Action<SubtitleLineViewModel, bool>? RequestJumpToLine { get; set; }
     public Action<Subtitle, bool>? RequestApplySubtitleToMainGrid { get; set; }
     public Action<KaraokeSentenceItem, string, bool>? RequestPreviewOnVideoPlayer { get; set; }
     public Action? RequestRefreshVideoPreview { get; set; }
@@ -261,7 +261,7 @@ public partial class ContinuousProseViewModel : ObservableObject
         SelectedInfoText = ContinuousProseStrings.NoSelection;
     }
 
-    public void Initialize(ObservableCollection<SubtitleLineViewModel> subtitles, Action<SubtitleLineViewModel> requestJumpToLine)
+    public void Initialize(ObservableCollection<SubtitleLineViewModel> subtitles, Action<SubtitleLineViewModel, bool> requestJumpToLine)
     {
         if (SubtitlesSource != null)
         {
@@ -957,7 +957,7 @@ public partial class ContinuousProseViewModel : ObservableObject
         }
     }
 
-    public void SelectToken(ProseWordToken token, bool isFromMainWindow)
+    public void SelectToken(ProseWordToken token, bool isFromMainWindow, bool isDoubleClick = false)
     {
         if (token == null)
         {
@@ -1009,11 +1009,11 @@ public partial class ContinuousProseViewModel : ObservableObject
             }
         }
 
-        SelectedInfoText = ContinuousProseStrings.SelectedInfo(token.Line.Number, token.Line.StartTime, token.Line.EndTime, token.CleanWord);
+        SelectedInfoText = ContinuousProseStrings.SelectedInfo(token.Line.Number, token.OriginalStartTime, token.OriginalEndTime, token.CleanWord);
 
         if (!isFromMainWindow)
         {
-            RequestJumpToLine?.Invoke(token.Line);
+            RequestJumpToLine?.Invoke(token.Line, isDoubleClick);
         }
     }
 
@@ -1024,17 +1024,43 @@ public partial class ContinuousProseViewModel : ObservableObject
             return;
         }
 
-        if (SelectedToken != null && ReferenceEquals(SelectedToken.Line, line))
-        {
-            return;
-        }
-
         Dispatcher.UIThread.Post(() =>
         {
-            var token = AllTokens.FirstOrDefault(t => ReferenceEquals(t.Line, line) || t.Line.Number == line.Number || (SubtitlesSource != null && t.LineIndex == SubtitlesSource.IndexOf(line)));
+            // 1. Kiểm tra nếu SelectedToken đang trỏ tới dòng hoặc thời gian trùng khớp
+            if (SelectedToken != null)
+            {
+                if (ReferenceEquals(SelectedToken.Line, line))
+                {
+                    return;
+                }
+
+                // Nếu token đang chọn đã nằm trong khoảng thời gian của line thì không cần nhảy lại
+                if (SelectedToken.OriginalStartTime >= line.StartTime && SelectedToken.OriginalStartTime < line.EndTime)
+                {
+                    return;
+                }
+            }
+
+            // 2. Tìm token khớp tham chiếu đối tượng (trước khi merge)
+            var token = AllTokens.FirstOrDefault(t => ReferenceEquals(t.Line, line));
+
+            // 3. Nếu không cùng tham chiếu (ví dụ sau khi apply merge to grid):
+            // Bắt buộc tìm theo THỜI GIAN (StartTime / EndTime) của line
+            if (token == null)
+            {
+                // Ưu tiên 3a: Tìm token đầu tiên nằm trong khoảng thời gian của line [line.StartTime, line.EndTime] (cho phép dung sai 30ms)
+                token = AllTokens.FirstOrDefault(t => 
+                    (t.OriginalStartTime >= line.StartTime - TimeSpan.FromMilliseconds(30) && t.OriginalStartTime < line.EndTime)
+                    || (t.OriginalStartTime <= line.StartTime && t.OriginalEndTime > line.StartTime));
+
+                // Ưu tiên 3b: Tìm token có thời gian bắt đầu gần nhất với line.StartTime
+                token ??= AllTokens.MinBy(t => Math.Abs((t.OriginalStartTime - line.StartTime).TotalMilliseconds));
+            }
+
             if (token != null)
             {
                 SelectToken(token, isFromMainWindow: true);
+                SelectedInfoText = ContinuousProseStrings.SelectedInfo(line.Number, token.OriginalStartTime, token.OriginalEndTime, token.CleanWord);
             }
         }, DispatcherPriority.Normal);
     }

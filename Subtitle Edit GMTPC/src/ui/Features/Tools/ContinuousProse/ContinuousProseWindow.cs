@@ -540,7 +540,8 @@ public partial class ContinuousProseWindow : Window
             {
                 if (e.GetCurrentPoint(pHeaderLabel).Properties.IsLeftButtonPressed && paragraph.Tokens.Count > 0)
                 {
-                    _vm.SelectToken(paragraph.Tokens[0], isFromMainWindow: false);
+                    bool isDoubleClick = e.ClickCount >= 2;
+                    _vm.SelectToken(paragraph.Tokens[0], isFromMainWindow: false, isDoubleClick: isDoubleClick);
                 }
             };
 
@@ -601,7 +602,8 @@ public partial class ContinuousProseWindow : Window
                     var pt = e.GetCurrentPoint(border);
                     if (pt.Properties.IsLeftButtonPressed)
                     {
-                        _vm.SelectToken(token, isFromMainWindow: false);
+                        bool isDoubleClick = e.ClickCount >= 2;
+                        _vm.SelectToken(token, isFromMainWindow: false, isDoubleClick: isDoubleClick);
                     }
                     else if (pt.Properties.IsMiddleButtonPressed)
                     {
@@ -613,6 +615,19 @@ public partial class ContinuousProseWindow : Window
             }
 
             pStack.Children.Add(wrap);
+
+            pCard.PointerPressed += (_, e) =>
+            {
+                if (e.GetCurrentPoint(pCard).Properties.IsLeftButtonPressed && paragraph.Tokens.Count > 0)
+                {
+                    if (e.Source == pCard || e.Source == pStack || e.Source == wrap)
+                    {
+                        bool isDoubleClick = e.ClickCount >= 2;
+                        _vm.SelectToken(paragraph.Tokens[0], isFromMainWindow: false, isDoubleClick: isDoubleClick);
+                    }
+                }
+            };
+
             pCard.Child = pStack;
             _proseContainer.Children.Add(pCard);
         }

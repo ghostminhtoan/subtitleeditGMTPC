@@ -11788,9 +11788,9 @@ public partial class MainViewModel :
                 vm.IsAssFormat = () => SelectedSubtitleFormat is AdvancedSubStationAlpha or SubStationAlpha;
                 vm.GetCurrentSubtitleHeader = () => _subtitle.Header;
                 vm.GetCurrentSubtitleFormat = () => SelectedSubtitleFormat;
-                vm.Initialize(Subtitles, line =>
+                vm.Initialize(Subtitles, (line, isDoubleClick) =>
                 {
-                    Dispatcher.UIThread.Post(() => JumpToSubtitleLine(line));
+                    Dispatcher.UIThread.Post(() => JumpToSubtitleLine(line, isDoubleClick));
                 });
                 vm.RequestApplySubtitleToMainGrid = (newSubtitle, isKaraoke) =>
                 {
@@ -11914,17 +11914,17 @@ public partial class MainViewModel :
         }
     }
 
-    public void JumpToSubtitleLine(SubtitleLineViewModel line)
+    public void JumpToSubtitleLine(SubtitleLineViewModel line, bool isDoubleClick = false)
     {
-        if (line == null)
+        if (line == null || Subtitles.Count == 0)
         {
             return;
         }
 
         var target = Subtitles.Contains(line)
             ? line
-            : Subtitles.FirstOrDefault(s => s.StartTime <= line.StartTime && s.EndTime >= line.StartTime)
-              ?? Subtitles.FirstOrDefault(s => s.Number == line.Number);
+            : Subtitles.FirstOrDefault(s => s.StartTime <= line.StartTime + TimeSpan.FromMilliseconds(50) && s.EndTime >= line.StartTime - TimeSpan.FromMilliseconds(50))
+              ?? Subtitles.MinBy(s => Math.Abs((s.StartTime - line.StartTime).TotalMilliseconds));
 
         if (target != null)
         {
@@ -11934,9 +11934,15 @@ public partial class MainViewModel :
         var vp = GetVideoPlayerControl();
         if (vp != null)
         {
-            var seconds = line.StartTime.TotalSeconds;
-            vp.Position = seconds;
-            AudioVisualizerCenterOnPositionIfNeeded(target ?? line, seconds);
+            var targetLine = target ?? line;
+            var seconds = targetLine.StartTime.TotalSeconds;
+            SeekVideoPlayer(vp, seconds);
+            AudioVisualizerCenterOnPositionIfNeeded(targetLine, seconds);
+
+            if (isDoubleClick)
+            {
+                PlayVideo(vp);
+            }
         }
     }
     [RelayCommand]
