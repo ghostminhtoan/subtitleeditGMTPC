@@ -29,6 +29,8 @@ public class ProseWordToken
     public TimeSpan OriginalStartTime { get; }
     public TimeSpan OriginalEndTime { get; }
     public bool EndsWithPunctuationBreak { get; set; }
+    public bool IsManualBreak { get; set; }
+    public string DisplayText => Word.Replace("{**}", string.Empty).Trim();
     public Border? ViewControl { get; set; }
     public TextBlock? TextBlockControl { get; set; }
     public ProseParagraph? Paragraph { get; set; }
@@ -139,6 +141,7 @@ public partial class ContinuousProseViewModel : ObservableObject
     public Action? RequestUndo { get; set; }
     public Action? RequestRedo { get; set; }
     public Action<ProseWordToken, bool>? RequestScrollTokenIntoView { get; set; }
+    public Func<bool>? IsAssFormat { get; set; }
     public bool IsSuspendedForPreview { get; set; }
 
     private readonly Dictionary<int, (string Text, TimeSpan StartTime, TimeSpan EndTime)> _backupLines = new();
@@ -364,40 +367,32 @@ public partial class ContinuousProseViewModel : ObservableObject
         // If word count is unchanged and tokens exist, update text instantly in realtime (0ms)!
         if (tokensOfLine.Count == words.Length && words.Length > 0)
         {
-            bool breakChanged = false;
             for (int i = 0; i < words.Length; i++)
             {
                 var token = tokensOfLine[i];
                 var word = words[i];
                 token.Word = word;
                 token.CleanWord = word.Trim();
+                token.IsManualBreak = word.Contains("{**}");
 
                 if (token.TextBlockControl != null)
                 {
-                    token.TextBlockControl.Text = word;
-                }
-
-                bool shouldBreak = ShouldBreakAfter(word);
-                if (token.EndsWithPunctuationBreak != shouldBreak)
-                {
-                    breakChanged = true;
+                    token.TextBlockControl.Text = token.DisplayText;
                 }
             }
 
             if (SelectedToken != null && ReferenceEquals(SelectedToken.Line, line))
             {
-                SelectedInfoText = ContinuousProseStrings.SelectedInfo(line.Number, line.StartTime, line.EndTime, SelectedToken.CleanWord);
+                SelectedInfoText = ContinuousProseStrings.SelectedInfo(line.Number, line.StartTime, line.EndTime, SelectedToken.CleanWord.Replace("{**}", string.Empty).Trim());
             }
 
-            if (breakChanged)
-            {
-                DebounceRebuild(250);
-            }
+            // Always debounce rebuild on text change to trace punctuation line breaks in real-time
+            DebounceRebuild(150);
         }
         else
         {
             // Word count changed: rebuild paragraphs
-            DebounceRebuild(250);
+            DebounceRebuild(150);
         }
     }
 
@@ -598,9 +593,12 @@ public partial class ContinuousProseViewModel : ObservableObject
                     var token = new ProseWordToken(line, i, word, cleanWord);
                     wordCount++;
 
+                    bool manualBreak = word.Contains("{**}");
+                    token.IsManualBreak = manualBreak;
+
                     // Effective character count
-                    string cleanNoPunct = cleanWord.Trim(',', '.', '!', '?', ';', ':', '…', '\"', '\'', '(', ')', '[', ']', '{', '}', '-', '~', '“', '”', '‘', '’');
-                    int tokenEffectiveLen = ignorePunct && cleanNoPunct.Length > 0 ? cleanNoPunct.Length : word.Length;
+                    string cleanNoPunct = cleanWord.Replace("{**}", string.Empty).Trim(',', '.', '!', '?', ';', ':', '…', '\"', '\'', '(', ')', '[', ']', '{', '}', '-', '~', '“', '”', '‘', '’');
+                    int tokenEffectiveLen = ignorePunct && cleanNoPunct.Length > 0 ? cleanNoPunct.Length : word.Replace("{**}", string.Empty).Length;
 
                     // 1. Auto Split Gap: pause between words
                     bool gapBreak = false;
@@ -637,9 +635,9 @@ public partial class ContinuousProseViewModel : ObservableObject
                     currentParagraph.Tokens.Add(token);
                     currentEffectiveCharCount += (currentParagraph.Tokens.Count == 1 ? tokenEffectiveLen : (1 + tokenEffectiveLen));
 
-                    // 3. Auto split sentence on punctuation
+                    // 3. Auto split sentence on punctuation or manual break
                     bool punctBreak = ShouldBreakAfter(word);
-                    if (punctBreak)
+                    if (punctBreak || manualBreak)
                     {
                         token.EndsWithPunctuationBreak = true;
                         Paragraphs.Add(currentParagraph);
@@ -670,7 +668,8 @@ public partial class ContinuousProseViewModel : ObservableObject
                     }
 
                     var lastToken = cur.Tokens[^1];
-                    bool hasHardPunct = IsSentenceEndPunctuation(lastToken.Word);
+                    bool hasManualBreak = lastToken.IsManualBreak;
+                    bool hasHardPunct = (AutoSplitSentence && (lastToken.EndsWithPunctuationBreak || ShouldBreakAfter(lastToken.Word))) || IsSentenceEndPunctuation(lastToken.Word);
                     double pauseMs = (next.Tokens[0].Line.StartTime - lastToken.Line.EndTime).TotalMilliseconds;
                     bool exceedGap = autoSplitGap > 0 && pauseMs >= autoSplitGap;
 
@@ -679,7 +678,7 @@ public partial class ContinuousProseViewModel : ObservableObject
                     bool canMergeChars = maxChars <= 0 || mergedChars <= maxChars;
                     bool canMergeWords = maxWords <= 0 || mergedWords <= maxWords;
 
-                    if (!hasHardPunct && !exceedGap && canMergeChars && canMergeWords)
+                    if (!hasManualBreak && !hasHardPunct && !exceedGap && canMergeChars && canMergeWords)
                     {
                         foreach (var t in next.Tokens)
                         {
@@ -745,6 +744,94 @@ public partial class ContinuousProseViewModel : ObservableObject
         ShowToast(ContinuousProseStrings.AppliedMergedSuccess(sub.Paragraphs.Count));
     }
 
+    public void ToggleManualLineBreak(ProseWordToken? token)
+    {
+        if (token == null || token.Line == null)
+        {
+            return;
+        }
+
+        var line = token.Line;
+        var text = line.Text ?? string.Empty;
+        bool isAss = (IsAssFormat?.Invoke() ?? false) || text.Contains("{\\") || text.Contains(@"\N");
+
+        if (token.IsManualBreak || text.Contains("{**}"))
+        {
+            // Gỡ ngắt dòng và comment {**}
+            text = text.Replace(@"\N{**}", string.Empty)
+                       .Replace(@"\n{**}", string.Empty)
+                       .Replace("\r\n{**}", string.Empty)
+                       .Replace("\n{**}", string.Empty)
+                       .Replace("{**}", string.Empty);
+            line.Text = text;
+            token.IsManualBreak = false;
+            ShowToast(ContinuousProseStrings.RemovedManualBreak(line.Number));
+        }
+        else
+        {
+            // Thêm ngắt dòng với marker {**}
+            string breakTag = isAss ? @"\N{**}" : Environment.NewLine + "{**}";
+
+            int idx = text.IndexOf(token.CleanWord, StringComparison.OrdinalIgnoreCase);
+            if (idx >= 0)
+            {
+                int insertPos = idx + token.CleanWord.Length;
+                text = text.Insert(insertPos, breakTag);
+            }
+            else
+            {
+                text += breakTag;
+            }
+
+            line.Text = text;
+            token.IsManualBreak = true;
+            ShowToast(ContinuousProseStrings.AddedManualBreak(line.Number));
+        }
+
+        DebounceRebuild(50);
+    }
+
+    [RelayCommand]
+    public void RestoreManualLineBreaks()
+    {
+        if (SubtitlesSource == null || SubtitlesSource.Count == 0)
+        {
+            ShowToast(ContinuousProseStrings.NoBreaksToRestore);
+            return;
+        }
+
+        int count = 0;
+        foreach (var line in SubtitlesSource)
+        {
+            if (string.IsNullOrEmpty(line.Text)) continue;
+            if (line.Text.Contains("{**}"))
+            {
+                count++;
+                var text = line.Text;
+                text = text.Replace(@"\N{**}", " ")
+                           .Replace(@"\n{**}", " ")
+                           .Replace("\r\n{**}", " ")
+                           .Replace("\n{**}", " ")
+                           .Replace("{**}", string.Empty);
+                while (text.Contains("  "))
+                {
+                    text = text.Replace("  ", " ");
+                }
+                line.Text = text.Trim();
+            }
+        }
+
+        if (count > 0)
+        {
+            ShowToast(ContinuousProseStrings.RestoredBreaksSuccess(count));
+            DebounceRebuild(50);
+        }
+        else
+        {
+            ShowToast(ContinuousProseStrings.NoBreaksToRestore);
+        }
+    }
+
     public void SelectToken(ProseWordToken token, bool isFromMainWindow)
     {
         if (token == null)
@@ -755,8 +842,8 @@ public partial class ContinuousProseViewModel : ObservableObject
         // Reset previous token style
         if (SelectedToken != null && SelectedToken.ViewControl != null && SelectedToken.TextBlockControl != null)
         {
-            SelectedToken.ViewControl.Background = Brushes.Transparent;
-            SelectedToken.ViewControl.BorderBrush = Brushes.Transparent;
+            SelectedToken.ViewControl.Background = SelectedToken.IsManualBreak ? new SolidColorBrush(Color.Parse("#1A3A4A")) : Brushes.Transparent;
+            SelectedToken.ViewControl.BorderBrush = SelectedToken.IsManualBreak ? new SolidColorBrush(Color.Parse("#00E5FF")) : Brushes.Transparent;
             SelectedToken.TextBlockControl.Foreground = TextNormalBrush;
             SelectedToken.TextBlockControl.FontWeight = FontWeight.Normal;
         }

@@ -81,6 +81,7 @@ public partial class ShortcutsViewModel : ObservableObject
     private readonly int[,] _moveLinesSlots = new int[3, MoveLinesSlotCount];
     private const int MoveLinesSlotCount = 2;
     private bool _goToFirstAndLastLineAlsoSetVideoPosition;
+    private bool _playNextPreviousHighlightText;
 
     // Add this flag to prevent updates during selection changes
     private bool _isLoadingSelection = false;
@@ -135,6 +136,7 @@ public partial class ShortcutsViewModel : ObservableObject
         _videoSeekSlots[6] = Se.Settings.Video.MoveVideoPositionCustom4Back;
         _videoSeekSlots[7] = Se.Settings.Video.MoveVideoPositionCustom4Forward;
         _goToFirstAndLastLineAlsoSetVideoPosition = Se.Settings.Tools.GoToFirstAndLastLineAlsoSetVideoPosition;
+        _playNextPreviousHighlightText = Se.Settings.Tools.PlayNextPreviousHighlightText;
         foreach (var scope in Enum.GetValues<MoveLinesScope>())
         {
             for (var slot = 1; slot <= MoveLinesSlotCount; slot++)
@@ -336,6 +338,12 @@ public partial class ShortcutsViewModel : ObservableObject
         _configurableCommands.Add(vm.MoveAllLinesCustom2ForwardCommand);
         _configurableCommands.Add(vm.GoToFirstLineCommand);
         _configurableCommands.Add(vm.GoToLastLineCommand);
+        _configurableCommands.Add(vm.PlayNextAndStopCommand);
+        _configurableCommands.Add(vm.PlayPreviousAndStopCommand);
+        _configurableCommands.Add(vm.PlayNextCommand);
+        _configurableCommands.Add(vm.PlayPreviousCommand);
+        _configurableCommands.Add(vm.PlayNextAndLoopCommand);
+        _configurableCommands.Add(vm.PlayPreviousAndLoopCommand);
     }
 
     private void BuildGroupTiles()
@@ -674,6 +682,7 @@ public partial class ShortcutsViewModel : ObservableObject
         Se.Settings.Video.MoveVideoPositionCustom4Back = _videoSeekSlots[6];
         Se.Settings.Video.MoveVideoPositionCustom4Forward = _videoSeekSlots[7];
         Se.Settings.Tools.GoToFirstAndLastLineAlsoSetVideoPosition = _goToFirstAndLastLineAlsoSetVideoPosition;
+        Se.Settings.Tools.PlayNextPreviousHighlightText = _playNextPreviousHighlightText;
         foreach (var scope in Enum.GetValues<MoveLinesScope>())
         {
             for (var slot = 1; slot <= MoveLinesSlotCount; slot++)
@@ -750,6 +759,27 @@ public partial class ShortcutsViewModel : ObservableObject
             if (result.OkPressed)
             {
                 _goToFirstAndLastLineAlsoSetVideoPosition = result.IsChecked;
+            }
+
+            return;
+        }
+
+        if (node.ShortCut.Action == MainViewModel.PlayNextAndStopCommand ||
+            node.ShortCut.Action == MainViewModel.PlayPreviousAndStopCommand ||
+            node.ShortCut.Action == MainViewModel.PlayNextCommand ||
+            node.ShortCut.Action == MainViewModel.PlayPreviousCommand ||
+            node.ShortCut.Action == MainViewModel.PlayNextAndLoopCommand ||
+            node.ShortCut.Action == MainViewModel.PlayPreviousAndLoopCommand)
+        {
+            var result = await _windowService.ShowDialogAsync<Nikse.SubtitleEdit.Features.Shared.PromptCheckBox.PromptCheckBoxWindow,
+                Nikse.SubtitleEdit.Features.Shared.PromptCheckBox.PromptCheckBoxViewModel>(Window, vm =>
+            {
+                vm.Initialize(node.Title, Se.Language.Options.Shortcuts.HighlightText,
+                    _playNextPreviousHighlightText);
+            });
+            if (result.OkPressed)
+            {
+                _playNextPreviousHighlightText = result.IsChecked;
             }
 
             return;

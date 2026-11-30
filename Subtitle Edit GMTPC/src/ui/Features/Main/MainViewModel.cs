@@ -1697,6 +1697,10 @@ public partial class MainViewModel :
         PinPlayheadTo(next.StartTime.TotalSeconds);
         SelectAndScrollToSubtitle(next);
         PlayVideo(vp);
+        if (Se.Settings.Tools.PlayNextPreviousHighlightText)
+        {
+            FocusEditTextBoxAndSelectAll();
+        }
     }
 
     [RelayCommand]
@@ -1753,6 +1757,10 @@ public partial class MainViewModel :
         PinPlayheadTo(next.StartTime.TotalSeconds);
         _playSelectionItem = new PlaySelectionItem(new List<SubtitleLineViewModel> { next }, next.EndTime, loop);
         PlayVideo(vp);
+        if (Se.Settings.Tools.PlayNextPreviousHighlightText)
+        {
+            FocusEditTextBoxAndSelectAll();
+        }
     }
 
     [RelayCommand]
@@ -1784,6 +1792,10 @@ public partial class MainViewModel :
         PinPlayheadTo(previous.StartTime.TotalSeconds);
         SelectAndScrollToSubtitle(previous);
         PlayVideo(vp);
+        if (Se.Settings.Tools.PlayNextPreviousHighlightText)
+        {
+            FocusEditTextBoxAndSelectAll();
+        }
     }
 
     // A seek lands on (or a hair off) the requested start, so "at the start" allows this much.
@@ -1847,6 +1859,10 @@ public partial class MainViewModel :
         PinPlayheadTo(previous.StartTime.TotalSeconds);
         _playSelectionItem = new PlaySelectionItem(new List<SubtitleLineViewModel> { previous }, previous.EndTime, loop);
         PlayVideo(vp);
+        if (Se.Settings.Tools.PlayNextPreviousHighlightText)
+        {
+            FocusEditTextBoxAndSelectAll();
+        }
     }
 
     /// <summary>
@@ -11769,6 +11785,7 @@ public partial class MainViewModel :
             _windowService.ShowWindow<ContinuousProseWindow, ContinuousProseViewModel>(Window, (window, vm) =>
             {
                 _continuousProseViewModel = vm;
+                vm.IsAssFormat = () => SelectedSubtitleFormat is AdvancedSubStationAlpha or SubStationAlpha;
                 vm.Initialize(Subtitles, line =>
                 {
                     Dispatcher.UIThread.Post(() => JumpToSubtitleLine(line));

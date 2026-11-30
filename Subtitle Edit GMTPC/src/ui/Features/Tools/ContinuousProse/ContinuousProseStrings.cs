@@ -201,4 +201,22 @@ public static class ContinuousProseStrings
     public static string AppliedMergedSuccess(int count) => IsVietnamese
         ? $"Đã gộp thành công {count} câu phụ đề vào DataGrid!"
         : $"Successfully applied {count} merged subtitle sentences to DataGrid!";
+
+    // Manual break and restore strings
+    public static string RestoreBreaks => IsVietnamese ? "↩ Khôi phục ngắt {**}" : "↩ Restore {**} breaks";
+    public static string RestoredBreaksSuccess(int count) => IsVietnamese
+        ? $"Đã khôi phục thành công {count} dòng có dấu ngắt {{**}}!"
+        : $"Successfully restored {count} lines with {{**}} breaks!";
+    public static string NoBreaksToRestore => IsVietnamese
+        ? "Không tìm thấy dấu ngắt {**} nào để khôi phục."
+        : "No {**} break markers found to restore.";
+    public static string AddedManualBreak(int lineNumber) => IsVietnamese
+        ? $"Đã thêm ngắt dòng {{**}} tại dòng #{lineNumber}"
+        : $"Added {{**}} line break at line #{lineNumber}";
+    public static string RemovedManualBreak(int lineNumber) => IsVietnamese
+        ? $"Đã gỡ ngắt dòng {{**}} tại dòng #{lineNumber}"
+        : $"Removed {{**}} line break at line #{lineNumber}";
+    public static string ManualBreakTooltip => IsVietnamese
+        ? "Đã ngắt dòng thủ công {**}. Nhấp chuột giữa để gỡ bỏ ngắt dòng này."
+        : "Manual line break {**}. Middle-click to remove this break.";
 }

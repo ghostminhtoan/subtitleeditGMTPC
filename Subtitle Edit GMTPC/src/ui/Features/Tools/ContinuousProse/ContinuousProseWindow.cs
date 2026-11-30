@@ -21,6 +21,8 @@ public partial class ContinuousProseWindow : Window
     private static readonly SolidColorBrush ParagraphHeaderBrush = new(Color.Parse("#71717A"));
     private static readonly SolidColorBrush TextNormalBrush = new(Color.Parse("#D4D4D4"));
     private static readonly SolidColorBrush WordHoverBrush = new(Color.Parse("#383838"));
+    private static readonly SolidColorBrush ManualBreakBorderBrush = new(Color.Parse("#00E5FF"));
+    private static readonly SolidColorBrush ManualBreakBackgroundBrush = new(Color.Parse("#1A3A4A"));
 
     private readonly ContinuousProseViewModel _vm;
     private readonly StackPanel _proseContainer;
@@ -263,10 +265,16 @@ public partial class ContinuousProseWindow : Window
 
         var btnApplyMerged = UiUtil.MakeButton(ContinuousProseStrings.ApplyMergedToGrid);
         btnApplyMerged.Click += (_, _) => vm.ApplyMergedSentencesToGrid();
-        btnApplyMerged.Margin = new Thickness(0, 0, 16, 0);
+        btnApplyMerged.Margin = new Thickness(0, 0, 10, 0);
         btnApplyMerged.Background = new SolidColorBrush(Color.Parse("#2D5A27"));
         btnApplyMerged.Foreground = Brushes.White;
         actionPanel.Children.Add(btnApplyMerged);
+
+        var btnRestoreBreaks = UiUtil.MakeButton(ContinuousProseStrings.RestoreBreaks, vm.RestoreManualLineBreaksCommand);
+        btnRestoreBreaks.Margin = new Thickness(0, 0, 16, 0);
+        btnRestoreBreaks.Background = new SolidColorBrush(Color.Parse("#4A235A"));
+        btnRestoreBreaks.Foreground = Brushes.White;
+        actionPanel.Children.Add(btnRestoreBreaks);
 
         // Zoom font buttons
         var lblFont = new TextBlock
@@ -540,7 +548,7 @@ public partial class ContinuousProseWindow : Window
             {
                 var tb = new TextBlock
                 {
-                    Text = token.Word,
+                    Text = token.DisplayText,
                     FontSize = _vm.FontSize,
                     Foreground = TextNormalBrush,
                     VerticalAlignment = VerticalAlignment.Center,
@@ -548,8 +556,8 @@ public partial class ContinuousProseWindow : Window
 
                 var border = new Border
                 {
-                    Background = Brushes.Transparent,
-                    BorderBrush = Brushes.Transparent,
+                    Background = token.IsManualBreak ? ManualBreakBackgroundBrush : Brushes.Transparent,
+                    BorderBrush = token.IsManualBreak ? ManualBreakBorderBrush : Brushes.Transparent,
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(4),
                     Padding = new Thickness(3, 2),
@@ -557,6 +565,11 @@ public partial class ContinuousProseWindow : Window
                     Cursor = new Cursor(StandardCursorType.Hand),
                     Child = tb,
                 };
+
+                if (token.IsManualBreak)
+                {
+                    ToolTip.SetTip(border, ContinuousProseStrings.ManualBreakTooltip);
+                }
 
                 token.ViewControl = border;
                 token.TextBlockControl = tb;
@@ -573,15 +586,20 @@ public partial class ContinuousProseWindow : Window
                 {
                     if (_vm.SelectedToken != token)
                     {
-                        border.Background = Brushes.Transparent;
+                        border.Background = token.IsManualBreak ? ManualBreakBackgroundBrush : Brushes.Transparent;
                     }
                 };
 
                 border.PointerPressed += (s, e) =>
                 {
-                    if (e.GetCurrentPoint(border).Properties.IsLeftButtonPressed)
+                    var pt = e.GetCurrentPoint(border);
+                    if (pt.Properties.IsLeftButtonPressed)
                     {
                         _vm.SelectToken(token, isFromMainWindow: false);
+                    }
+                    else if (pt.Properties.IsMiddleButtonPressed)
+                    {
+                        _vm.ToggleManualLineBreak(token);
                     }
                 };
 

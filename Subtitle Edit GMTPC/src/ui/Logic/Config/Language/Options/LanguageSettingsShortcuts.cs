@@ -51,6 +51,7 @@ public class LanguageSettingsShortcuts
     public string GeneralGoToFirstLine { get; set; }
     public string GeneralGoToLastLine { get; set; }
     public string AlsoSetVideoPosition { get; set; }
+    public string HighlightText { get; set; }
     public string GeneralGoToVideoPosition { get; set; }
     public string GeneralToggleItalic { get; set; }
     public string GeneralRecordSpeechToTextBox { get; set; }
@@ -406,6 +407,7 @@ public class LanguageSettingsShortcuts
         GeneralGoToFirstLine = "Go to first line";
         GeneralGoToLastLine = "Go to last line";
         AlsoSetVideoPosition = "Also set video position";
+        HighlightText = "Bôi đen toàn bộ chữ trong ô nhập (gõ đè trực tiếp) / Highlight text in edit box";
         GeneralGoToVideoPosition = "Go to video position";
         GeneralToggleItalic = "Toggle italic";
         GeneralRecordSpeechToTextBox = "Record speech to text box (start/stop)";

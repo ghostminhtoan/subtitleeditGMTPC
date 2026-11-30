@@ -65,6 +65,7 @@ public class SeTools
     public bool SplitAtVideoAndTextBoxPositionAllowEmptySecond { get; set; }
     public bool GoToLineNumberAlsoSetVideoPosition { get; set; }
     public bool GoToFirstAndLastLineAlsoSetVideoPosition { get; set; }
+    public bool PlayNextPreviousHighlightText { get; set; }
     public bool SplitRebalanceLongLinesSplit { get; set; }
     public bool SplitRebalanceLongLinesRebalance { get; set; }
     public bool SplitRebalanceLongLinesRebalanceOnlyTooLong { get; set; }
@@ -233,6 +234,7 @@ public class SeTools
         SplitSubtitleFormat = new SubRip().Name;
         GoToLineNumberAlsoSetVideoPosition = true;
         GoToFirstAndLastLineAlsoSetVideoPosition = true;
+        PlayNextPreviousHighlightText = false;
         SplitRebalanceLongLinesSplit = true;
         SplitRebalanceLongLinesRebalance = true;
         SplitOddLinesAction = nameof(SplitOddLinesActionType.Smart);
