@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -126,6 +127,28 @@ public class KaraokeEffectStyle
     public override string ToString() => DisplayName;
 }
 
+public class ProseSubtitleSnapshot : ObservableObject
+{
+    private string _displayName = string.Empty;
+    public string DisplayName
+    {
+        get => _displayName;
+        set => SetProperty(ref _displayName, value);
+    }
+
+    public DateTime CreatedTime { get; set; }
+    public List<SubtitleLineViewModel> Lines { get; set; } = new();
+    public string? Header { get; set; }
+    public SubtitleFormat? Format { get; set; }
+
+    public static string FormatSnapshotName(int index, DateTime time)
+    {
+        return $"{index}. {time.ToString("yyyy-MM-dd hh.mm.ss tt dddd", CultureInfo.InvariantCulture)}";
+    }
+
+    public override string ToString() => DisplayName;
+}
+
 public partial class ContinuousProseViewModel : ObservableObject
 {
     private static readonly SolidColorBrush TextNormalBrush = new(Color.Parse("#D4D4D4"));
@@ -244,6 +267,9 @@ public partial class ContinuousProseViewModel : ObservableObject
     [ObservableProperty] private int _totalLinesCount = 0;
     [ObservableProperty] private int _totalParagraphsCount = 0;
 
+    [ObservableProperty] private ObservableCollection<ProseSubtitleSnapshot> _snapshots = new();
+    [ObservableProperty] private ProseSubtitleSnapshot? _selectedSnapshot;
+
     public List<ProseParagraph> Paragraphs { get; } = new();
     public List<ProseWordToken> AllTokens { get; } = new();
     public ProseWordToken? SelectedToken { get; private set; }
@@ -261,7 +287,7 @@ public partial class ContinuousProseViewModel : ObservableObject
         SelectedInfoText = ContinuousProseStrings.NoSelection;
     }
 
-    public void Initialize(ObservableCollection<SubtitleLineViewModel> subtitles, Action<SubtitleLineViewModel, bool> requestJumpToLine)
+    public void Initialize(ObservableCollection<SubtitleLineViewModel> subtitles, Action<SubtitleLineViewModel, bool> requestJumpToLine, ObservableCollection<ProseSubtitleSnapshot>? sharedSnapshots = null)
     {
         if (SubtitlesSource != null)
         {
@@ -274,6 +300,31 @@ public partial class ContinuousProseViewModel : ObservableObject
         _hasAppliedMergedToGrid = false;
         _isApplyingMergedToGrid = false;
         LoadSourceLinesFromSubtitles(subtitles);
+
+        if (sharedSnapshots != null)
+        {
+            Snapshots = sharedSnapshots;
+        }
+
+        // Tự động lưu snapshot đầu tiên nếu danh sách snapshot đang trống
+        if (Snapshots.Count == 0 && _sourceLines.Count > 0)
+        {
+            var now = DateTime.Now;
+            var initialSnap = new ProseSubtitleSnapshot
+            {
+                CreatedTime = now,
+                DisplayName = ProseSubtitleSnapshot.FormatSnapshotName(1, now),
+                Lines = _sourceLines.Select(l => new SubtitleLineViewModel(l, false)).ToList(),
+                Header = GetCurrentSubtitleHeader?.Invoke(),
+                Format = GetCurrentSubtitleFormat?.Invoke(),
+            };
+            Snapshots.Add(initialSnap);
+            SelectedSnapshot = initialSnap;
+        }
+        else if (Snapshots.Count > 0 && SelectedSnapshot == null)
+        {
+            SelectedSnapshot = Snapshots[0];
+        }
 
         if (SubtitlesSource != null)
         {
@@ -822,6 +873,15 @@ public partial class ContinuousProseViewModel : ObservableObject
     [RelayCommand]
     public void RestoreOriginalGrid()
     {
+        if (_sourceLines.Count == 0 && Snapshots.Count > 0)
+        {
+            _sourceLines.Clear();
+            foreach (var l in Snapshots[0].Lines)
+            {
+                _sourceLines.Add(new SubtitleLineViewModel(l, false));
+            }
+        }
+
         if (_sourceLines.Count == 0)
         {
             ShowToast(ContinuousProseStrings.NoOriginalGridToRestore);
@@ -866,6 +926,134 @@ public partial class ContinuousProseViewModel : ObservableObject
         {
             _isApplyingMergedToGrid = false;
         }
+    }
+
+    [RelayCommand]
+    public void SaveSnapshot()
+    {
+        var source = (SubtitlesSource != null && SubtitlesSource.Count > 0)
+            ? SubtitlesSource
+            : (IEnumerable<SubtitleLineViewModel>)_sourceLines;
+
+        if (!source.Any())
+        {
+            ShowToast(ContinuousProseStrings.SnapshotEmpty);
+            return;
+        }
+
+        var linesToSave = new List<SubtitleLineViewModel>();
+        foreach (var l in source)
+        {
+            linesToSave.Add(new SubtitleLineViewModel(l, false));
+        }
+
+        var now = DateTime.Now;
+        var snap = new ProseSubtitleSnapshot
+        {
+            CreatedTime = now,
+            DisplayName = ProseSubtitleSnapshot.FormatSnapshotName(Snapshots.Count + 1, now),
+            Lines = linesToSave,
+            Header = GetCurrentSubtitleHeader?.Invoke(),
+            Format = GetCurrentSubtitleFormat?.Invoke(),
+        };
+
+        Snapshots.Add(snap);
+        SelectedSnapshot = snap;
+        ShowToast(ContinuousProseStrings.SnapshotSaved(snap.DisplayName));
+    }
+
+    [RelayCommand]
+    public void LoadSnapshot()
+    {
+        if (SelectedSnapshot == null)
+        {
+            ShowToast(ContinuousProseStrings.NoSnapshotSelected);
+            return;
+        }
+
+        if (SelectedSnapshot.Lines.Count == 0)
+        {
+            ShowToast(ContinuousProseStrings.SnapshotEmpty);
+            return;
+        }
+
+        _sourceLines.Clear();
+        foreach (var l in SelectedSnapshot.Lines)
+        {
+            _sourceLines.Add(new SubtitleLineViewModel(l, false));
+        }
+
+        var sub = new Subtitle();
+        var header = !string.IsNullOrWhiteSpace(SelectedSnapshot.Header)
+            ? SelectedSnapshot.Header
+            : GetCurrentSubtitleHeader?.Invoke();
+
+        if (!string.IsNullOrWhiteSpace(header))
+        {
+            sub.Header = header;
+        }
+        else if (IsAssFormat?.Invoke() == true)
+        {
+            sub.Header = AdvancedSubStationAlpha.DefaultHeader;
+        }
+
+        var format = SelectedSnapshot.Format ?? GetCurrentSubtitleFormat?.Invoke();
+        foreach (var l in _sourceLines)
+        {
+            var p = l.ToParagraph(format);
+            if (string.IsNullOrEmpty(p.Extra))
+            {
+                p.Extra = !string.IsNullOrEmpty(l.Extra) ? l.Extra : l.Style;
+            }
+            if (string.IsNullOrEmpty(p.Style))
+            {
+                p.Style = !string.IsNullOrEmpty(l.Style) ? l.Style : l.Extra;
+            }
+            sub.Paragraphs.Add(p);
+        }
+
+        _isApplyingMergedToGrid = true;
+        _hasAppliedMergedToGrid = false;
+        try
+        {
+            RequestApplySubtitleToMainGrid?.Invoke(sub, false);
+            ShowToast(ContinuousProseStrings.SnapshotLoaded(SelectedSnapshot.DisplayName));
+            DebounceRebuild(50);
+        }
+        finally
+        {
+            _isApplyingMergedToGrid = false;
+        }
+    }
+
+    [RelayCommand]
+    public void DeleteSnapshot()
+    {
+        if (SelectedSnapshot == null)
+        {
+            ShowToast(ContinuousProseStrings.NoSnapshotSelected);
+            return;
+        }
+
+        int oldIndex = Snapshots.IndexOf(SelectedSnapshot);
+        Snapshots.Remove(SelectedSnapshot);
+
+        for (int i = 0; i < Snapshots.Count; i++)
+        {
+            Snapshots[i].DisplayName = ProseSubtitleSnapshot.FormatSnapshotName(i + 1, Snapshots[i].CreatedTime);
+        }
+
+        if (Snapshots.Count > 0)
+        {
+            int newIndex = Math.Clamp(oldIndex, 0, Snapshots.Count - 1);
+            SelectedSnapshot = Snapshots[newIndex];
+        }
+        else
+        {
+            SelectedSnapshot = null;
+        }
+
+        ShowToast(ContinuousProseStrings.SnapshotDeleted);
     }
 
     public void ToggleManualLineBreak(ProseWordToken? token)

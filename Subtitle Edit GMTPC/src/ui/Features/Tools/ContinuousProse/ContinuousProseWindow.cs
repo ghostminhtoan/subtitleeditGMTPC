@@ -355,6 +355,53 @@ public partial class ContinuousProseWindow : Window
 
         toolbarPanel.Children.Add(actionPanel);
 
+        // Sub-row 4: Snapshot Manager Bar
+        var snapshotPanel = new WrapPanel
+        {
+            Margin = new Thickness(12, 0, 12, 10),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        var lblSnapshot = new TextBlock
+        {
+            Text = ContinuousProseStrings.SnapshotLabel,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = new SolidColorBrush(Color.Parse("#A1A1AA")),
+            FontWeight = FontWeight.SemiBold,
+            Margin = new Thickness(0, 0, 8, 0),
+        };
+        snapshotPanel.Children.Add(lblSnapshot);
+
+        var cboSnapshots = new ComboBox
+        {
+            Width = 330,
+            Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        cboSnapshots[!ItemsControl.ItemsSourceProperty] = new Binding(nameof(vm.Snapshots));
+        cboSnapshots[!ComboBox.SelectedItemProperty] = new Binding(nameof(vm.SelectedSnapshot)) { Mode = BindingMode.TwoWay };
+        snapshotPanel.Children.Add(cboSnapshots);
+
+        var btnSaveSnapshot = UiUtil.MakeButton(ContinuousProseStrings.SaveSnapshot, vm.SaveSnapshotCommand);
+        btnSaveSnapshot.Margin = new Thickness(0, 0, 6, 0);
+        btnSaveSnapshot.Background = new SolidColorBrush(Color.Parse("#1E8449"));
+        btnSaveSnapshot.Foreground = Brushes.White;
+        snapshotPanel.Children.Add(btnSaveSnapshot);
+
+        var btnLoadSnapshot = UiUtil.MakeButton(ContinuousProseStrings.LoadSnapshot, vm.LoadSnapshotCommand);
+        btnLoadSnapshot.Margin = new Thickness(0, 0, 6, 0);
+        btnLoadSnapshot.Background = new SolidColorBrush(Color.Parse("#2874A6"));
+        btnLoadSnapshot.Foreground = Brushes.White;
+        snapshotPanel.Children.Add(btnLoadSnapshot);
+
+        var btnDeleteSnapshot = UiUtil.MakeButton(ContinuousProseStrings.DeleteSnapshot, vm.DeleteSnapshotCommand);
+        btnDeleteSnapshot.Margin = new Thickness(0, 0, 16, 0);
+        btnDeleteSnapshot.Background = new SolidColorBrush(Color.Parse("#922B21"));
+        btnDeleteSnapshot.Foreground = Brushes.White;
+        snapshotPanel.Children.Add(btnDeleteSnapshot);
+
+        toolbarPanel.Children.Add(snapshotPanel);
+
         // Divider
         var borderBottom = new Border
         {

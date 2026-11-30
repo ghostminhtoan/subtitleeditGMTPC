@@ -227,4 +227,24 @@ public static class ContinuousProseStrings
     public static string NoOriginalGridToRestore => IsVietnamese
         ? "Không có phụ đề gốc ban đầu nào để hoàn tác."
         : "No original subtitles found to restore.";
+
+    public static string SnapshotLabel => IsVietnamese ? "📸 Snapshots:" : "📸 Snapshots:";
+    public static string SaveSnapshot => IsVietnamese ? "💾 Lưu Snapshot" : "💾 Save Snapshot";
+    public static string LoadSnapshot => IsVietnamese ? "📂 Tải Snapshot" : "📂 Load Snapshot";
+    public static string DeleteSnapshot => IsVietnamese ? "🗑️ Xóa Snapshot" : "🗑️ Delete Snapshot";
+    public static string SnapshotSaved(string name) => IsVietnamese
+        ? $"Đã lưu snapshot '{name}' thành công!"
+        : $"Successfully saved snapshot '{name}'!";
+    public static string SnapshotLoaded(string name) => IsVietnamese
+        ? $"Đã nạp snapshot '{name}' thành công vào Grid và Prose!"
+        : $"Successfully loaded snapshot '{name}' to Grid and Prose!";
+    public static string SnapshotDeleted => IsVietnamese
+        ? "Đã xóa snapshot và cập nhật lại số thứ tự."
+        : "Deleted snapshot and updated numbering.";
+    public static string NoSnapshotSelected => IsVietnamese
+        ? "Vui lòng chọn một snapshot để thao tác."
+        : "Please select a snapshot first.";
+    public static string SnapshotEmpty => IsVietnamese
+        ? "Snapshot được chọn không có dữ liệu dòng phụ đề nào."
+        : "The selected snapshot contains no subtitles.";
 }

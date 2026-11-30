@@ -11771,6 +11771,7 @@ public partial class MainViewModel :
     }
 
     private ContinuousProseViewModel? _continuousProseViewModel;
+    private readonly ObservableCollection<ProseSubtitleSnapshot> _continuousProseSnapshots = new();
 
     [RelayCommand]
     private void ShowToolsContinuousProse()
@@ -11791,7 +11792,7 @@ public partial class MainViewModel :
                 vm.Initialize(Subtitles, (line, isDoubleClick) =>
                 {
                     Dispatcher.UIThread.Post(() => JumpToSubtitleLine(line, isDoubleClick));
-                });
+                }, _continuousProseSnapshots);
                 vm.RequestApplySubtitleToMainGrid = (newSubtitle, isKaraoke) =>
                 {
                     Dispatcher.UIThread.Post(() =>
